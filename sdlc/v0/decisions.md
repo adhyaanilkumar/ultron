@@ -9,3 +9,4 @@
 | 2026-11-10 | merge | v0/T01 into v0-design | adhyaanilkumar | approve | fast-forward |
 | 2026-11-10 | settings | max_parallel | adhyaanilkumar | 7 | owner: run all of wave 2 at once |
 | 2026-11-10 | attempt | T06 attempt 1 (R3) | engine | fail | 5 failed, 217 passed: work folder enclosing repo, bare git config write, inherited GIT_DIR/GIT_INDEX_FILE; climb to R4 |
+| 2026-11-10 | plan | T06 plan.md (revised in attempt 2) | auto | approve | stricter merge rule, WorkFolderOverlapsRepo, form-checked allowlist, sanitised env, diff on temp index |
