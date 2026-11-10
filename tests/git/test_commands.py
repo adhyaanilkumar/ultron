@@ -1,12 +1,14 @@
 """AC4: no code path publishes, switches the user's branch or force-deletes a branch."""
 
+import os
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from ultron.git import ALLOWED, CommandNotAllowed, GitTooOld, _run
-from ultron.git._run import _git, check_command, parse_version
+from ultron.git._run import _git, check_command, git_env, parse_version
 
 GIT_SRC = Path(_run.__file__).parent
 
@@ -64,6 +66,88 @@ def test_refused_before_running(
 
 def test_paths_after_double_dash_are_not_options() -> None:
     check_command(["add", "--", "-D", "--force"])
+
+
+SHA = "a" * 40
+SHA2 = "b" * 40
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        # config: only `--get <key>`; every other form can write config.
+        ["config", "core.hooksPath", "/tmp/hooks"],
+        ["config", "user.name"],
+        ["config", "set", "user.name", "x"],
+        ["config", "--get"],
+        ["config", "--get", "user.name", "x"],
+        ["config", "--get", "--", "user.name"],
+        # update-ref: only branch compare-and-swap with full shas.
+        ["update-ref", "HEAD", SHA],
+        ["update-ref", "HEAD", SHA, SHA2],
+        ["update-ref", "refs/heads/main", SHA],
+        ["update-ref", "refs/tags/v1", SHA, SHA2],
+        ["update-ref", "refs/heads/main", "main", SHA],
+        ["update-ref", "refs/heads/main", SHA, SHA2, "extra"],
+        # worktree: each action only takes its own options.
+        ["worktree", "list", "-b", "x"],
+        ["worktree", "add", "--porcelain", "p"],
+        ["worktree", "remove", "-z", "p"],
+        ["worktree", "prune", "-b", "x"],
+    ],
+)
+def test_write_forms_of_allowed_subcommands_are_refused(args: list[str]) -> None:
+    with pytest.raises(CommandNotAllowed):
+        check_command(args)
+
+
+def test_read_and_compare_and_swap_forms_are_allowed() -> None:
+    check_command(["config", "--get", "user.name"])
+    check_command(["update-ref", "refs/heads/ultron/state", SHA, SHA2])
+    check_command(["update-ref", "refs/heads/x", "c" * 64, "d" * 64])
+    check_command(["worktree", "add", "-b", "b", "p", SHA])
+    check_command(["worktree", "list", "--porcelain", "-z"])
+    check_command(["worktree", "remove", "p"])
+
+
+REDIRECTING = (
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_COMMON_DIR",
+    "GIT_NAMESPACE",
+    "GIT_CONFIG_PARAMETERS",
+    "GIT_CONFIG_COUNT",
+    "GIT_CONFIG_KEY_0",
+    "GIT_CONFIG_VALUE_0",
+    "GIT_EXEC_PATH",
+    "GIT_COMMITTER_NAME",
+)
+
+
+def test_inherited_git_variables_are_dropped(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in REDIRECTING:
+        monkeypatch.setenv(name, "x")
+    env = git_env({"GIT_AUTHOR_NAME": "ultron"})
+    assert not set(REDIRECTING) & set(env)
+    # The user's own config choice and the discovery ceiling stay.
+    assert env["GIT_CONFIG_GLOBAL"] == os.environ["GIT_CONFIG_GLOBAL"]
+    assert env["GIT_CEILING_DIRECTORIES"] == os.environ["GIT_CEILING_DIRECTORIES"]
+    assert env["GIT_AUTHOR_NAME"] == "ultron"
+    assert env["GIT_LITERAL_PATHSPECS"] == "1"
+    assert env["PATH"] == os.environ["PATH"]
+
+
+def test_inherited_git_dir_cannot_redirect_a_call(
+    repo: Path, tmp_path: Path, git: Callable[..., str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+    found = _git(["rev-parse", "--absolute-git-dir"], repo).stdout.strip()
+    assert os.path.samefile(found, repo / ".git")
 
 
 def test_allowed_command_runs(tmp_path: Path) -> None:

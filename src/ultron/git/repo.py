@@ -6,17 +6,26 @@ Safety rules this module keeps:
   commit with `merge-tree --write-tree` + `commit-tree` and move the target ref with a
   compare-and-swap `update-ref`, so no index or worktree is involved and a conflict
   can never leave a merge in progress.
+- "Inside the work folder" alone never makes a path ultron's. The work folder may not
+  overlap the repo's checkout or git dir, and `commit` and `remove_worktree` act only
+  on a linked worktree of this repo that git itself reports, sitting directly in the
+  work folder (where `add_worktree` puts them). The user's main worktree never
+  qualifies.
+- A merge never moves a branch that is checked out in any worktree: that worktree's
+  HEAD would move under its index and files.
 - It never publishes to a remote, never moves an existing branch except by a merge,
   and deletes branches only with `branch -d` (which refuses unmerged work).
 """
 
 import os
 import re
+import shutil
+import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
 from ultron.git._run import _git, check_git_version, repo_lock
-from ultron.git.paths import check_no_spaces
+from ultron.git.paths import WorkFolderOverlapsRepo, check_no_spaces
 from ultron.git.types import (
     Conflict,
     Diff,
@@ -59,6 +68,17 @@ def _is_inside(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> 
         return False
 
 
+def _overlaps(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
+    """True if `a` and `b` are the same folder or one is inside the other."""
+    return _canonical(a) == _canonical(b) or _is_inside(a, b) or _is_inside(b, a)
+
+
+def _absolute(path: str, cwd: Path) -> Path:
+    """A path printed by `git -C <cwd> rev-parse`, made absolute."""
+    found = Path(path)
+    return found if found.is_absolute() else cwd / found
+
+
 def _check_identity(author: Identity) -> None:
     for part in (author.name, author.email):
         if not part or any(c in part for c in "<>\n\r\0"):
@@ -66,7 +86,12 @@ def _check_identity(author: Identity) -> None:
 
 
 class GitRepo:
-    """Git operations on one target repo, with worktrees under `work_folder`."""
+    """Git operations on one target repo, with worktrees under `work_folder`.
+
+    Raises `PathHasSpaces` if the work folder path has a space, and
+    `WorkFolderOverlapsRepo` if it is, holds or sits inside the repo's checkout, git
+    dir or any worktree that isn't ultron's.
+    """
 
     def __init__(
         self, repo: str | os.PathLike[str], work_folder: str | os.PathLike[str]
@@ -76,11 +101,61 @@ class GitRepo:
         self.repo = Path(repo)
         self.work_folder = Path(work_folder)
         common = _git(["rev-parse", "--git-common-dir"], self.repo).stdout.strip()
-        common_dir = Path(common)
-        if not common_dir.is_absolute():
-            common_dir = self.repo / common_dir
-        self.common_dir = common_dir
-        self._lock = repo_lock(common_dir)
+        self.common_dir = _absolute(common, self.repo)
+        self._lock = repo_lock(self.common_dir)
+        self._check_work_folder()
+
+    def _check_work_folder(self) -> None:
+        """Refuse a work folder that overlaps any part of the repo that isn't ultron's.
+
+        A work folder around the user's checkout would make it look like one of
+        ultron's worktrees; one inside a checkout would put task worktrees into it.
+        """
+        parts = [self.common_dir]
+        top = _git(["rev-parse", "--show-toplevel"], self.repo, ok=(0, 128))
+        if top.returncode == 0 and top.stdout.strip():  # 128: a bare repo
+            parts.append(Path(top.stdout.strip()))
+        for index, (path, _branch) in enumerate(self.worktrees()):
+            if index == 0 or not self._in_slot(path):  # entry 0 is the main worktree
+                parts.append(path)
+        for part in parts:
+            if _overlaps(self.work_folder, part):
+                raise WorkFolderOverlapsRepo(self.work_folder, part)
+
+    def _in_slot(self, path: str | os.PathLike[str]) -> bool:
+        """True if `path` sits directly in the work folder, where worktrees go."""
+        return os.path.dirname(_canonical(path)) == _canonical(self.work_folder)
+
+    def _own_worktree(self, path: str | os.PathLike[str], action: str) -> None:
+        """Raise `GitError` unless `path` is one of ultron's worktrees of this repo.
+
+        That is: directly in the work folder, registered with this repo as a linked
+        worktree (never the main one), and, asked from inside, the top of a linked
+        worktree whose common git dir is this repo's.
+        """
+        if not _is_inside(path, self.work_folder):
+            raise GitError(f"refusing to {action} outside the work folder: {path}")
+        refusal = f"refusing to {action}: {path} isn't one of ultron's worktrees"
+        if not self._in_slot(path):
+            raise GitError(refusal)
+        listed = [_canonical(p) for p, _branch in self.worktrees()]
+        if _canonical(path) not in listed[1:]:
+            raise GitError(f"{refusal} (not a linked worktree of {self.repo})")
+        found = _git(
+            ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
+            path,
+            ok=(0, 128),
+        )
+        lines = found.stdout.splitlines()
+        if found.returncode != 0 or len(lines) != 3:
+            raise GitError(f"{refusal} ({found.stderr.strip() or 'not a worktree'})")
+        top, git_dir, common = lines[0], lines[1], _absolute(lines[2], Path(path))
+        if (
+            _canonical(top) != _canonical(path)
+            or _canonical(common) != _canonical(self.common_dir)
+            or _canonical(git_dir) == _canonical(self.common_dir)
+        ):
+            raise GitError(f"{refusal} (it belongs to another checkout)")
 
     # ----- reading -----
 
@@ -127,16 +202,24 @@ class GitRepo:
         """Per-file +/- counts from `base` to `head`, or to the working tree of `cwd`.
 
         `cwd` defaults to the repo; pass a task worktree to diff its uncommitted work.
-        Counts match `git diff --numstat`; binary files have `None` counts.
+        Counts match `git diff --numstat`; binary files have `None` counts. A working
+        tree diff runs on a copy of that tree's index, because git refreshes stale
+        stat data in the index as it goes, and the user's index must stay as it is.
         """
         where = cwd or self.repo
         revs = [self.resolve(base, where)]
         if head is not None:
             revs.append(self.resolve(head, where))
-        out = _git(
-            ["diff", "--numstat", "-z", "--no-renames", "--no-color", *revs, "--"],
-            where,
-        ).stdout
+        args = ["diff", "--numstat", "-z", "--no-renames", "--no-color", *revs, "--"]
+        if head is not None:
+            out = _git(args, where).stdout
+        else:
+            git_dir = _git(["rev-parse", "--absolute-git-dir"], where).stdout.strip()
+            with tempfile.TemporaryDirectory(prefix="ultron-index-") as scratch:
+                index = Path(scratch) / "index"
+                if (Path(git_dir) / "index").is_file():
+                    shutil.copyfile(Path(git_dir) / "index", index)
+                out = _git(args, where, env={"GIT_INDEX_FILE": str(index)}).stdout
         files: list[FileStat] = []
         for record in out.split("\0"):
             if not record:
@@ -152,7 +235,7 @@ class GitRepo:
         return Diff(tuple(files))
 
     def worktrees(self) -> list[tuple[Path, str | None]]:
-        """Every worktree of the repo, with the branch it has checked out (or `None`)."""
+        """Every worktree of the repo, main one first, with its branch (or `None`)."""
         out = _git(["worktree", "list", "--porcelain", "-z"], self.repo).stdout
         found: list[tuple[Path, str | None]] = []
         path: Path | None = None
@@ -189,12 +272,9 @@ class GitRepo:
         return path
 
     def remove_worktree(self, path: str | os.PathLike[str]) -> None:
-        """Remove a worktree inside the work folder. Refuses one with local changes."""
-        if not _is_inside(path, self.work_folder):
-            raise GitError(
-                f"refusing to remove a worktree outside the work folder: {path}"
-            )
+        """Remove one of ultron's worktrees. Refuses one with local changes."""
         with self._lock:
+            self._own_worktree(path, "remove a worktree")
             _git(["worktree", "remove", os.fspath(path)], self.repo)
             _git(["worktree", "prune"], self.repo)
 
@@ -225,15 +305,14 @@ class GitRepo:
         message: str,
         author: Identity,
     ) -> str:
-        """Stage and commit exactly `paths` in an ultron worktree; return the new sha."""
-        if not _is_inside(worktree, self.work_folder):
-            raise GitError(f"refusing to commit outside the work folder: {worktree}")
+        """Stage and commit exactly `paths` in one of ultron's worktrees; return the sha."""
         if not paths:
             raise ValueError("commit needs at least one path")
         if not message.strip():
             raise ValueError("commit needs a message")
         _check_identity(author)
         with self._lock:
+            self._own_worktree(worktree, "commit")
             _git(["add", "--", *paths], worktree)
             _git(
                 ["commit", "-q", f"--author={author}", "-F", "-", "--", *paths],
@@ -262,7 +341,8 @@ class GitRepo:
 
         Returns `Merged(commit)` with the target's new sha, or `Conflict(files)` with
         the target unchanged. Refuses (`TargetCheckedOut`) when the target branch is
-        checked out in a worktree outside the work folder, such as the user's own.
+        checked out in any worktree, the user's or ultron's: moving it would leave that
+        worktree's index and files behind its HEAD.
         """
         self._check_branch_name(target)
         if not message.strip():
@@ -271,7 +351,7 @@ class GitRepo:
         target_ref = f"refs/heads/{target}"
         with self._lock:
             for path, branch in self.worktrees():
-                if branch == target and not _is_inside(path, self.work_folder):
+                if branch == target:
                     raise TargetCheckedOut(
                         f"branch {target} is checked out at {path}; "
                         "merging would move it under that working tree"

@@ -130,6 +130,19 @@ def test_target_checked_out_by_user_is_refused(
     _no_merge_in_progress(repo, git)
 
 
+def test_target_checked_out_in_ultron_worktree_is_refused(
+    gitrepo: GitRepo, git: Callable[..., str]
+) -> None:
+    """Being inside the work folder doesn't make a checked-out branch safe to move."""
+    a = _branch_with(gitrepo, "w-a", "T1", {"a.txt": "a\n"})
+    held = gitrepo.add_worktree("w-held", "ultron/held", "main")
+    before = gitrepo.resolve("ultron/held")
+    with pytest.raises(TargetCheckedOut):
+        gitrepo.merge("ultron/held", a, "merge", AUTHOR)
+    assert gitrepo.resolve("ultron/held") == before
+    assert git(held, "status", "--porcelain") == ""
+
+
 def test_unknown_source_is_an_error(gitrepo: GitRepo, target: str) -> None:
     with pytest.raises(GitError, match="unknown revision"):
         gitrepo.merge(target, "no-such-branch", "merge", AUTHOR)

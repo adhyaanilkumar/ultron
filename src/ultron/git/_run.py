@@ -6,6 +6,21 @@ just work), `git -C <cwd>`, and a check against `ALLOWED` before anything runs.
 (a subcommand that publishes, switches branches or rewrites history, or a forcing or
 force-delete option) is refused with `CommandNotAllowed`. Arguments after `--` are
 paths and aren't checked as options.
+
+Options alone don't make a command safe: `config <key> <value>` writes config without
+any option, and `update-ref HEAD <sha>` moves the user's current branch. So the two
+subcommands whose positional arguments can write are held to one exact form each
+(`config --get <key>`, `update-ref refs/heads/<branch> <new> <old>`), and `worktree`
+takes only the options of its own action.
+
+The environment is sanitised as well. Inherited `GIT_*` variables (`GIT_DIR`,
+`GIT_INDEX_FILE`, `GIT_WORK_TREE`, `GIT_CONFIG_PARAMETERS`, ...) would send a call to
+another repo or index, or inject config, whatever `-C` says; ultron may be started
+from a git hook, where some of them are set. Only the ones that pick the user's config
+files and stop repo discovery are passed on.
+
+`diff` against a working tree can rewrite that tree's index (git refreshes stale stat
+data in passing), so `GitRepo.diff` runs it on a copy of the index.
 """
 
 import functools
@@ -18,14 +33,28 @@ from pathlib import Path
 
 from ultron.git.types import CommandNotAllowed, GitError, GitTooOld
 
+# `git worktree <action>`: each action takes only its own options.
+WORKTREE_ACTIONS: Mapping[str, frozenset[str]] = {
+    "add": frozenset({"-b"}),
+    "list": frozenset({"--porcelain", "-z"}),
+    "prune": frozenset(),
+    "remove": frozenset(),
+}
+
 ALLOWED: Mapping[str, frozenset[str]] = {
     "version": frozenset(),
     "rev-parse": frozenset(
-        {"--verify", "--quiet", "--git-common-dir", "--absolute-git-dir"}
+        {
+            "--verify",
+            "--quiet",
+            "--git-common-dir",
+            "--absolute-git-dir",
+            "--show-toplevel",
+        }
     ),
     "check-ref-format": frozenset({"--branch"}),
     "config": frozenset({"--get"}),
-    "worktree": frozenset({"-b", "--porcelain", "-z"}),
+    "worktree": frozenset().union(*WORKTREE_ACTIONS.values()),
     "branch": frozenset({"-d"}),
     "add": frozenset(),
     "commit": frozenset({"--author", "-F", "-q"}),
@@ -39,7 +68,26 @@ ALLOWED: Mapping[str, frozenset[str]] = {
     "tag": frozenset({"-a", "-F"}),
 }
 
-WORKTREE_ACTIONS = frozenset({"add", "list", "prune", "remove"})
+_FULL_SHA = re.compile(r"[0-9a-f]{40}(?:[0-9a-f]{24})?")
+
+# Inherited GIT_* variables that may reach git: they choose the user's config files and
+# where repo discovery stops, as the user's own shell would. Every other GIT_* variable
+# is dropped (see the module docstring).
+_KEPT_GIT_ENV = frozenset(
+    {
+        "GIT_CONFIG_GLOBAL",
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_NOSYSTEM",
+        "GIT_CEILING_DIRECTORIES",
+    }
+)
+
+# Set on every call. Pathspecs are literal paths: `commit` stages exactly the paths it
+# is given, and a path named `*` must not sweep in every file. Git never prompts.
+_FIXED_ENV: Mapping[str, str] = {
+    "GIT_LITERAL_PATHSPECS": "1",
+    "GIT_TERMINAL_PROMPT": "0",
+}
 
 MIN_VERSION = (2, 38)
 
@@ -61,12 +109,13 @@ def check_command(args: Sequence[str]) -> None:
             f"git {subcommand} isn't allowed in ultron's git layer", tuple(args)
         )
     if subcommand == "worktree":
-        if not rest or rest[0] not in WORKTREE_ACTIONS:
-            action = rest[0] if rest else ""
+        action = rest[0] if rest else ""
+        if action not in WORKTREE_ACTIONS:
             raise CommandNotAllowed(
                 f"git worktree {action} isn't allowed in ultron's git layer",
                 tuple(args),
             )
+        allowed = WORKTREE_ACTIONS[action]
         rest = rest[1:]
     for arg in rest:
         if arg == "--":
@@ -79,6 +128,47 @@ def check_command(args: Sequence[str]) -> None:
                 f"git {subcommand} {option} isn't allowed in ultron's git layer",
                 tuple(args),
             )
+    _check_form(subcommand, rest, args)
+
+
+def _check_form(subcommand: str, rest: Sequence[str], args: Sequence[str]) -> None:
+    """Hold the subcommands whose positional arguments can write to one exact form."""
+    if subcommand == "config":
+        # Read one key. `config <key> <value>`, `config set ...` and the like write.
+        ok = len(rest) == 2 and rest[0] == "--get" and _is_operand(rest[1])
+    elif subcommand == "update-ref":
+        # Move a branch from a known commit to another (compare-and-swap). Never
+        # `HEAD` or another symbolic ref, never the unconditional two-argument form.
+        ok = (
+            len(rest) == 3
+            and rest[0].startswith("refs/heads/")
+            and _is_operand(rest[0])
+            and all(_FULL_SHA.fullmatch(sha) for sha in rest[1:])
+        )
+    else:
+        return
+    if not ok:
+        raise CommandNotAllowed(
+            f"this form of git {subcommand} isn't allowed in ultron's git layer",
+            tuple(args),
+        )
+
+
+def _is_operand(arg: str) -> bool:
+    return bool(arg) and not arg.startswith("-") and not any(c.isspace() for c in arg)
+
+
+def git_env(extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """The environment for a git call: ours, without inherited `GIT_*` redirections."""
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if not name.upper().startswith("GIT_") or name.upper() in _KEPT_GIT_ENV
+    }
+    env.update(_FIXED_ENV)
+    if extra:
+        env.update(extra)
+    return env
 
 
 def _git(
@@ -91,13 +181,10 @@ def _git(
 ) -> subprocess.CompletedProcess[str]:
     """Run `git -C <cwd> <args>` after checking the allowlist.
 
-    Raises `GitError` with git's stderr if the exit code isn't in `ok`.
+    The environment is `git_env(env)`. Raises `GitError` with git's stderr if the exit
+    code isn't in `ok`.
     """
     check_command(args)
-    full_env = None
-    if env:
-        full_env = dict(os.environ)
-        full_env.update(env)
     command = ["git", "-C", os.fspath(cwd), *args]
     try:
         result = subprocess.run(
@@ -107,7 +194,7 @@ def _git(
             encoding="utf-8",
             errors="replace",
             input=input if input is not None else "",
-            env=full_env,
+            env=git_env(env),
             check=False,
         )
     except FileNotFoundError as exc:

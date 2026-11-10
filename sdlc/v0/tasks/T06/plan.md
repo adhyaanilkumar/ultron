@@ -77,5 +77,29 @@ Edited: `src/ultron/git/__init__.py` (public exports). `sdlc/v0/tasks/T06/plan.m
 - `identity()` returns `None` when `user.name` or `user.email` is unset. Public helpers added: `resolve`,
   `branch_exists`, `worktrees`.
 
+## Changes made during the build (attempt 2, rung R4)
+Attempt 1 failed 5 acceptance tests: a work folder around the user's repo let `commit`/`merge` act on the user's
+checkout, `config <key> <value>` passed the allowlist, and inherited `GIT_DIR`/`GIT_INDEX_FILE` redirected writes.
+Root-cause fixes, so safety no longer rests on "the path is inside the work folder":
+- **Work folder apart from the repo.** `GitRepo(...)` raises `WorkFolderOverlapsRepo` (a `ValueError`, in
+  `paths.py`) when the work folder is, holds or sits inside the repo's git dir, its top-level checkout, the main
+  worktree, or any linked worktree that isn't directly in the work folder.
+- **Own-worktree check.** `commit` and `remove_worktree` act only on a path that is directly in the work folder (where
+  `add_worktree` puts worktrees), is listed by `git worktree list` as a linked worktree of this repo (never entry 0,
+  the main one), and, asked from inside, is the top of a linked worktree whose common git dir is this repo's.
+- **Merge refuses any checked-out target** (`TargetCheckedOut`), ultron's worktrees included: moving it would leave
+  that worktree's index and files behind its HEAD. Replaces Risk 3's "outside the work folder" rule.
+- **Allowlist by form, not just options.** `config` only as `config --get <key>`; `update-ref` only as
+  `update-ref refs/heads/<b> <full sha> <full sha>` (compare-and-swap, never `HEAD`); `worktree` actions take only
+  their own options. `rev-parse --show-toplevel` added (read-only).
+- **Sanitised environment.** Every git call drops inherited `GIT_*` variables except `GIT_CONFIG_GLOBAL`,
+  `GIT_CONFIG_SYSTEM`, `GIT_CONFIG_NOSYSTEM` and `GIT_CEILING_DIRECTORIES`, and sets `GIT_LITERAL_PATHSPECS=1`
+  (`commit` stages exactly the given paths; `*` isn't a glob) and `GIT_TERMINAL_PROMPT=0`.
+- **`diff` of a working tree uses a copy of the index.** `git diff <base>` rewrites a stale index in passing (seen on
+  git 2.47), which broke AC1 for the user's checkout; the copy keeps counts equal to `git diff --numstat`.
+- Proof: new tests in `tests/git/test_commands.py`, `test_worktrees.py` and `test_merge.py`; all 31 fail on the
+  attempt 1 code. Residual: a linked worktree the *user* creates directly in the work folder would pass the
+  own-worktree check; the work folder is ultron's, so that is a misuse, not a supported setup.
+
 ## Not in this task
 No `ultron/state` commit logic (T07), no merge ordering or `sdlc/` folder merge (T30), no task worktree lifecycle (T23).
