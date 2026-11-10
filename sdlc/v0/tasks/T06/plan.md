@@ -68,5 +68,14 @@ Edited: `src/ultron/git/__init__.py` (public exports). `sdlc/v0/tasks/T06/plan.m
 6. **`git worktree remove` refuses a dirty worktree.** No force by default; the caller decides (spec §9.1 keeps
    half-finished edits for the record).
 
+## Changes made during the build (attempt 1)
+- `ALLOWED` maps each subcommand to the options it may take (an allowlist of options, not a deny list), so the
+  module holds no `push`, `checkout` or `-D` literals at all; arguments after `--` are paths and aren't checked.
+- `task_branch` uses the full requirement id (`ultron/R-20261110-a3f2/T1`); the 4-hex short form can collide.
+- `commit` refuses a worktree outside the work folder, and commits with `-- paths` so only the given paths go in.
+- `merge` returns `Merged(<target sha>)` without a new commit when the source is already in the target.
+- `identity()` returns `None` when `user.name` or `user.email` is unset. Public helpers added: `resolve`,
+  `branch_exists`, `worktrees`.
+
 ## Not in this task
 No `ultron/state` commit logic (T07), no merge ordering or `sdlc/` folder merge (T30), no task worktree lifecycle (T23).
