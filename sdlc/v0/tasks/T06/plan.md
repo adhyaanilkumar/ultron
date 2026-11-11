@@ -1,6 +1,12 @@
 # T06 plan: git layer (branches, worktrees, commits, diffs, merges)
-Author: developer agent (Claude), for adhyaanilkumar. Status: awaiting plan gate. Date: 2026-11-10.
-Rung: **keep R3.** Risk 2 (writes to the user's repo; data loss if wrong) forces at least R3, and nothing here needs R4.
+Author: developer agent (Claude), for adhyaanilkumar. Status: rerun after the tasks.md revision, plan gate: auto.
+Date: 2026-11-10, revised 2026-11-11.
+Rung: **R4** (climbed in attempt 2; a send-back rerun doesn't climb). The original choice was R3: Risk 2 (writes to the
+user's repo; data loss if wrong) forces at least R3.
+
+The revised tasks.md keeps T06's six criteria as they were and adds a `verify_with` to each and `mcp: none` (the task
+wraps the `git` CLI itself). "Proof per AC" below now follows each criterion's `verify_with`; the work for this rerun is
+under "Rerun (R4)" at the end.
 
 ## Design in one paragraph
 Every git call goes through one runner, `_git(args, cwd)`: `subprocess.run` with a list of arguments (no shell, so paths
@@ -38,15 +44,15 @@ Edited: `src/ultron/git/__init__.py` (public exports). `sdlc/v0/tasks/T06/plan.m
 4. `diff`, then `merge`, then `tag` and `identity`; remaining tests green.
 5. `make build`, `make lint` (ruff + mypy strict), `make test`; paste the three success lines.
 
-## Proof per AC
-| AC | Proof |
-|---|---|
-| AC1 | `tests/git/test_worktrees.py`: snapshot the user's checkout (HEAD ref and sha, raw `.git/index` bytes, sha256 of every working file) by reading files directly, never via `git status` (which can rewrite the index). Add worktree, commit in it, remove it; snapshot again; assert equal. Also: the user's branch never moves. |
-| AC2 | `tests/git/test_merge.py`: two branches edit the same line; `merge` returns `Conflict(files=[...])`, target sha unchanged, no `MERGE_HEAD` in any worktree's git dir, `git status` in the user's tree shows no merge. Plus a clean merge returns `Merged` and moves only the target ref. |
-| AC3 | `tests/git/test_diff.py`: adds, deletes, edits, a binary file and a path with spaces; compare `diff(base)` with a parse of `git diff --numstat` run directly by the test. |
-| AC4 | `tests/git/test_commands.py`: `ALLOWED` excludes `push`, `checkout`, `switch`; `_git(["push"])` and `_git(["branch", "-D", x])` raise before running; a grep of `src/ultron/git/*.py` finds no `"push"`, `"checkout"` or `"-D"` literals. |
-| AC5 | Every fixture repo lives at a path with a space. `tests/git/test_paths.py`: `GitRepo(repo, "C:/a b/work")` raises with a message suggesting a path without spaces. |
-| AC6 | `make test` green locally on Windows; CI (`ci.yml`, both OSes) green on the PR. No OS-specific skips. |
+## Proof per AC (method from each criterion's `verify_with`)
+| AC | verify_with | Proof |
+|---|---|---|
+| AC1 | `pytest` | `tests/git/test_worktrees.py` on a real temp repo: snapshot the user's checkout (HEAD ref and sha, raw `.git/index` bytes, sha256 of every working file) by reading files directly, never via `git status` (which can rewrite the index). Add worktree, commit in it, remove it; snapshot again; assert equal. Also: the user's branch never moves. |
+| AC2 | `pytest` | `tests/git/test_merge.py`: a real conflict; `merge` returns `Conflict(files=[...])`, target sha unchanged, no `MERGE_HEAD` in any git dir. Plus a clean merge returns `Merged` and moves only the target ref. |
+| AC3 | `pytest` | `tests/git/test_diff.py`: adds, deletes, edits, a binary file and a path with spaces; compare `diff(base)` with a parse of real `git diff --numstat` output, run directly by the test. |
+| AC4 | `pytest` | `tests/git/test_commands.py` scans the module's command list: `ALLOWED` excludes `push`, `checkout`, `switch`; `_git(["push"])` and `_git(["branch", "-D", x])` raise before running; a grep of `src/ultron/git/*.py` finds no `"push"`, `"checkout"` or `"-D"` literals. |
+| AC5 | `pytest` | Every fixture repo in `tests/git/` lives at a path with a space, end to end. `tests/git/test_paths.py`: `GitRepo(repo, "C:/a b/work")` raises with a message suggesting a path without spaces. |
+| AC6 | `ci` | Only a real pull-request run of `ci.yml` with `tests/git` green on `windows-latest` and `ubuntu-latest` proves it (`gh run view` URL in the test report). This repo has no GitHub remote yet, so the developer can't run it: **ci-blocked**, reported as such. Locally: `make test` green on Windows, no OS-specific skips. |
 
 ## Risks
 1. **AC5 says "uses T04's check", but T06 depends only on T01** and T04 runs in parallel, so I can't import it. I add a
@@ -100,6 +106,47 @@ Root-cause fixes, so safety no longer rests on "the path is inside the work fold
 - Proof: new tests in `tests/git/test_commands.py`, `test_worktrees.py` and `test_merge.py`; all 31 fail on the
   attempt 1 code. Residual: a linked worktree the *user* creates directly in the work folder would pass the
   own-worktree check; the work folder is ultron's, so that is a misuse, not a supported setup.
+
+## Rerun (R4): what changes
+Attempt 2's tester stopped after 11 failures in `tests/acceptance/test_t06.py`. Ten are real holes; one is a test setup
+problem (below). Root causes and fixes:
+1. **Folder aliases slip past the overlap check** (`\\?\C:\...`, `\\localhost\C$\...`): paths were compared as strings
+   only. Fix: also compare by identity (`os.path.samefile`, i.e. volume and file id): a path is inside a folder if any
+   existing ancestor of it *is* that folder. Used for the work-folder overlap check, "directly in the work folder" and
+   "outside the work folder". Checked on this machine: `samefile` sees through `\\?\`, `\\.\`, UNC admin shares, 8.3
+   names, junctions and case.
+2. **A user's linked worktree placed directly in the work folder counted as ultron's.** Fix: `add_worktree` writes an
+   ownership marker, `ultron-worktree` (the branch name), into that worktree's admin dir in the common git dir. Git
+   deletes the admin dir with the worktree, so the marker can't outlive it. `commit` and `remove_worktree` refuse a
+   worktree without it. The admin dir is found from the repo side (`<common>/worktrees/*/gitdir` pointing back at the
+   path), never from the worktree's own `.git` file.
+3. **A rewritten `.git` file in a task worktree redirected a commit** to another worktree's index and branch. Fix: the
+   worktree's own `.git` must lead to the admin dir found in 2 (else refuse), and `add`/`commit` run with explicit
+   `--git-dir=<admin dir>` and `--work-tree=<path>`, so the `.git` file is never trusted, even between check and
+   commit. `commit` also refuses when the worktree's HEAD is no longer the branch in the marker (an agent that
+   switched its worktree to another branch would otherwise get ultron to commit there). `--symbolic-full-name` is
+   added to the read-only `rev-parse` options for that.
+4. **`update-ref` with an all-zero sha deletes a branch**, merged or not. Fix: both shas must be full and non-zero.
+
+Test setup problem (not fixed by code, reported to the tester): `test_a2_separate_git_dir_counts_as_part_of_the_repo`
+runs `git init --separate-git-dir=<root>/gitdirs/proj.git` without creating `gitdirs`; git for Windows fails with
+"Invalid path". The behaviour it checks is covered by a new unit test that creates the folder first.
+
+Files that change: `src/ultron/git/_run.py` (non-zero shas; `--symbolic-full-name`; `_git(..., git_dir=,
+work_tree=)`), `src/ultron/git/repo.py` (identity comparisons, admin dir lookup, marker, explicit git dir for commits,
+HEAD check), `tests/git/test_commands.py`, `tests/git/test_worktrees.py`, new `tests/git/test_aliases.py`, this file.
+
+Order: unit tests first (red on the attempt 2 code), then 4, 1, 2, 3; then `make build`, `make lint`, `make test`, and
+the acceptance file run read-only.
+
+Risks:
+- The marker is a file ultron writes into the user's git dir (only inside its own worktree's admin dir). If the write
+  fails, `add_worktree` removes the new worktree and raises. A crash between `worktree add` and the marker leaves an
+  unmarked worktree ultron won't commit in or remove; the user (or T23's recovery) removes it.
+- Worktrees made by the attempt 2 code have no marker; none exist outside tests.
+- `samefile` costs a `stat` per ancestor; slow only on a network path, which a work folder shouldn't be.
+- An agent with a shell can still write anywhere it can reach, including the common git dir. T06 removes the paths
+  through ultron's own calls; sandboxing agents is outside this task.
 
 ## Not in this task
 No `ultron/state` commit logic (T07), no merge ordering or `sdlc/` folder merge (T30), no task worktree lifecycle (T23).
