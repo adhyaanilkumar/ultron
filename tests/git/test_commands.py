@@ -89,6 +89,11 @@ SHA2 = "b" * 40
         ["update-ref", "refs/tags/v1", SHA, SHA2],
         ["update-ref", "refs/heads/main", "main", SHA],
         ["update-ref", "refs/heads/main", SHA, SHA2, "extra"],
+        # An all-zero sha deletes the branch (new) or creates it (old): `branch -D`
+        # and `branch` by another name.
+        ["update-ref", "refs/heads/main", "0" * 40, SHA],
+        ["update-ref", "refs/heads/main", "0" * 64, "a" * 64],
+        ["update-ref", "refs/heads/main", SHA, "0" * 40],
         # worktree: each action only takes its own options.
         ["worktree", "list", "-b", "x"],
         ["worktree", "add", "--porcelain", "p"],
@@ -108,6 +113,7 @@ def test_read_and_compare_and_swap_forms_are_allowed() -> None:
     check_command(["worktree", "add", "-b", "b", "p", SHA])
     check_command(["worktree", "list", "--porcelain", "-z"])
     check_command(["worktree", "remove", "p"])
+    check_command(["rev-parse", "--symbolic-full-name", "HEAD"])
 
 
 REDIRECTING = (
@@ -152,6 +158,30 @@ def test_inherited_git_dir_cannot_redirect_a_call(
 
 def test_allowed_command_runs(tmp_path: Path) -> None:
     assert _git(["version"], tmp_path).stdout.startswith("git version")
+
+
+def test_explicit_git_dir_wins_over_the_dot_git_file(
+    repo: Path, tmp_path: Path, git: Callable[..., str]
+) -> None:
+    """`git_dir`/`work_tree` pin the repo a call acts on, whatever `.git` says."""
+    other = tmp_path / "other"
+    other.mkdir()
+    git(other, "init", "-q")
+    found = _git(
+        ["rev-parse", "--absolute-git-dir", "--show-toplevel"],
+        other,
+        git_dir=repo / ".git",
+        work_tree=other,
+    ).stdout.splitlines()
+    assert os.path.samefile(found[0], repo / ".git")
+    assert os.path.samefile(found[1], other)
+
+
+def test_global_options_are_not_taken_from_args() -> None:
+    with pytest.raises(CommandNotAllowed):
+        check_command(["--git-dir=x", "rev-parse"])
+    with pytest.raises(CommandNotAllowed):
+        check_command(["rev-parse", "--git-dir"])
 
 
 def test_source_has_no_forbidden_literals() -> None:

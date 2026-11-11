@@ -50,6 +50,7 @@ ALLOWED: Mapping[str, frozenset[str]] = {
             "--git-common-dir",
             "--absolute-git-dir",
             "--show-toplevel",
+            "--symbolic-full-name",
         }
     ),
     "check-ref-format": frozenset({"--branch"}),
@@ -138,12 +139,14 @@ def _check_form(subcommand: str, rest: Sequence[str], args: Sequence[str]) -> No
         ok = len(rest) == 2 and rest[0] == "--get" and _is_operand(rest[1])
     elif subcommand == "update-ref":
         # Move a branch from a known commit to another (compare-and-swap). Never
-        # `HEAD` or another symbolic ref, never the unconditional two-argument form.
+        # `HEAD` or another symbolic ref, never the unconditional two-argument form,
+        # and never an all-zero sha: as the new value it deletes the branch, merged
+        # or not; as the old one it creates a branch.
         ok = (
             len(rest) == 3
             and rest[0].startswith("refs/heads/")
             and _is_operand(rest[0])
-            and all(_FULL_SHA.fullmatch(sha) for sha in rest[1:])
+            and all(_FULL_SHA.fullmatch(sha) and sha.strip("0") for sha in rest[1:])
         )
     else:
         return
@@ -178,14 +181,22 @@ def _git(
     input: str | None = None,
     ok: Collection[int] = (0,),
     env: Mapping[str, str] | None = None,
+    git_dir: str | os.PathLike[str] | None = None,
+    work_tree: str | os.PathLike[str] | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Run `git -C <cwd> <args>` after checking the allowlist.
 
-    The environment is `git_env(env)`. Raises `GitError` with git's stderr if the exit
-    code isn't in `ok`.
+    `git_dir` and `work_tree` pin the repository and working tree (`--git-dir`,
+    `--work-tree`), so a `.git` file in `cwd` isn't trusted. The environment is
+    `git_env(env)`. Raises `GitError` with git's stderr if the exit code isn't in `ok`.
     """
     check_command(args)
-    command = ["git", "-C", os.fspath(cwd), *args]
+    command = ["git", "-C", os.fspath(cwd)]
+    if git_dir is not None:
+        command.append(f"--git-dir={os.fspath(git_dir)}")
+    if work_tree is not None:
+        command.append(f"--work-tree={os.fspath(work_tree)}")
+    command.extend(args)
     try:
         result = subprocess.run(
             command,

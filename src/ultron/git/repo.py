@@ -9,8 +9,13 @@ Safety rules this module keeps:
 - "Inside the work folder" alone never makes a path ultron's. The work folder may not
   overlap the repo's checkout or git dir, and `commit` and `remove_worktree` act only
   on a linked worktree of this repo that git itself reports, sitting directly in the
-  work folder (where `add_worktree` puts them). The user's main worktree never
-  qualifies.
+  work folder (where `add_worktree` puts them), and carrying the marker
+  `add_worktree` leaves in its admin dir. The user's worktrees never qualify.
+- Folders are compared by identity as well as by spelling: `\\\\?\\C:\\x`,
+  `\\\\localhost\\C$\\x`, a link or an 8.3 name are all the folder `C:\\x`.
+- A commit runs with the worktree's admin dir pinned (`--git-dir`), found from the
+  repo's side, so a rewritten `.git` file can't send it to another index or branch,
+  and only while the worktree is still on the branch it was created for.
 - A merge never moves a branch that is checked out in any worktree: that worktree's
   HEAD would move under its index and files.
 - It never publishes to a remote, never moves an existing branch except by a merge,
@@ -20,6 +25,7 @@ Safety rules this module keeps:
 import os
 import re
 import shutil
+import subprocess
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -57,20 +63,67 @@ def _canonical(path: str | os.PathLike[str]) -> str:
     return os.path.normcase(os.path.realpath(path))
 
 
-def _is_inside(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool:
-    """True if `path` is strictly inside `folder` (after resolving links/short names)."""
-    child, parent = _canonical(path), _canonical(folder)
-    if child == parent:
-        return False
+def _same_dir(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
+    """True if `a` and `b` are one existing folder (same volume and file id)."""
     try:
-        return os.path.commonpath([child, parent]) == parent
-    except ValueError:  # different drives
+        return os.path.samefile(a, b)
+    except (OSError, ValueError):
         return False
+
+
+def _same_path(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
+    """True if `a` and `b` name one folder, by resolved spelling or by identity."""
+    return _canonical(a) == _canonical(b) or _same_dir(a, b)
+
+
+def _parents(path: str) -> list[str]:
+    """Every parent of `path`, nearest first, up to its root."""
+    found: list[str] = []
+    parent = os.path.dirname(path)
+    while parent != path:
+        found.append(parent)
+        path, parent = parent, os.path.dirname(parent)
+    return found
+
+
+def _is_inside(path: str | os.PathLike[str], folder: str | os.PathLike[str]) -> bool:
+    """True if `path` is strictly inside `folder`.
+
+    First by resolved spelling (links and 8.3 names resolved), then by identity: a
+    folder written another way (`\\\\?\\` or `\\\\.\\` prefix, a UNC admin share) holds
+    `path` when one of `path`'s existing parents is that folder.
+    """
+    if _same_path(path, folder):
+        return False
+    child, parent = _canonical(path), _canonical(folder)
+    try:
+        if os.path.commonpath([child, parent]) == parent:
+            return True
+    except ValueError:  # different drives or spellings
+        pass
+    return any(_same_dir(p, folder) for p in _parents(os.path.realpath(path)))
 
 
 def _overlaps(a: str | os.PathLike[str], b: str | os.PathLike[str]) -> bool:
     """True if `a` and `b` are the same folder or one is inside the other."""
-    return _canonical(a) == _canonical(b) or _is_inside(a, b) or _is_inside(b, a)
+    return _same_path(a, b) or _is_inside(a, b) or _is_inside(b, a)
+
+
+# The file `add_worktree` leaves in a new worktree's admin dir
+# (`<common git dir>/worktrees/<id>/`), holding the branch it was created for. Git
+# deletes the admin dir with the worktree, so the marker can't outlive it.
+MARKER = "ultron-worktree"
+
+
+def _write_marker(admin: Path, branch: str) -> None:
+    (admin / MARKER).write_text(branch + "\n", encoding="utf-8")
+
+
+def _read_marker(admin: Path) -> str | None:
+    try:
+        return (admin / MARKER).read_text(encoding="utf-8").strip() or None
+    except OSError:
+        return None
 
 
 def _absolute(path: str, cwd: Path) -> Path:
@@ -90,7 +143,9 @@ class GitRepo:
 
     Raises `PathHasSpaces` if the work folder path has a space, and
     `WorkFolderOverlapsRepo` if it is, holds or sits inside the repo's checkout, git
-    dir or any worktree that isn't ultron's.
+    dir or any linked worktree outside the work folder's own slots. A worktree the
+    user put directly in the work folder is tolerated here but never treated as
+    ultron's (it has no marker).
     """
 
     def __init__(
@@ -106,7 +161,7 @@ class GitRepo:
         self._check_work_folder()
 
     def _check_work_folder(self) -> None:
-        """Refuse a work folder that overlaps any part of the repo that isn't ultron's.
+        """Refuse a work folder that overlaps any part of the repo outside its slots.
 
         A work folder around the user's checkout would make it look like one of
         ultron's worktrees; one inside a checkout would put task worktrees into it.
@@ -124,23 +179,51 @@ class GitRepo:
 
     def _in_slot(self, path: str | os.PathLike[str]) -> bool:
         """True if `path` sits directly in the work folder, where worktrees go."""
-        return os.path.dirname(_canonical(path)) == _canonical(self.work_folder)
+        return _same_path(os.path.dirname(os.path.realpath(path)), self.work_folder)
 
-    def _own_worktree(self, path: str | os.PathLike[str], action: str) -> None:
-        """Raise `GitError` unless `path` is one of ultron's worktrees of this repo.
+    def _admin_dir(self, path: str | os.PathLike[str]) -> Path | None:
+        """The admin dir git keeps for the linked worktree at `path`, or `None`.
 
-        That is: directly in the work folder, registered with this repo as a linked
-        worktree (never the main one), and, asked from inside, the top of a linked
-        worktree whose common git dir is this repo's.
+        Found from the repo's side, never from `path/.git`: the one directory under
+        `<common git dir>/worktrees/` whose `gitdir` file points back at `path`.
+        """
+        found: list[Path] = []
+        try:
+            admins = sorted((self.common_dir / "worktrees").iterdir())
+        except OSError:
+            return None
+        for admin in admins:
+            try:
+                pointer = Path((admin / "gitdir").read_text(encoding="utf-8").strip())
+            except OSError:
+                continue
+            dot_git = pointer if pointer.is_absolute() else admin / pointer
+            if _same_path(dot_git.parent, path):
+                found.append(admin)
+        return found[0] if len(found) == 1 else None
+
+    def _own_worktree(
+        self, path: str | os.PathLike[str], action: str
+    ) -> tuple[Path, str]:
+        """The admin dir and branch of one of ultron's worktrees of this repo.
+
+        Raises `GitError` unless `path` is directly in the work folder, registered
+        with this repo as a linked worktree (never the main one), marked as ultron's
+        by `add_worktree`, and, asked from inside, the top of that same worktree: its
+        `.git` file leads to the admin dir the repo has for it.
         """
         if not _is_inside(path, self.work_folder):
             raise GitError(f"refusing to {action} outside the work folder: {path}")
         refusal = f"refusing to {action}: {path} isn't one of ultron's worktrees"
         if not self._in_slot(path):
             raise GitError(refusal)
-        listed = [_canonical(p) for p, _branch in self.worktrees()]
-        if _canonical(path) not in listed[1:]:
+        listed = [p for p, _branch in self.worktrees()[1:]]
+        if not any(_same_path(path, p) for p in listed):
             raise GitError(f"{refusal} (not a linked worktree of {self.repo})")
+        admin = self._admin_dir(path)
+        branch = _read_marker(admin) if admin is not None else None
+        if admin is None or branch is None:
+            raise GitError(f"{refusal} (ultron didn't create it)")
         found = _git(
             ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--git-common-dir"],
             path,
@@ -150,12 +233,11 @@ class GitRepo:
         if found.returncode != 0 or len(lines) != 3:
             raise GitError(f"{refusal} ({found.stderr.strip() or 'not a worktree'})")
         top, git_dir, common = lines[0], lines[1], _absolute(lines[2], Path(path))
-        if (
-            _canonical(top) != _canonical(path)
-            or _canonical(common) != _canonical(self.common_dir)
-            or _canonical(git_dir) == _canonical(self.common_dir)
-        ):
+        if not _same_path(top, path) or not _same_path(common, self.common_dir):
             raise GitError(f"{refusal} (it belongs to another checkout)")
+        if not _same_path(git_dir, admin):
+            raise GitError(f"{refusal} (its .git file points at {git_dir})")
+        return admin, branch
 
     # ----- reading -----
 
@@ -269,7 +351,31 @@ class GitRepo:
                 raise GitError(f"branch {branch} already exists")
             self.work_folder.mkdir(parents=True, exist_ok=True)
             _git(["worktree", "add", "-b", branch, os.fspath(path), sha], self.repo)
+            try:
+                admin = self._admin_dir(path)
+                if admin is None:
+                    raise GitError(f"can't find git's admin dir for {path}")
+                _write_marker(admin, branch)
+            except BaseException:
+                self._undo_add(path, branch)
+                raise
         return path
+
+    def _undo_add(self, path: Path, branch: str) -> None:
+        """Best effort: take back a worktree `add_worktree` couldn't mark as ultron's.
+
+        The checkout is fresh, so a plain `worktree remove` works, and `branch -d`
+        drops the new branch (it holds no commits of its own).
+        """
+        for args in (
+            ["worktree", "remove", os.fspath(path)],
+            ["worktree", "prune"],
+            ["branch", "-d", branch],
+        ):
+            try:
+                _git(args, self.repo)
+            except GitError:
+                pass
 
     def remove_worktree(self, path: str | os.PathLike[str]) -> None:
         """Remove one of ultron's worktrees. Refuses one with local changes."""
@@ -305,21 +411,39 @@ class GitRepo:
         message: str,
         author: Identity,
     ) -> str:
-        """Stage and commit exactly `paths` in one of ultron's worktrees; return the sha."""
+        """Stage and commit exactly `paths` in one of ultron's worktrees; return the sha.
+
+        Git runs with that worktree's admin dir pinned, and only while the worktree is
+        on the branch `add_worktree` created it for.
+        """
         if not paths:
             raise ValueError("commit needs at least one path")
         if not message.strip():
             raise ValueError("commit needs a message")
         _check_identity(author)
         with self._lock:
-            self._own_worktree(worktree, "commit")
-            _git(["add", "--", *paths], worktree)
-            _git(
+            admin, branch = self._own_worktree(worktree, "commit")
+
+            def pinned(
+                args: list[str], input: str | None = None
+            ) -> subprocess.CompletedProcess[str]:
+                return _git(
+                    args, worktree, input=input, git_dir=admin, work_tree=worktree
+                )
+
+            head = pinned(["rev-parse", "--symbolic-full-name", "HEAD"]).stdout.strip()
+            if head != f"refs/heads/{branch}":
+                on = head if head.startswith("refs/") else "a detached HEAD"
+                raise GitError(
+                    f"refusing to commit: {worktree} is on {on}, "
+                    f"not refs/heads/{branch}, the branch ultron created it for"
+                )
+            pinned(["add", "--", *paths])
+            pinned(
                 ["commit", "-q", f"--author={author}", "-F", "-", "--", *paths],
-                worktree,
                 input=message,
             )
-        return self.resolve("HEAD", worktree)
+            return self.resolve(f"refs/heads/{branch}")
 
     def tag(self, name: str, commit: str, message: str) -> None:
         """Create an annotated tag. Fails if the tag exists (never moved)."""

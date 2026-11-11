@@ -141,7 +141,7 @@ the acceptance file run read-only.
 
 Risks:
 - The marker is a file ultron writes into the user's git dir (only inside its own worktree's admin dir). If the write
-  fails, `add_worktree` removes the new worktree and raises. A crash between `worktree add` and the marker leaves an
+  fails, `add_worktree` removes the new worktree (and, with `branch -d`, its new branch) and raises. A crash between `worktree add` and the marker leaves an
   unmarked worktree ultron won't commit in or remove; the user (or T23's recovery) removes it.
 - Worktrees made by the attempt 2 code have no marker; none exist outside tests.
 - `samefile` costs a `stat` per ancestor; slow only on a network path, which a work folder shouldn't be.

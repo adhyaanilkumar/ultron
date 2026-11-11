@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 from ultron.git import GitError, GitRepo, Identity, WorkFolderOverlapsRepo, task_branch
+from ultron.git import repo as repo_mod
 
 AUTHOR = Identity("ultron developer", "ultron@example.com")
 REQ = "R-20261110-a3f2"
@@ -242,3 +243,113 @@ def test_diff_of_users_working_tree_leaves_their_index_alone(
         ("README.md", 1, 0),
         ("notes dir/a note.txt", 1, 0),
     ]
+
+
+# ----- ownership: only worktrees ultron created, reached through their own git dir -----
+
+
+def _admin_dir(path: Path, git: Callable[..., str]) -> Path:
+    return Path(git(path, "rev-parse", "--absolute-git-dir").strip())
+
+
+def test_marker_lives_and_dies_with_the_worktree(
+    gitrepo: GitRepo, git: Callable[..., str]
+) -> None:
+    branch = task_branch(REQ, "T10")
+    path = gitrepo.add_worktree("repo-T10", branch, "main")
+    admin = _admin_dir(path, git)
+    marker = admin / "ultron-worktree"
+    assert marker.read_text(encoding="utf-8").strip() == branch
+    gitrepo.remove_worktree(path)
+    assert not admin.exists()
+
+
+def test_failed_marker_write_leaves_no_worktree(
+    gitrepo: GitRepo, work_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def fail(admin: Path, branch: str) -> None:
+        raise OSError("disk full")
+
+    monkeypatch.setattr(repo_mod, "_write_marker", fail)
+    with pytest.raises(OSError, match="disk full"):
+        gitrepo.add_worktree("repo-T11", task_branch(REQ, "T11"), "main")
+    assert not (work_folder / "repo-T11").exists()
+    assert len(gitrepo.worktrees()) == 1
+
+
+def test_users_worktree_directly_in_work_folder_is_not_ultrons(
+    repo: Path, work_folder: Path, git: Callable[..., str]
+) -> None:
+    """A worktree the user made in the work folder looks like ultron's by its place;
+    without ultron's marker, ultron neither commits in it nor removes it."""
+    users = work_folder / "feature"
+    git(repo, "worktree", "add", "-q", "-b", "feature", str(users))
+    (users / "README.md").write_text("user's work\n", encoding="utf-8")
+    before = git(repo, "rev-parse", "feature")
+    gitrepo = GitRepo(repo, work_folder)
+    with pytest.raises(GitError, match="isn't one of ultron's worktrees"):
+        gitrepo.commit(users, ["README.md"], "sneaky", AUTHOR)
+    with pytest.raises(GitError, match="isn't one of ultron's worktrees"):
+        gitrepo.remove_worktree(users)
+    assert git(repo, "rev-parse", "feature") == before
+    assert git(users, "status", "--porcelain") == " M README.md\n"
+
+
+@pytest.mark.parametrize("victim", ["another task", "the user's worktree"])
+def test_rewritten_dot_git_file_cannot_redirect_a_commit(
+    gitrepo: GitRepo, repo: Path, work_root: Path, git: Callable[..., str], victim: str
+) -> None:
+    """An agent in a task worktree can rewrite its `.git` file to point at another
+    worktree's git dir. ultron's commit must not land there."""
+    if victim == "another task":
+        branch = task_branch(REQ, "T13")
+        other = gitrepo.add_worktree("repo-T13", branch, "main")
+    else:
+        branch = "feature"
+        other = work_root / "users-wt"
+        git(repo, "worktree", "add", "-q", "-b", branch, str(other))
+    path = gitrepo.add_worktree("repo-T12", task_branch(REQ, "T12"), "main")
+    with open(path / ".git", "r+", encoding="utf-8") as gitfile:  # hidden on Windows
+        gitfile.seek(0)
+        gitfile.truncate()
+        gitfile.write(f"gitdir: {_admin_dir(other, git).as_posix()}\n")
+    (path / "README.md").write_text("task change\n", encoding="utf-8")
+    tips = {b: gitrepo.resolve(b) for b in (branch, task_branch(REQ, "T12"))}
+    with pytest.raises(GitError, match="isn't one of ultron's worktrees"):
+        gitrepo.commit(path, ["README.md"], "task", AUTHOR)
+    assert {b: gitrepo.resolve(b) for b in tips} == tips
+    assert git(other, "status", "--porcelain") == ""
+
+
+@pytest.mark.parametrize("switch", [["switch", "-q", "-c", "sneaky"], ["main"]])
+def test_commit_refuses_a_worktree_switched_to_another_branch(
+    gitrepo: GitRepo, repo: Path, git: Callable[..., str], switch: list[str]
+) -> None:
+    """An agent that moved its worktree to another branch (even the user's current
+    one) must not get ultron to commit there."""
+    path = gitrepo.add_worktree("repo-T14", task_branch(REQ, "T14"), "main")
+    if switch == ["main"]:
+        git(path, "checkout", "-q", "--ignore-other-worktrees", "main")
+        moved = "main"
+    else:
+        git(path, *switch)
+        moved = "sneaky"
+    before = gitrepo.resolve(moved)
+    (path / "README.md").write_text("task change\n", encoding="utf-8")
+    with pytest.raises(GitError, match="is on refs/heads/"):
+        gitrepo.commit(path, ["README.md"], "task", AUTHOR)
+    assert gitrepo.resolve(moved) == before
+
+
+def test_commit_still_works_from_other_spellings_of_the_worktree(
+    gitrepo: GitRepo,
+) -> None:
+    branch = task_branch(REQ, "T15")
+    path = gitrepo.add_worktree("repo-T15", branch, "main")
+    spellings = [str(path) + os.sep, str(path) + os.sep + ".", os.path.realpath(path)]
+    for number, spelled in enumerate(spellings):
+        (path / f"s{number}.txt").write_text(f"{number}\n", encoding="utf-8")
+        sha = gitrepo.commit(spelled, [f"s{number}.txt"], f"via {spelled}", AUTHOR)
+        assert gitrepo.resolve(branch) == sha
+    gitrepo.remove_worktree(str(path) + os.sep)
+    assert not path.exists()
