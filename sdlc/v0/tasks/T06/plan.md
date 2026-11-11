@@ -1,8 +1,8 @@
 # T06 plan: git layer (branches, worktrees, commits, diffs, merges)
-Author: developer agent (Claude), for adhyaanilkumar. Status: rerun after the tasks.md revision, plan gate: auto.
+Author: developer agent (Claude), for adhyaanilkumar. Status: attempt 3 of 3, plan gate: auto.
 Date: 2026-11-10, revised 2026-11-11.
-Rung: **R4** (climbed in attempt 2; a send-back rerun doesn't climb). The original choice was R3: Risk 2 (writes to the
-user's repo; data loss if wrong) forces at least R3.
+Rung: **R5** (climbed for attempt 3; attempt 2 and its send-back rerun ran at R4). The original choice was R3: Risk 2
+(writes to the user's repo; data loss if wrong) forces at least R3.
 
 The revised tasks.md keeps T06's six criteria as they were and adds a `verify_with` to each and `mcp: none` (the task
 wraps the `git` CLI itself). "Proof per AC" below now follows each criterion's `verify_with`; the work for this rerun is
@@ -141,12 +141,74 @@ the acceptance file run read-only.
 
 Risks:
 - The marker is a file ultron writes into the user's git dir (only inside its own worktree's admin dir). If the write
-  fails, `add_worktree` removes the new worktree (and, with `branch -d`, its new branch) and raises. A crash between `worktree add` and the marker leaves an
-  unmarked worktree ultron won't commit in or remove; the user (or T23's recovery) removes it.
+  fails, `add_worktree` removes the new worktree and its new branch, and raises (attempt 3: the branch goes by a
+  compare-and-delete, since `branch -d` refused an unmerged base; see below). A crash between `worktree add` and the
+  marker leaves an unmarked worktree ultron won't commit in or remove; the user (or T23's recovery) removes it.
 - Worktrees made by the attempt 2 code have no marker; none exist outside tests.
 - `samefile` costs a `stat` per ancestor; slow only on a network path, which a work folder shouldn't be.
 - An agent with a shell can still write anywhere it can reach, including the common git dir. T06 removes the paths
   through ultron's own calls; sandboxing agents is outside this task.
+
+## Attempt 3 (R5): what changes
+Attempt 2 failed 3 of 243 tests in `tests/acceptance/test_t06.py` (`11a9d1d`). Two bugs; fixing them at the root
+closed more holes of the same kind, each checked on this machine (git 2.47.1.windows.2).
+
+1. **A merge into a symbolic branch moved a checked-out branch (high).** `refs/heads/master` can be a symbolic ref to
+   the user's `main` (kept after a rename). `merge` compared the target's *name* with each worktree's branch, then
+   `update-ref` followed the alias and moved `main` under the user's files (or a task worktree's branch). Root cause:
+   "could this write touch a checked-out branch?" was decided by comparing names, but git resolves a name further:
+   - **symbolic refs**, chains included; a *dangling* one makes `git branch <alias>` create the branch it names;
+   - **case**: loose refs are files, so on Windows (and macOS by default) `refs/heads/MAIN` *is* `refs/heads/main`.
+     Checked: `update-ref refs/heads/MAIN` moved the checked-out `main`, `git branch -d MAIN` **deleted** it, and with
+     `main` packed, `git branch MAIN <sha>` wrote a loose `MAIN` that replaced `main`. So `merge`, `delete_branch`,
+     `create_branch` and `add_worktree` could each move or delete the user's current branch by its other spelling;
+   - **a rebase or bisect in progress**: HEAD is detached, so `worktree list` doesn't show the branch, but git treats
+     it as checked out (`git branch -f`/`-d` refuse it), and the rebase rewrites it when it ends, dropping a merge.
+
+   Fix: one guard, `_check_ref_write(ref, action, new=...)`, before every ref ultron writes (merge target,
+   `delete_branch`, `create_branch`, `add_worktree`'s new branch, `tag`, and the cleanup in 2). It refuses when:
+   - the ref, or the ref it aliases, is **in use** (`TargetCheckedOut`): any worktree's HEAD branch as `worktree list`
+     reports it (it follows symbolic refs; an unborn branch counts), plus `rebase-merge/head-name`,
+     `rebase-apply/head-name`, `BISECT_START` and `rebase-merge/update-refs` in each worktree's git dir (git's own
+     list of checked-out branches);
+   - the ref is a **symbolic ref** (`symbolic-ref -q`, which also sees dangling ones);
+   - **another ref's name differs only in case** (`for-each-ref`); for a new ref, any ref of that name.
+   Names are compared folded (NFKC, then `casefold`) on every OS. Against a race between check and write, `update-ref`
+   always runs with `--no-deref`, which rewrites a symbolic ref itself, never the branch it names (checked).
+2. **A failed marker write left the new branch behind (low).** `_undo_add` used `branch -d`, which refuses a branch not
+   merged into the user's HEAD (a dependent task's base), so a retry failed with "branch already exists". A failed
+   checkout in `worktree add -b` had the same gap (git keeps the branch it made). Fix: `add_worktree` creates the branch
+   itself (`branch <b> <sha>`), then runs `worktree add <path> <b>`, so ultron knows exactly what it made. The cleanup
+   removes the worktree, then deletes that branch with a compare-and-delete, `update-ref --no-deref -d
+   refs/heads/<b> <sha>`: only after the guard in 1 passes (so never while a worktree uses it), and only while it
+   still points at `sha`. `branch -D` stays forbidden.
+
+Allowlist: `update-ref` only as `--no-deref <refs/heads/b> <new> <old>` or `--no-deref -d <refs/heads/b> <old>` (full,
+non-zero shas; the form without `--no-deref` is now refused). New, read-only: `symbolic-ref -q <ref>` (one operand;
+with two it writes) and `for-each-ref --format=...`.
+
+Files that change: `src/ultron/git/_run.py`, `repo.py`, `types.py` (the `TargetCheckedOut` doc);
+`tests/git/test_commands.py`, `test_worktrees.py`; new `tests/git/test_ref_aliases.py`; this file.
+
+Order: unit tests first, red on the attempt 2 code (symbolic and case aliases through merge, delete, create and tag;
+rebase, bisect and `--update-refs` in progress; an unborn branch; the cleanup with an unmerged base, a branch that
+moved, a worktree that can't be removed, a failed checkout; the allowlist forms). Then the fix, then `make build`,
+`make lint`, `make test` with all of `tests/acceptance/test_t06.py`.
+
+Proof: AC2 (a merge never moves a branch in use, by any name), AC1 (the user's branch is never moved or deleted; no
+branch left behind) and AC4 (no force-delete; the allowlist forms) by the tests above, and the 3 failing acceptance
+tests pass.
+
+Risks:
+- Folding refuses names that differ only in case on Linux too, where they're distinct branches. ultron's own names
+  never collide; a user's `Main` next to `main` gets a clear refusal, not a silent write.
+- The rebase and bisect check reads git's state files (stable formats that git's prompt script reads too). A future
+  state git adds isn't covered; the HEAD check still is.
+- Check and write are separate steps, so a checkout in between isn't seen (git's own `branch -f` has the same window).
+  `--no-deref` and the compare-and-swap stop a racing alias or move from redirecting the write.
+- Each write costs about three more git calls (`symbolic-ref`, `worktree list`, `for-each-ref`).
+- `commit` keeps its exact check (`--symbolic-full-name HEAD` must equal the marker's branch), which already refuses
+  aliases. Left open: the user creating a case variant of a *packed* task branch by hand.
 
 ## Not in this task
 No `ultron/state` commit logic (T07), no merge ordering or `sdlc/` folder merge (T30), no task worktree lifecycle (T23).
