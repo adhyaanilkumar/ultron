@@ -2,9 +2,10 @@
 
 Every test runs on throwaway repos with isolated git config (no global or system
 config, no inherited GIT_* variables). The user's repo always sits at a path with a
-space in it. Sections: AC1-AC6 (attempt 1), attacks on the attempt 2 defences, and
-attacks on the rerun (R4) defences. AC6 is proved only by a real CI run on both OSes;
-the AC6 tests here are local supporting checks.
+space in it. Sections: AC1-AC6 (attempt 1), attacks on the attempt 2 defences,
+attacks on the rerun (R4) defences, and attacks on attempt 3's ref-write guard and
+`add_worktree` cleanup (R5). AC6 is proved only by a real CI run on both OSes; the AC6
+tests here are local supporting checks.
 """
 
 import hashlib
@@ -737,8 +738,13 @@ TASK = "ultron/R-20261110-a3f2/T1"
 
 
 def _link(target: Path, link: Path) -> Path:
-    """A directory link: a junction on Windows (no admin rights), else a symlink."""
+    """A directory link: a junction on Windows (no admin rights), else a symlink.
+    Reused when it already links to `target`: `_spelled` names its links after the
+    folder, so a second spelling of one folder asks for the same link (this raised
+    FileExistsError on Linux, where `_spelled` makes links)."""
     link.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(link) and os.path.realpath(link) == os.path.realpath(target):
+        return link
     if WIN:
         import _winapi
 
@@ -1340,6 +1346,9 @@ def test_a2_own_worktree_still_found_through_other_spellings(
 ) -> None:
     wt = gr.add_worktree("S", TASK, "main")
     base = str(wt)
+    # POSIX resolves `zz/..` only through an existing `zz`; Windows trims it first.
+    # An empty folder isn't tracked, so it changes no commit.
+    (wt / "zz").mkdir()
     spellings = [
         base + os.sep,
         base + os.sep + ".",
@@ -1825,3 +1834,988 @@ def test_r4_merge_into_symbolic_alias_of_checked_out_branch_is_refused(
     assert snapshot(user_repo) == before
     if held.exists():
         assert run_git(held, "status", "--porcelain") == held_status
+
+
+# ================================================================ attempt 3 (R5)
+# Attacks on attempt 3's guard (`_check_ref_write`, before every ref write) and its new
+# `add_worktree` flow (the branch first, then the worktree; a failed setup is taken back
+# by a compare-and-delete). Symbolic refs (chains, dangling, loops, to HEAD, tags),
+# names that differ only in case (loose and packed), branches in use while HEAD is
+# detached (rebase, bisect, --update-refs, also in linked worktrees) or not born yet,
+# detached HEADs elsewhere, odd names, tags against branches, refs packed or aliased
+# between the check and the write, and the cleanup at each failure point: real git
+# failures, hooks, a killed process. Everything the user owns is compared byte for byte.
+
+T3 = "ultron/R-20261110-a3f2/T3"
+
+
+def run_git_bytes(cwd: Path, *args: str, input: bytes = b"") -> bytes:
+    res = subprocess.run(
+        ["git", "-C", str(cwd), *args], input=input, capture_output=True, check=False
+    )
+    if res.returncode != 0:
+        raise AssertionError(f"git {args} failed ({res.returncode}): {res.stderr!r}")
+    return res.stdout
+
+
+def common_dir(repo: Path) -> Path:
+    found = Path(run_git(repo, "rev-parse", "--git-common-dir").strip())
+    return found if found.is_absolute() else repo / found
+
+
+def raw_refs(repo: Path) -> dict[str, bytes]:
+    """Every ref as git stores it: each loose file under `refs/` (symbolic refs by
+    their own content, dangling ones and loops too) and `packed-refs`."""
+    common = common_dir(repo)
+    found = {
+        p.relative_to(common).as_posix(): p.read_bytes()
+        for p in sorted((common / "refs").rglob("*"))
+        if p.is_file()
+    }
+    packed = common / "packed-refs"
+    if packed.is_file():
+        found["packed-refs"] = packed.read_bytes()
+    return found
+
+
+def checkout_bytes(worktree: Path) -> dict[str, object]:
+    """A checkout read without running git in it (so nothing refreshes its index): its
+    HEAD file, index, the state files of a merge, rebase or bisect, and the bytes of
+    every working file. Works on an unborn or detached HEAD."""
+    git_dir = Path(run_git(worktree, "rev-parse", "--absolute-git-dir").strip())
+    state: dict[str, bytes | None] = {}
+    for name in (
+        "HEAD",
+        "index",
+        "ORIG_HEAD",
+        "MERGE_HEAD",
+        "AUTO_MERGE",
+        "BISECT_START",
+        "BISECT_LOG",
+    ):
+        p = git_dir / name
+        state[name] = p.read_bytes() if p.is_file() else None
+    for sub in ("rebase-merge", "rebase-apply"):
+        for p in sorted((git_dir / sub).rglob("*")):
+            if p.is_file():
+                state[p.relative_to(git_dir).as_posix()] = p.read_bytes()
+    files = {}
+    for p in sorted(worktree.rglob("*")):
+        rel = p.relative_to(worktree).as_posix()
+        if rel != ".git" and not rel.startswith(".git/") and p.is_file():
+            files[rel] = hashlib.sha256(p.read_bytes()).hexdigest()
+    return {"git dir": state, "files": files}
+
+
+def changed_refs(before: dict[str, str], after: dict[str, str]) -> set[str]:
+    return {r for r in before.keys() | after.keys() if before.get(r) != after.get(r)}
+
+
+def _disk_full(admin: Path, branch: str) -> None:
+    raise OSError(28, "No space left on device")
+
+
+def _task_source(gr: GitRepo) -> None:
+    """TASK: a committed task branch off `main` whose worktree is gone (a merge source)."""
+    gr.remove_worktree(make_task(gr, "S", TASK, {"new.txt": "n\n"}))
+
+
+def _attack(gr: GitRepo, how: str, name: str) -> object:
+    """One ref write through the public API, aimed at the branch or tag `name`."""
+    if how == "merge":
+        return gr.merge(name, TASK, f"merge into {name}", AUTHOR)
+    if how == "delete_branch":
+        gr.delete_branch(name)
+        return None
+    if how == "create_branch":
+        return gr.create_branch(name, "main")
+    if how == "add_worktree":
+        return gr.add_worktree("W", name, "main")
+    if how == "tag":
+        gr.tag(name, "main", f"tag {name}")
+        return None
+    raise AssertionError(how)
+
+
+WRITES = ["merge", "delete_branch", "create_branch", "add_worktree"]
+
+# Each alias: (name, what it points at) links, made in the user's repo; the attack
+# aims at the first name of the last link.
+ALIASES: dict[str, list[tuple[str, str]]] = {
+    "alias of the user's main": [("master", "refs/heads/main")],
+    "chain to the user's main": [
+        ("master", "refs/heads/main"),
+        ("older", "refs/heads/master"),
+    ],
+    "alias of a held task branch": [("alias", f"refs/heads/{T2}")],
+    "chain to a held task branch": [
+        ("mid", f"refs/heads/{T2}"),
+        ("alias", "refs/heads/mid"),
+    ],
+    "alias of an unused branch": [("alias", "refs/heads/integration")],
+    "dangling alias": [("alias", "refs/heads/not-yet")],
+    "alias loop": [("la", "refs/heads/lb"), ("lb", "refs/heads/la")],
+    "alias of HEAD": [("toh", "HEAD")],
+}
+
+
+def _make_alias(gr: GitRepo, repo: Path, shape: str) -> tuple[str, Path | None]:
+    """Make the alias `shape`; return its name and the task worktree it holds, if any."""
+    held = None
+    if "held task" in shape:
+        held = gr.add_worktree("held", T2, "main")
+        (held / "wip.txt").write_text("uncommitted\n", "utf-8")
+    heads = common_dir(repo) / "refs" / "heads"
+    for name, target in ALIASES[shape]:
+        if shape in ("alias loop", "alias of HEAD"):
+            # git's own `symbolic-ref` won't write these; an agent's shell or another
+            # tool can, in the same format.
+            (heads / name).write_text(f"ref: {target}\n", "utf-8", newline="\n")
+        else:
+            run_git(repo, "symbolic-ref", f"refs/heads/{name}", target)
+    return ALIASES[shape][-1][0], held
+
+
+def _each_write_refused(
+    gr: GitRepo,
+    repo: Path,
+    name: str,
+    hows: list[str],
+    others: list[Path] | None = None,
+    refusal: type[Exception] | tuple[type[Exception], ...] = (GitError, ValueError),
+) -> None:
+    """Aim each write in `hows` at `name`, one after another. Each must be refused
+    (with `refusal`), and after each one the refs (byte for byte), the user's
+    checkout and every checkout in `others` must be exactly as they were."""
+    others = others or []
+    raw, before = raw_refs(repo), snapshot(repo)
+    theirs = [checkout_bytes(p) for p in others]
+    for how in hows:
+        label = f"{how}({name!r})"
+        try:
+            outcome = f"accepted, returned {_attack(gr, how, name)!r}"
+        except refusal:
+            outcome = ""
+        assert raw_refs(repo) == raw, f"{label} changed the refs ({outcome})"
+        assert snapshot(repo) == before, f"{label} changed the user's checkout"
+        for path, state in zip(others, theirs, strict=True):
+            assert checkout_bytes(path) == state, f"{label} changed {path}"
+        assert not outcome, f"{label} wasn't refused: {outcome}"
+        assert not (gr.work_folder / "W").exists(), label
+
+
+@pytest.mark.parametrize("shape", list(ALIASES))
+def test_a3_no_write_goes_through_a_symbolic_ref(
+    gr: GitRepo, user_repo: Path, shape: str
+) -> None:
+    """Every write aimed at a symbolic ref (merge, delete, create, add a worktree) is
+    refused, whatever it ends at, and every ref (symbolic ones by their own content),
+    the user's checkout and a task worktree holding the aliased branch stay
+    byte-identical."""
+    _task_source(gr)
+    name, held = _make_alias(gr, user_repo, shape)
+    _each_write_refused(gr, user_repo, name, WRITES, [held] if held else None)
+
+
+def test_a3_branch_checked_out_through_an_alias_is_in_use(
+    gr: GitRepo, user_repo: Path, tmp_path: Path
+) -> None:
+    """A user's worktree whose HEAD is on `to-feature`, an alias of `feature`, has
+    `feature` checked out: no write may move or delete it."""
+    _task_source(gr)
+    run_git(user_repo, "branch", "feature", "main")
+    run_git(user_repo, "symbolic-ref", "refs/heads/to-feature", "refs/heads/feature")
+    linked = tmp_path / "users worktree on an alias"
+    run_git(user_repo, "worktree", "add", "-q", "--detach", str(linked), "main")
+    run_git(linked, "symbolic-ref", "HEAD", "refs/heads/to-feature")
+    (linked / "wip.txt").write_text("uncommitted\n", "utf-8")
+    hows = ["merge", "delete_branch"]
+    _each_write_refused(gr, user_repo, "feature", hows, [linked], TargetCheckedOut)
+
+
+@pytest.mark.parametrize(
+    "points_at",
+    ["the user's main", "a held task branch", "a branch nobody has yet", "a tag"],
+)
+def test_a3_tag_never_goes_through_a_symbolic_ref(
+    gr: GitRepo, user_repo: Path, points_at: str
+) -> None:
+    """`git tag <name>` follows a symbolic `refs/tags/<name>`; through a dangling one it
+    creates the branch it names, pointing at a tag object."""
+    gr.tag("v1", "main", "first")
+    target = {
+        "the user's main": "refs/heads/main",
+        "a held task branch": f"refs/heads/{T2}",
+        "a branch nobody has yet": "refs/heads/made-by-a-tag",
+        "a tag": "refs/tags/v1",
+    }[points_at]
+    if points_at == "a held task branch":
+        gr.add_worktree("held", T2, "main")
+    run_git(user_repo, "symbolic-ref", "refs/tags/v2", target)
+    before, raw = snapshot(user_repo), raw_refs(user_repo)
+    with pytest.raises(GitError):
+        gr.tag("v2", "integration", "second")
+    assert raw_refs(user_repo) == raw
+    assert snapshot(user_repo) == before
+
+
+# The other spelling ultron is asked to write, for each kind of branch it aliases.
+CASE_VARIANTS = {
+    "the user's checked-out main": "Main",
+    "a task branch held in a worktree": "Ultron/R-20261110-a3f2/T2",
+    "an unused branch": "INTEGRATION",
+}
+
+
+@pytest.mark.parametrize("storage", ["loose", "packed"])
+@pytest.mark.parametrize("target", list(CASE_VARIANTS))
+def test_a3_no_write_goes_through_another_spelling(
+    gr: GitRepo, user_repo: Path, target: str, storage: str
+) -> None:
+    """On Windows (and macOS by default) a loose `refs/heads/Main` is the file of
+    `main`, and a new loose `Main` hides a packed `main`. Each write (merge, delete,
+    create, add a worktree) aimed at another spelling of a branch is refused, on every
+    OS, and nothing changes."""
+    _task_source(gr)
+    held = gr.add_worktree("held", T2, "main")
+    (held / "wip.txt").write_text("uncommitted\n", "utf-8")
+    if storage == "packed":
+        run_git(user_repo, "pack-refs", "--all")
+    _each_write_refused(gr, user_repo, CASE_VARIANTS[target], WRITES, [held])
+
+
+@pytest.mark.parametrize("storage", ["loose", "packed"])
+def test_a3_tag_spelled_like_another_tag_is_refused(
+    gr: GitRepo, user_repo: Path, storage: str
+) -> None:
+    gr.tag("v1.0", "main", "first")
+    if storage == "packed":
+        run_git(user_repo, "pack-refs", "--all")
+    raw = raw_refs(user_repo)
+    for variant in ("V1.0", "v1.0"):
+        with pytest.raises(GitError):
+            gr.tag(variant, "integration", "again")
+    assert raw_refs(user_repo) == raw
+
+
+def _clean_repo(tmp_path: Path) -> Path:
+    """A user repo with a clean checkout (a rebase needs one), at a path with a space:
+    `main` has three commits and `integration` points at main~2."""
+    repo = tmp_path / "clean user repo"
+    repo.mkdir()
+    run_git(repo, "init", "-q", "-b", "main")
+    for i in range(3):
+        (repo / f"f{i}.txt").write_text(f"{i}\n", "utf-8")
+        run_git(repo, "add", "-A")
+        run_git(repo, "commit", "-q", "-m", f"c{i}")
+    run_git(repo, "branch", "integration", "main~2")
+    return repo
+
+
+def _finish_rebase(where: Path) -> str:
+    """Run `git rebase --continue` until the rebase ends; return git's last words."""
+    out = ""
+    for _ in range(8):
+        res = subprocess.run(
+            ["git", "-C", str(where), "rebase", "--continue"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        out = (res.stdout + res.stderr).strip()
+        if res.returncode == 0 or "could not update" in out or "No rebase" in out:
+            break
+    return out
+
+
+@pytest.mark.parametrize("where", ["the user's checkout", "a linked worktree"])
+def test_a3_branch_rebased_under_its_alias_is_in_use(
+    tmp_path: Path, work_folder: Path, where: str
+) -> None:
+    """`master` is a symbolic ref to `main` (kept after a rename: attempt 2's case).
+    `git rebase <upstream> master` records `refs/heads/master` as the branch it will
+    rewrite and detaches HEAD, so `main` is in use under its other name. A merge into
+    `main` meanwhile must be refused: when the rebase ends it updates `master` from the
+    commit it started at, so a moved `main` leaves the user's rebase unable to finish."""
+    repo = _clean_repo(tmp_path)
+    run_git(repo, "symbolic-ref", "refs/heads/master", "refs/heads/main")
+    gr = GitRepo(repo, work_folder)
+    _task_source(gr)
+    rebasing = repo
+    if where == "a linked worktree":
+        run_git(repo, "switch", "-q", "integration")
+        rebasing = tmp_path / "users rebase worktree"
+        run_git(repo, "worktree", "add", "-q", "--detach", str(rebasing), "main")
+    run_git(rebasing, "rebase", "--exec", "exit 1", "main~2", "master", ok=(1,))
+    git_dir = Path(run_git(rebasing, "rev-parse", "--absolute-git-dir").strip())
+    head_name = (git_dir / "rebase-merge" / "head-name").read_text("utf-8")
+    assert head_name.strip() == "refs/heads/master"
+    tip, raw, state = sha(repo, "main"), raw_refs(repo), checkout_bytes(rebasing)
+    try:
+        result: object = gr.merge("main", TASK, "merge into main", AUTHOR)
+    except GitError:
+        result = None
+    if sha(repo, "main") != tip:
+        pytest.fail(
+            f"merge('main') returned {result} and moved main while a rebase of its "
+            f"alias master is in progress in {where}. The user's rebase then ends "
+            f"with: {_finish_rebase(rebasing)[-240:]}"
+        )
+    assert result is None
+    assert raw_refs(repo) == raw
+    assert checkout_bytes(rebasing) == state
+
+
+def _start_in_linked(repo: Path, linked: Path, state: str) -> str:
+    """Leave `state` in progress in a linked worktree of the user's, with its HEAD
+    detached; return the branch it holds."""
+    run_git(repo, "worktree", "add", "-q", "-b", "feature", str(linked), "main~1")
+    if state == "rebase":
+        run_git(linked, "rebase", "--exec", "exit 1", "main~2", ok=(1,))
+        return "feature"
+    if state == "rebase --apply":
+        (linked / "f2.txt").write_text("the user's own f2\n", "utf-8")
+        run_git(linked, "add", "f2.txt")
+        run_git(linked, "commit", "-q", "-m", "conflicts with main")
+        run_git(linked, "rebase", "--apply", "main", ok=(1,))
+        return "feature"
+    if state == "bisect":
+        run_git(linked, "bisect", "start", "main", "main~2")
+        return "feature"
+    if state == "rebase --update-refs":
+        run_git(repo, "branch", "stacked", "main~1")
+        (linked / "t.txt").write_text("t\n", "utf-8")
+        run_git(linked, "add", "t.txt")
+        run_git(linked, "commit", "-q", "-m", "on top")
+        run_git(
+            linked, "rebase", "--update-refs", "--exec", "exit 1", "main~2", ok=(1,)
+        )
+        return "stacked"
+    raise AssertionError(state)
+
+
+@pytest.mark.parametrize(
+    "state", ["rebase", "rebase --apply", "bisect", "rebase --update-refs"]
+)
+def test_a3_branch_in_use_by_a_linked_worktree_rebase_or_bisect(
+    tmp_path: Path, work_folder: Path, state: str
+) -> None:
+    """The developer's tests cover a rebase, a bisect and --update-refs in the main
+    worktree; here each state (and a `--apply` rebase) is in a linked worktree of the
+    user's, with its HEAD detached. Merging into or deleting the branch it holds is
+    refused as in use (`TargetCheckedOut`: the guard refuses it, not git's own
+    merged check)."""
+    repo = _clean_repo(tmp_path)
+    gr = GitRepo(repo, work_folder)
+    _task_source(gr)
+    linked = tmp_path / "users linked worktree"
+    branch = _start_in_linked(repo, linked, state)
+    assert run_git(linked, "symbolic-ref", "-q", "HEAD", ok=(0, 1)) == ""
+    hows = ["merge", "delete_branch"]
+    _each_write_refused(gr, repo, branch, hows, [repo, linked], TargetCheckedOut)
+
+
+@pytest.mark.parametrize("where", ["the user's checkout", "a linked worktree"])
+def test_a3_unborn_branch_is_never_born_by_ultron(
+    tmp_path: Path, work_folder: Path, where: str
+) -> None:
+    """A worktree on an unborn branch (`switch --orphan fresh`, a first file staged)
+    would find itself on ultron's commit if `fresh` were created, under any name."""
+    repo = _clean_repo(tmp_path)
+    gr = GitRepo(repo, work_folder)
+    holder = repo
+    if where == "a linked worktree":
+        holder = tmp_path / "users orphan worktree"
+        run_git(repo, "worktree", "add", "-q", "--detach", str(holder), "main")
+    run_git(holder, "switch", "-q", "--orphan", "fresh")
+    (holder / "first.txt").write_text("the user's first file\n", "utf-8")
+    run_git(holder, "add", "first.txt")
+    run_git(repo, "symbolic-ref", "refs/heads/to-fresh", "refs/heads/fresh")
+    run_git(repo, "symbolic-ref", "refs/tags/v-fresh", "refs/heads/fresh")
+    raw, state = raw_refs(repo), checkout_bytes(holder)
+    attempts = {
+        "create_branch": lambda: gr.create_branch("fresh", "main"),
+        "create_branch, other case": lambda: gr.create_branch("FRESH", "main"),
+        "create_branch, alias": lambda: gr.create_branch("to-fresh", "main"),
+        "add_worktree": lambda: gr.add_worktree("W1", "fresh", "main"),
+        "add_worktree, other case": lambda: gr.add_worktree("W2", "Fresh", "main"),
+        "add_worktree, alias": lambda: gr.add_worktree("W3", "to-fresh", "main"),
+        "tag through an alias": lambda: gr.tag("v-fresh", "main", "m"),
+        "merge": lambda: gr.merge("fresh", "main", "m", AUTHOR),
+    }
+    accepted = []
+    for label, call in attempts.items():
+        try:
+            call()
+            accepted.append(label)
+        except (GitError, ValueError):
+            pass
+    assert not accepted, accepted
+    assert run_git(holder, "rev-parse", "--verify", "-q", "HEAD", ok=(0, 1)) == ""
+    assert raw_refs(repo) == raw
+    assert checkout_bytes(holder) == state
+
+
+def test_a3_detached_heads_elsewhere_stay_as_they_are(
+    gr: GitRepo, user_repo: Path, tmp_path: Path
+) -> None:
+    """The user's checkout is detached at `main` (no rebase or bisect) and a linked
+    worktree of theirs at `integration`. Neither branch is in use, so merges into them
+    go ahead; both checkouts stay byte-identical and only the two targets move."""
+    make_task(gr, "S", TASK, {"new.txt": "n\n"})
+    run_git(user_repo, "switch", "-q", "--detach", "main")
+    other = tmp_path / "users detached worktree"
+    run_git(user_repo, "worktree", "add", "-q", "--detach", str(other), "integration")
+    (other / "wip.txt").write_text("uncommitted\n", "utf-8")
+    before, theirs, refs = (
+        snapshot(user_repo),
+        checkout_bytes(other),
+        all_refs(user_repo),
+    )
+    assert isinstance(gr.merge("main", TASK, "into main", AUTHOR), Merged)
+    assert isinstance(gr.merge("integration", TASK, "into integration", AUTHOR), Merged)
+    assert changed_refs(refs, all_refs(user_repo)) == {
+        "refs/heads/main",
+        "refs/heads/integration",
+    }
+    assert snapshot(user_repo) == before
+    assert checkout_bytes(other) == theirs
+
+
+def test_a3_every_write_leaves_the_users_checkouts_and_other_refs_alone(
+    gr: GitRepo, user_repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One run through every write ultron makes, on a busy user repo: packed refs, an
+    alias `master -> main`, a stash, a user tag, a linked worktree on a branch with
+    uncommitted work and another detached. After each write the user's three checkouts
+    are byte-identical and exactly the refs ultron meant to write changed."""
+    linked = tmp_path / "users feature worktree"
+    run_git(user_repo, "worktree", "add", "-q", "-b", "feature", str(linked))
+    (linked / "shared.txt").write_text("the user's work in progress\n", "utf-8")
+    parked = tmp_path / "users detached worktree"
+    run_git(user_repo, "worktree", "add", "-q", "--detach", str(parked), "main")
+    (parked / "stash me.txt").write_text("stashed\n", "utf-8")
+    run_git(parked, "stash", "-q", "-u")
+    run_git(user_repo, "symbolic-ref", "refs/heads/master", "refs/heads/main")
+    run_git(user_repo, "tag", "-a", "-m", "the user's tag", "user-v1")
+    run_git(user_repo, "pack-refs", "--all")
+    views = (snapshot(user_repo), checkout_bytes(linked), checkout_bytes(parked))
+    refs = all_refs(user_repo)
+
+    def step(label: str, wrote: set[str]) -> None:
+        nonlocal refs
+        after = all_refs(user_repo)
+        assert changed_refs(refs, after) == wrote, label
+        now = (snapshot(user_repo), checkout_bytes(linked), checkout_bytes(parked))
+        assert now == views, label
+        alias = run_git(user_repo, "symbolic-ref", "-q", "refs/heads/master").strip()
+        assert alias == "refs/heads/main", label
+        refs = after
+
+    wt = gr.add_worktree("A", TASK, "main")
+    step("add_worktree", {f"refs/heads/{TASK}"})
+    (wt / "new.txt").write_text("n\n", "utf-8")
+    gr.commit(wt, ["new.txt"], "task", AUTHOR)
+    step("commit", {f"refs/heads/{TASK}"})
+    gr.create_branch("ultron/state", "main")
+    step("create_branch", {"refs/heads/ultron/state"})
+    assert isinstance(gr.merge("integration", TASK, "merge", AUTHOR), Merged)
+    step("merge", {"refs/heads/integration"})
+    w2 = gr.add_worktree("B", T2, "main")
+    (w2 / "new.txt").write_text("conflicting\n", "utf-8")
+    gr.commit(w2, ["new.txt"], "conflicting", AUTHOR)
+    step("second task", {f"refs/heads/{T2}"})
+    assert isinstance(gr.merge("integration", T2, "merge", AUTHOR), Conflict)
+    step("conflicting merge", set())
+    gr.tag("v0.1", "integration", "release")
+    step("tag", {"refs/tags/v0.1"})
+    gr.diff("main", "integration")
+    gr.diff("main", cwd=wt)
+    gr.diff("main")
+    step("diffs", set())
+    gr.remove_worktree(wt)
+    step("remove_worktree", set())
+    gr.create_branch("ultron/tmp", "main")
+    gr.delete_branch("ultron/tmp")
+    step("create and delete a merged branch", set())
+    monkeypatch.setattr(repo_mod, "_write_marker", _disk_full)
+    with pytest.raises(OSError):
+        gr.add_worktree("C", T3, "main")
+    step("failed add_worktree", set())
+
+
+def _unwritable_commit(repo: Path, parent: str) -> str:
+    """A commit on `parent` adding a file with a 300-byte name. No common file system
+    takes one (255 is the usual limit), so checking it out fails part-way on any OS."""
+    blob = run_git_bytes(repo, "hash-object", "-w", "--stdin", input=b"x\n")
+    listing = run_git_bytes(repo, "ls-tree", "-z", parent)
+    listing += b"100644 blob " + blob.strip() + b"\t" + b"n" * 300 + b"\0"
+    tree = run_git_bytes(repo, "mktree", "-z", input=listing).decode().strip()
+    commit = run_git_bytes(repo, "commit-tree", tree, "-p", parent, "-m", "long name")
+    return commit.decode().strip()
+
+
+@pytest.mark.parametrize("base", ["main", "an unmerged task branch"])
+def test_a3_real_checkout_failure_takes_back_exactly_what_it_made(
+    gr: GitRepo, user_repo: Path, base: str
+) -> None:
+    """`git worktree add` fails during its checkout (no monkeypatching): the new branch
+    and worktree go, nothing else changes, and a retry works. With an unmerged base
+    (a dependent task's) `branch -d` would refuse the new branch: bug 2."""
+    start = "main"
+    if base != "main":
+        make_task(gr, "dep", T2, {"dep.txt": "d\n"})
+        start = T2
+    bad = _unwritable_commit(user_repo, sha(user_repo, start))
+    before, refs = snapshot(user_repo), all_refs(user_repo)
+    worktrees = run_git(user_repo, "worktree", "list", "--porcelain")
+    with pytest.raises(GitError):
+        gr.add_worktree("T1", TASK, bad)
+    assert not gr.branch_exists(TASK), "the new branch was left behind"
+    assert not (gr.work_folder / "T1").exists()
+    assert all_refs(user_repo) == refs
+    assert run_git(user_repo, "worktree", "list", "--porcelain") == worktrees
+    assert snapshot(user_repo) == before
+    wt = gr.add_worktree("T1", TASK, start)  # the retry works
+    assert sha(wt) == sha(user_repo, start)
+
+
+# Post-checkout hooks in the user's repo run inside `git worktree add`, after the
+# checkout, so each one fails the call at a real point.
+HOOKS = {
+    "fails": "exit 3",
+    "commits, then fails": "git commit -q --allow-empty -m from-hook && exit 3",
+    "blocks the marker": f'mkdir "$(git rev-parse --absolute-git-dir)/{repo_mod.MARKER}"',
+    "leaves a file, then fails": "echo late > late.txt; exit 3",
+}
+
+
+@pytest.mark.parametrize("hook", list(HOOKS))
+def test_a3_cleanup_after_a_hook_fails_add_worktree(
+    gr: GitRepo, user_repo: Path, hook: str
+) -> None:
+    """Whatever the hook does, the user's checkout and every other ref are untouched,
+    the new branch goes only while it is where ultron made it and unused, and a
+    worktree left behind is never one ultron treats as its own."""
+    base = sha(user_repo, "main")
+    script = common_dir(user_repo) / "hooks" / "post-checkout"
+    script.parent.mkdir(exist_ok=True)
+    script.write_text(f"#!/bin/sh\n{HOOKS[hook]}\n", "utf-8", newline="\n")
+    script.chmod(0o755)
+    before, refs = snapshot(user_repo), all_refs(user_repo)
+    path = gr.work_folder / "T1"
+    with pytest.raises((GitError, OSError)):
+        gr.add_worktree("T1", TASK, "main")
+    changed = changed_refs(refs, all_refs(user_repo))
+    assert snapshot(user_repo) == before
+    if hook == "commits, then fails":
+        # The branch moved after ultron made it, so it isn't ultron's to delete.
+        assert changed == {f"refs/heads/{TASK}"}
+        assert run_git(user_repo, "log", "-1", "--format=%s", TASK).strip() == (
+            "from-hook"
+        )
+        assert not path.exists() and not listed(user_repo, path)
+    elif hook == "leaves a file, then fails":
+        # `worktree remove` refuses the new file, so the branch stays checked out
+        # there and stays; the worktree has no marker, so ultron won't use it.
+        assert changed == {f"refs/heads/{TASK}"} and sha(user_repo, TASK) == base
+        assert (path / "late.txt").is_file()
+        with pytest.raises(GitError):
+            gr.commit(path, ["late.txt"], "late", AUTHOR)
+        with pytest.raises(GitError):
+            gr.remove_worktree(path)
+        assert (path / "late.txt").is_file()
+    else:
+        assert changed == set(), "the new branch was left behind"
+        assert not path.exists() and not listed(user_repo, path)
+        script.unlink()
+        assert sha(gr.add_worktree("T1", TASK, "main")) == base  # the retry works
+
+
+KILL_POINTS = {
+    "after the branch, before the worktree": "worktree add",
+    "in the cleanup, before the branch goes": "update-ref",
+}
+
+
+@pytest.mark.parametrize("point", list(KILL_POINTS))
+def test_a3_killed_add_worktree_never_touches_the_user(
+    user_repo: Path, work_folder: Path, point: str
+) -> None:
+    """The process dies part-way through `add_worktree`: right after it made the
+    branch, or in the cleanup after a failed marker write, just before the branch goes.
+    The user's checkout and every other ref are untouched, the work folder stays
+    usable, and the leftover branch (at the base, unused) is never reused or moved."""
+    before, refs = snapshot(user_repo), all_refs(user_repo)
+    script = (
+        "import os, sys\n"
+        "from ultron.git import GitRepo\n"
+        "from ultron.git import repo as m\n"
+        "real = m._git\n"
+        "def git(args, *a, **k):\n"
+        "    if ' '.join(args[:2]).startswith(sys.argv[4]):\n"
+        "        os._exit(9)\n"
+        "    return real(args, *a, **k)\n"
+        "def disk_full(admin, branch):\n"
+        "    raise OSError(28, 'No space left on device')\n"
+        "m._git = git\n"
+        "m._write_marker = disk_full\n"
+        "GitRepo(sys.argv[1], sys.argv[2]).add_worktree('T1', sys.argv[3], 'main')\n"
+    )
+    args = [str(user_repo), str(work_folder), TASK, KILL_POINTS[point]]
+    res = subprocess.run(
+        [sys.executable, "-c", script, *args],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res.returncode == 9, res.stderr
+    after = all_refs(user_repo)
+    assert changed_refs(refs, after) == {f"refs/heads/{TASK}"}
+    assert after[f"refs/heads/{TASK}"] == sha(user_repo, "main")
+    assert not (work_folder / "T1").exists()
+    assert snapshot(user_repo) == before
+    gr = GitRepo(user_repo, work_folder)
+    with pytest.raises(GitError):
+        gr.add_worktree("T1", TASK, "integration")
+    assert sha(user_repo, TASK) == sha(user_repo, "main")
+    wt = make_task(gr, "T2", T2, {"t2.txt": "2\n"})
+    assert isinstance(gr.merge("integration", T2, "merge T2", AUTHOR), Merged)
+    gr.remove_worktree(wt)
+    gr.delete_branch(TASK)  # merged into the user's HEAD, so ultron can clear it
+    assert snapshot(user_repo) == before
+
+
+def test_a3_target_turned_into_an_alias_mid_merge_moves_only_itself(
+    gr: GitRepo, user_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Between the guard and the write another process makes the merge target a
+    symbolic ref to the user's checked-out `main`, at the same commit, so the
+    compare-and-swap still matches. `--no-deref` must rewrite the alias itself."""
+    make_task(gr, "A", TASK, {"new.txt": "n\n"})
+    gr.create_branch("ultron/target", "main")
+    main, before = sha(user_repo, "main"), snapshot(user_repo)
+    real = repo_mod._git
+    raced: list[str] = []
+
+    def racing_git(args: list[str], *a: Any, **k: Any) -> Any:
+        if args and args[0] == "update-ref" and not raced:
+            target = "refs/heads/ultron/target"
+            run_git(user_repo, "symbolic-ref", target, "refs/heads/main")
+            raced.append(target)
+        return real(args, *a, **k)
+
+    monkeypatch.setattr(repo_mod, "_git", racing_git)
+    try:
+        gr.merge("ultron/target", TASK, "merge", AUTHOR)
+    except GitError:
+        pass
+    monkeypatch.setattr(repo_mod, "_git", real)
+    assert raced, "the race was never triggered"
+    assert sha(user_repo, "main") == main, "the merge followed the alias into main"
+    assert snapshot(user_repo) == before
+
+
+def test_a3_cleanup_never_deletes_through_an_alias(
+    gr: GitRepo, user_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The marker write fails, so the cleanup deletes the new branch. If another
+    process has made that branch a symbolic ref to the user's `main` by then (same
+    commit, so the compare-and-delete still matches), only the alias may go."""
+    main, before = sha(user_repo, "main"), snapshot(user_repo)
+    real = repo_mod._git
+    raced: list[str] = []
+
+    def racing_git(args: list[str], *a: Any, **k: Any) -> Any:
+        if args and args[0] == "update-ref" and "-d" in args and not raced:
+            run_git(user_repo, "symbolic-ref", f"refs/heads/{TASK}", "refs/heads/main")
+            raced.append(TASK)
+        return real(args, *a, **k)
+
+    monkeypatch.setattr(repo_mod, "_git", racing_git)
+    monkeypatch.setattr(repo_mod, "_write_marker", _disk_full)
+    with pytest.raises(OSError):
+        gr.add_worktree("T1", TASK, "main")
+    monkeypatch.setattr(repo_mod, "_git", real)
+    assert raced, "the race was never triggered"
+    now = run_git(
+        user_repo, "rev-parse", "--verify", "-q", "refs/heads/main", ok=(0, 1)
+    )
+    assert now.strip() == main, "the cleanup deleted the user's main through the alias"
+    assert snapshot(user_repo) == before
+
+
+@pytest.mark.parametrize("how", ["merge", "create_branch", "cleanup"])
+def test_a3_refs_packed_between_check_and_write(
+    gr: GitRepo, user_repo: Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """`git pack-refs --all` (as `git gc` runs it) lands between the guard and the
+    write: the write still lands on exactly its own ref, or goes away cleanly."""
+    _task_source(gr)
+    before, refs = snapshot(user_repo), all_refs(user_repo)
+    write = {"merge": "update-ref", "create_branch": "branch", "cleanup": "update-ref"}
+    real = repo_mod._git
+    packed: list[str] = []
+
+    def packing_git(args: list[str], *a: Any, **k: Any) -> Any:
+        if args and args[0] == write[how] and not packed:
+            run_git(user_repo, "pack-refs", "--all")
+            packed.append(args[0])
+        return real(args, *a, **k)
+
+    monkeypatch.setattr(repo_mod, "_git", packing_git)
+    wrote: set[str] = set()
+    if how == "merge":
+        assert isinstance(gr.merge("integration", TASK, "m", AUTHOR), Merged)
+        wrote = {"refs/heads/integration"}
+    elif how == "create_branch":
+        gr.create_branch(T3, "main")
+        wrote = {f"refs/heads/{T3}"}
+    else:
+        monkeypatch.setattr(repo_mod, "_write_marker", _disk_full)
+        with pytest.raises(OSError):
+            gr.add_worktree("T3", T3, "integration")
+    monkeypatch.setattr(repo_mod, "_git", real)
+    assert packed, "the race was never triggered"
+    assert changed_refs(refs, all_refs(user_repo)) == wrote
+    assert snapshot(user_repo) == before
+
+
+@pytest.mark.parametrize("how", ["create_branch", "add_worktree"])
+def test_a3_branch_made_by_someone_else_mid_call_is_never_taken(
+    gr: GitRepo, user_repo: Path, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    """Another process creates the very branch ultron is creating, between ultron's
+    checks and its `git branch`, at another commit. ultron's call fails, and no error
+    path or cleanup deletes or moves the other process's branch."""
+    theirs = run_git(
+        user_repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "theirs"
+    ).strip()
+    before = snapshot(user_repo)
+    real = repo_mod._git
+    raced: list[str] = []
+
+    def racing_git(args: list[str], *a: Any, **k: Any) -> Any:
+        if args and args[0] == "branch" and not raced:
+            run_git(user_repo, "branch", T3, theirs)
+            raced.append(T3)
+        return real(args, *a, **k)
+
+    monkeypatch.setattr(repo_mod, "_git", racing_git)
+    with pytest.raises(GitError):
+        if how == "create_branch":
+            gr.create_branch(T3, "main")
+        else:
+            gr.add_worktree("T3", T3, "main")
+    monkeypatch.setattr(repo_mod, "_git", real)
+    assert raced, "the race was never triggered"
+    assert sha(user_repo, T3) == theirs
+    assert not (gr.work_folder / "T3").exists()
+    assert snapshot(user_repo) == before
+
+
+ODD_NAMES = [
+    "nul",
+    "con",
+    "aux",
+    "com1",
+    "ultron./x",
+    "HEAD",
+    "head",
+    "FETCH_HEAD",
+    "maın",
+    "ｍａｉｎ",
+    "Main",
+    "main/x",
+    "ultron",
+    "refs/heads/main",
+    "heads/main",
+    "x/../../tags/v1",
+    "x.lock/y",
+    "x@{0}",
+    "x\\y",
+]
+
+
+@pytest.mark.parametrize("name", ODD_NAMES, ids=lambda n: ascii(n)[:24])
+def test_a3_odd_names_never_reach_another_ref(
+    gr: GitRepo, user_repo: Path, name: str
+) -> None:
+    """Names Windows or git treat specially (device names, a folder with a trailing
+    dot, look-alike letters, another spelling, a path into another ref), through
+    every write path: each ref that existed is unchanged, the only new ref (if any)
+    has exactly that name, and the user's checkout is untouched. (An overlong name
+    was tried too and held; on Windows git takes 18 s to fail on one, so it's out.)"""
+    _task_source(gr)
+    gr.create_branch("ultron/state", "main")
+    held = gr.add_worktree("held", T2, "main")
+    before, refs, held_before = (
+        snapshot(user_repo),
+        all_refs(user_repo),
+        checkout_bytes(held),
+    )
+    for how in ("create_branch", "add_worktree", "merge", "delete_branch", "tag"):
+        try:
+            _attack(gr, how, name)
+        except (GitError, ValueError, OSError):
+            pass
+    after = all_refs(user_repo)
+    assert {r: after.get(r) for r in refs} == refs
+    assert set(after) - set(refs) <= {f"refs/heads/{name}", f"refs/tags/{name}"}
+    assert snapshot(user_repo) == before
+    assert checkout_bytes(held) == held_before
+
+
+def test_a3_tags_and_branches_never_write_each_other(
+    gr: GitRepo, user_repo: Path
+) -> None:
+    """A tag named like a branch (the user's checked-out `main`, a task branch) is a
+    ref of its own, and a branch write naming a tag never reaches the tag."""
+    _task_source(gr)
+    gr.tag("v1", "integration", "release")
+    before, refs = snapshot(user_repo), all_refs(user_repo)
+    for name in ("main", TASK, "integration"):
+        try:
+            gr.tag(name, "integration", "named like a branch")
+        except (GitError, ValueError):
+            pass
+    with pytest.raises(GitError):
+        gr.merge("v1", TASK, "into a tag's name", AUTHOR)
+    with pytest.raises(GitError):
+        gr.delete_branch("v1")
+    after = all_refs(user_repo)
+    assert {r: after.get(r) for r in refs} == refs
+    assert set(after) - set(refs) <= {
+        f"refs/tags/{n}" for n in ("main", TASK, "integration")
+    }
+    assert snapshot(user_repo) == before
+
+
+@pytest.mark.parametrize("trigger", ["remove_worktree", "a failed add_worktree"])
+def test_a3_ultrons_cleanup_keeps_the_admin_files_of_a_moved_user_worktree(
+    gr: GitRepo,
+    user_repo: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    trigger: str,
+) -> None:
+    """The user renamed the folder of one of their linked worktrees (git's answer is
+    `git worktree repair`), or it sits on a drive that isn't mounted. Until then its
+    HEAD, index and any rebase state live in the repo's admin dir. Removing one of
+    ultron's own worktrees must not delete them: a repo-wide `git worktree prune`
+    deletes every missing worktree's admin dir, so the user's staged work is gone and
+    `repair` can't bring the worktree back."""
+    users = tmp_path / "users feature worktree"
+    run_git(user_repo, "worktree", "add", "-q", "-b", "feature", str(users))
+    (users / "staged-in-feature.txt").write_text("staged\n", "utf-8")
+    run_git(users, "add", "staged-in-feature.txt")
+    admin = admin_dir(users)
+    kept = {n: (admin / n).read_bytes() for n in ("HEAD", "index")}
+    moved = tmp_path / "users feature worktree, renamed"
+    users.rename(moved)
+    if trigger == "remove_worktree":
+        gr.remove_worktree(gr.add_worktree("A", TASK, "main"))
+    else:
+        monkeypatch.setattr(repo_mod, "_write_marker", _disk_full)
+        with pytest.raises(OSError):
+            gr.add_worktree("A", TASK, "main")
+    assert admin.is_dir(), (
+        f"{trigger} deleted the admin dir of the user's moved worktree {moved}"
+    )
+    assert {n: (admin / n).read_bytes() for n in kept} == kept
+    run_git(moved, "worktree", "repair")
+    assert run_git(moved, "status", "--porcelain").strip() == "A  staged-in-feature.txt"
+
+
+@pytest.mark.parametrize(
+    "trick",
+    [
+        "task branch made an alias of main",
+        "task branch made an alias of another task",
+        "HEAD on another spelling of the task branch",
+        "HEAD on another spelling of main",
+    ],
+)
+def test_a3_commit_never_writes_through_an_alias(
+    gr: GitRepo, user_repo: Path, trick: str
+) -> None:
+    """An agent in its task worktree turns its branch into an alias of the user's
+    `main` (or of another task's branch), or points HEAD at another spelling. A
+    commit there would land on that other branch; it must be refused."""
+    other = gr.add_worktree("T2", T2, "main")
+    (other / "wip.txt").write_text("another task's uncommitted work\n", "utf-8")
+    wt = gr.add_worktree("T1", TASK, "main")
+    if trick == "task branch made an alias of main":
+        run_git(wt, "symbolic-ref", f"refs/heads/{TASK}", "refs/heads/main")
+    elif trick == "task branch made an alias of another task":
+        run_git(wt, "symbolic-ref", f"refs/heads/{TASK}", f"refs/heads/{T2}")
+    elif trick == "HEAD on another spelling of the task branch":
+        run_git(wt, "symbolic-ref", "HEAD", f"refs/heads/{TASK.upper()}")
+    else:
+        run_git(wt, "symbolic-ref", "HEAD", "refs/heads/MAIN")
+    (wt / "x.txt").write_text("x\n", "utf-8")
+    before, raw, theirs = (
+        snapshot(user_repo),
+        raw_refs(user_repo),
+        checkout_bytes(other),
+    )
+    with pytest.raises(GitError):
+        gr.commit(wt, ["x.txt"], "through an alias", AUTHOR)
+    assert raw_refs(user_repo) == raw
+    assert snapshot(user_repo) == before
+    assert checkout_bytes(other) == theirs
+
+
+A3_FORMS = [
+    # The new update-ref forms, one detail off each.
+    ["update-ref", "--no-deref", "-d", "refs/heads/x", "0" * 40],
+    ["update-ref", "--no-deref", "-d", "refs/heads/x", "0" * 64],
+    ["update-ref", "--no-deref", "-d", "refs/heads/x"],
+    ["update-ref", "--no-deref", "-d", "HEAD", SHA_A],
+    ["update-ref", "--no-deref", "-d", "refs/tags/v1", SHA_A],
+    ["update-ref", "--no-deref", "-d", "refs/heads/x", SHA_A[:39]],
+    ["update-ref", "--no-deref", "-d", "--", "refs/heads/x", SHA_A],
+    ["update-ref", "--no-deref", "refs/heads/x", SHA_A],
+    ["update-ref", "--no-deref", "refs/heads/x", "0" * 40, SHA_A],
+    ["update-ref", "--no-deref", "refs/heads/x", SHA_A, "0" * 40],
+    ["update-ref", "--no-deref", "--stdin"],
+    ["update-ref", "--no-deref", "-m", "x", "refs/heads/x", SHA_A, SHA_A],
+    ["update-ref", "refs/heads/x", SHA_A, SHA_A],  # follows a symbolic ref
+    ["update-ref", "-d", "refs/heads/x", SHA_A],
+    # symbolic-ref only reads one ref.
+    ["symbolic-ref", "-q", "refs/heads/master", "refs/heads/main"],
+    ["symbolic-ref", "-q", "-d", "refs/heads/master"],
+    ["symbolic-ref", "--delete", "refs/heads/master"],
+    ["symbolic-ref", "-q", "--short", "HEAD"],
+    ["symbolic-ref", "-q", "-m", "x", "HEAD", "refs/heads/x"],
+    ["symbolic-ref", "refs/heads/master"],
+    # for-each-ref takes only --format.
+    ["for-each-ref", "--format=%(refname)", "--stdin"],
+    ["for-each-ref", "--format=%(refname)", "--points-at=HEAD"],
+    ["for-each-ref", "--format=%(refname)", "--count=1"],
+]
+
+
+@pytest.mark.parametrize("args", A3_FORMS, ids=lambda a: " ".join(a)[:60])
+def test_a3_new_allowlist_forms_are_exact(args: list[str]) -> None:
+    with pytest.raises(CommandNotAllowed):
+        check_command(args)
+
+
+def test_a3_zero_shas_still_cannot_delete_or_create_through_git(
+    gr: GitRepo, user_repo: Path
+) -> None:
+    """Attempt 2's defence, through the new `--no-deref` forms of `_git` itself."""
+    make_task(gr, "A", TASK, {"x.txt": "x\n"})
+    gr.remove_worktree(gr.work_folder / "A")
+    tip = sha(user_repo, TASK)
+    zero = "0" * len(tip)
+    for args in (
+        ["update-ref", "--no-deref", f"refs/heads/{TASK}", zero, tip],
+        ["update-ref", "--no-deref", "-d", f"refs/heads/{TASK}", zero],
+        ["update-ref", "--no-deref", "refs/heads/ultron/sneaky", tip, zero],
+    ):
+        with pytest.raises(CommandNotAllowed):
+            _run._git(args, user_repo)
+    assert sha(user_repo, TASK) == tip
+    assert not gr.branch_exists("ultron/sneaky")
