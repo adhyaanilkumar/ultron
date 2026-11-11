@@ -16,10 +16,19 @@ Safety rules this module keeps:
 - A commit runs with the worktree's admin dir pinned (`--git-dir`), found from the
   repo's side, so a rewritten `.git` file can't send it to another index or branch,
   and only while the worktree is still on the branch it was created for.
-- A merge never moves a branch that is checked out in any worktree: that worktree's
-  HEAD would move under its index and files.
-- It never publishes to a remote, never moves an existing branch except by a merge,
-  and deletes branches only with `branch -d` (which refuses unmerged work).
+- Every ref it writes (a merge target, a new or deleted branch, a tag) goes through
+  one guard, `_check_ref_write`, which looks past the ref's spelling the way git does:
+  it refuses a symbolic ref (git would write the ref it names), a name that differs
+  from another ref's only in case (on Windows and macOS loose refs are files, so
+  `refs/heads/MAIN` *is* `refs/heads/main`), and any branch a worktree is using under
+  any of those names: checked out (unborn too), or being rebased or bisected. Such a
+  write would move that worktree's branch under its index and files.
+- `update-ref` always runs with `--no-deref`, so even a symbolic ref that appears
+  between the guard and the write is rewritten itself, never the branch it names.
+- It never publishes to a remote and never moves an existing branch except by a merge.
+  It deletes branches with `branch -d` (which refuses unmerged work), and deletes
+  nothing else but a branch it has just created itself and couldn't finish setting
+  up, by compare-and-delete at the commit it created it at.
 """
 
 import os
@@ -27,7 +36,8 @@ import re
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Sequence
+import unicodedata
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from ultron.git._run import _git, check_git_version, repo_lock
@@ -136,6 +146,35 @@ def _check_identity(author: Identity) -> None:
     for part in (author.name, author.email):
         if not part or any(c in part for c in "<>\n\r\0"):
             raise ValueError(f"bad git identity: {author!s}")
+
+
+def _fold(ref: str) -> str:
+    """A ref name as a case-insensitive file system sees it.
+
+    Loose refs are files, so on Windows (and macOS by default) `refs/heads/MAIN` is the
+    file `refs/heads/main`: git reads, moves and deletes one through the other, and a
+    new loose `MAIN` hides a packed `main`. Names that fold alike count as one ref, on
+    every OS, so a name that would alias on one machine is refused on all of them.
+    """
+    return unicodedata.normalize("NFKC", ref).casefold()
+
+
+# State files git keeps in a worktree's git dir while a rebase or bisect is under way,
+# naming the branch it will rewrite or return to (git's own list of "checked out"
+# branches reads the same files). `rebase-merge/update-refs` is handled apart.
+_IN_PROGRESS: Mapping[str, str] = {
+    "rebase-merge/head-name": "a rebase",
+    "rebase-apply/head-name": "a rebase",
+    "BISECT_START": "a bisect",
+}
+
+
+def _read_state(path: Path) -> str:
+    """The text of one of git's small state files, or "" if it can't be read."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return ""
 
 
 class GitRepo:
@@ -318,18 +357,30 @@ class GitRepo:
 
     def worktrees(self) -> list[tuple[Path, str | None]]:
         """Every worktree of the repo, main one first, with its branch (or `None`)."""
+        return [
+            (path, ref[len("refs/heads/") :] if ref.startswith("refs/heads/") else None)
+            for path, ref in self._worktree_heads()
+        ]
+
+    def _worktree_heads(self) -> list[tuple[Path, str]]:
+        """Every worktree, main one first, with the full ref its HEAD ends at.
+
+        `git worktree list` follows symbolic refs to the end, so a HEAD on an alias of
+        `main` shows `refs/heads/main`; an unborn branch shows too. "" for a detached
+        HEAD or a bare repo.
+        """
         out = _git(["worktree", "list", "--porcelain", "-z"], self.repo).stdout
-        found: list[tuple[Path, str | None]] = []
+        found: list[tuple[Path, str]] = []
         path: Path | None = None
-        branch: str | None = None
+        ref = ""
         for line in [*out.split("\0"), ""]:
             if line.startswith("worktree "):
                 path = Path(line[len("worktree ") :])
-            elif line.startswith("branch refs/heads/"):
-                branch = line[len("branch refs/heads/") :]
+            elif line.startswith("branch "):
+                ref = line[len("branch ") :]
             elif not line and path is not None:
-                found.append((path, branch))
-                path, branch = None, None
+                found.append((path, ref))
+                path, ref = None, ""
         return found
 
     # ----- worktrees -----
@@ -337,7 +388,9 @@ class GitRepo:
     def add_worktree(self, name: str, branch: str, base: str) -> Path:
         """Create branch `branch` at `base` and check it out at `work_folder/name`.
 
-        Fails if the branch already exists (an existing branch is never moved).
+        Fails if the branch already exists (an existing branch is never moved), or
+        if the name would reach another ref (see `_check_ref_write`). If setting up
+        the worktree fails part-way, the worktree and the new branch are taken back.
         """
         if not _WORKTREE_NAME.fullmatch(name) or name in {".", ".."}:
             raise ValueError(f"bad worktree name: {name!r}")
@@ -349,33 +402,44 @@ class GitRepo:
                 raise GitError(f"worktree path already exists: {path}")
             if self.branch_exists(branch):
                 raise GitError(f"branch {branch} already exists")
+            self._check_ref_write(
+                f"refs/heads/{branch}", f"create branch {branch}", new=True
+            )
             self.work_folder.mkdir(parents=True, exist_ok=True)
-            _git(["worktree", "add", "-b", branch, os.fspath(path), sha], self.repo)
+            # The branch first, on its own: from here on it is ultron's to take back.
+            # (`worktree add -b` keeps a branch it made when its checkout fails.)
+            _git(["branch", branch, sha], self.repo)
             try:
+                _git(["worktree", "add", os.fspath(path), branch], self.repo)
                 admin = self._admin_dir(path)
                 if admin is None:
                     raise GitError(f"can't find git's admin dir for {path}")
                 _write_marker(admin, branch)
             except BaseException:
-                self._undo_add(path, branch)
+                self._undo_add(path, branch, sha)
                 raise
         return path
 
-    def _undo_add(self, path: Path, branch: str) -> None:
-        """Best effort: take back a worktree `add_worktree` couldn't mark as ultron's.
+    def _undo_add(self, path: Path, branch: str, sha: str) -> None:
+        """Best effort: take back what `add_worktree` made before it failed.
 
-        The checkout is fresh, so a plain `worktree remove` works, and `branch -d`
-        drops the new branch (it holds no commits of its own).
+        The checkout is fresh, so a plain `worktree remove` works (nothing is forced:
+        a worktree that gained files stays). Then the new branch goes too, though
+        `branch -d` would refuse it when `sha` isn't in the user's HEAD (a dependent
+        task's base): by compare-and-delete, so only while it still points at `sha`,
+        and only once the guard passes, so never while a worktree uses it.
         """
-        for args in (
-            ["worktree", "remove", os.fspath(path)],
-            ["worktree", "prune"],
-            ["branch", "-d", branch],
-        ):
+        for args in (["worktree", "remove", os.fspath(path)], ["worktree", "prune"]):
             try:
                 _git(args, self.repo)
             except GitError:
                 pass
+        ref = f"refs/heads/{branch}"
+        try:
+            self._check_ref_write(ref, f"take back branch {branch}", new=False)
+            _git(["update-ref", "--no-deref", "-d", ref, sha], self.repo)
+        except GitError:
+            pass
 
     def remove_worktree(self, path: str | os.PathLike[str]) -> None:
         """Remove one of ultron's worktrees. Refuses one with local changes."""
@@ -387,19 +451,33 @@ class GitRepo:
     # ----- branches -----
 
     def create_branch(self, name: str, start: str) -> str:
-        """Create branch `name` at `start` and return its sha. Never moves an existing one."""
+        """Create branch `name` at `start` and return its sha.
+
+        Never moves an existing branch, and refuses a name that would reach another
+        ref or a branch in use (see `_check_ref_write`).
+        """
         self._check_branch_name(name)
         sha = self.resolve(start)
         with self._lock:
             if self.branch_exists(name):
                 raise GitError(f"branch {name} already exists")
+            self._check_ref_write(
+                f"refs/heads/{name}", f"create branch {name}", new=True
+            )
             _git(["branch", name, sha], self.repo)
         return sha
 
     def delete_branch(self, name: str) -> None:
-        """Delete a fully merged branch (`branch -d`; unmerged work is refused by git)."""
+        """Delete a fully merged branch (`branch -d`; unmerged work is refused by git).
+
+        Refuses a symbolic ref, a name that differs from another ref's only in case,
+        and a branch a worktree is using under any name (see `_check_ref_write`).
+        """
         self._check_branch_name(name)
         with self._lock:
+            self._check_ref_write(
+                f"refs/heads/{name}", f"delete branch {name}", new=False
+            )
             _git(["branch", "-d", name], self.repo)
 
     # ----- commits -----
@@ -446,7 +524,8 @@ class GitRepo:
             return self.resolve(f"refs/heads/{branch}")
 
     def tag(self, name: str, commit: str, message: str) -> None:
-        """Create an annotated tag. Fails if the tag exists (never moved)."""
+        """Create an annotated tag. Fails if the tag exists (never moved), also when
+        it exists under a name that differs only in case."""
         if not _REF_NAME.fullmatch(name):
             raise ValueError(f"bad tag name: {name!r}")
         _git(["check-ref-format", f"refs/tags/{name}"], self.repo)
@@ -454,6 +533,7 @@ class GitRepo:
             raise ValueError("tag needs a message")
         sha = self.resolve(commit)
         with self._lock:
+            self._check_ref_write(f"refs/tags/{name}", f"create tag {name}", new=True)
             _git(["tag", "-a", name, sha, "-F", "-"], self.repo, input=message)
 
     # ----- merges -----
@@ -464,9 +544,11 @@ class GitRepo:
         """Merge `source` into branch `target` without touching any worktree.
 
         Returns `Merged(commit)` with the target's new sha, or `Conflict(files)` with
-        the target unchanged. Refuses (`TargetCheckedOut`) when the target branch is
-        checked out in any worktree, the user's or ultron's: moving it would leave that
-        worktree's index and files behind its HEAD.
+        the target unchanged. Refuses (`TargetCheckedOut`) when the target branch is in
+        use by any worktree, the user's or ultron's, under any of its names: moving it
+        would leave that worktree's index and files behind its HEAD. Refuses a target
+        that is a symbolic ref, or whose name differs from another ref's only in case
+        (see `_check_ref_write`).
         """
         self._check_branch_name(target)
         if not message.strip():
@@ -474,12 +556,7 @@ class GitRepo:
         _check_identity(author)
         target_ref = f"refs/heads/{target}"
         with self._lock:
-            for path, branch in self.worktrees():
-                if branch == target:
-                    raise TargetCheckedOut(
-                        f"branch {target} is checked out at {path}; "
-                        "merging would move it under that working tree"
-                    )
+            self._check_ref_write(target_ref, f"merge into {target}", new=False)
             old = self.resolve(target_ref)
             src = self.resolve(source)
             already = _git(
@@ -511,7 +588,7 @@ class GitRepo:
                 input=message,
                 env={"GIT_AUTHOR_NAME": author.name, "GIT_AUTHOR_EMAIL": author.email},
             ).stdout.strip()
-            _git(["update-ref", target_ref, new, old], self.repo)
+            _git(["update-ref", "--no-deref", target_ref, new, old], self.repo)
         return Merged(new)
 
     # ----- helpers -----
@@ -522,3 +599,73 @@ class GitRepo:
         result = _git(["check-ref-format", "--branch", name], self.repo, ok=(0, 1, 128))
         if result.returncode != 0:
             raise ValueError(f"bad branch name: {name!r}")
+
+    def _check_ref_write(self, ref: str, action: str, *, new: bool) -> None:
+        """Refuse to create, move or delete `ref` if git would reach past it.
+
+        Git resolves a ref name further than its spelling, so a write to `ref` can
+        land on another ref. In order, this raises:
+        - `TargetCheckedOut` if `ref`, or the ref it is a symbolic ref to, is in use
+          by a worktree (`_refs_in_use`) under a name that folds alike (`_fold`);
+        - `GitError` if `ref` is a symbolic ref, a dangling one too: git would write
+          the ref it names (`git branch <dangling alias>` creates that ref);
+        - `GitError` if another ref's name folds alike: on a case-insensitive file
+          system the two are one ref. When `new`, any ref of that name refuses.
+        """
+        alias = self._symref_target(ref)
+        names = {_fold(ref)} | ({_fold(alias)} if alias else set())
+        for used, where in self._refs_in_use():
+            if _fold(used) in names:
+                spelled = "" if used == ref else f"; {ref} is another name for it"
+                raise TargetCheckedOut(
+                    f"refusing to {action}: {used} is in use at {where}{spelled}"
+                )
+        if alias is not None:
+            raise GitError(f"refusing to {action}: {ref} is a symbolic ref to {alias}")
+        for other in self._ref_names():
+            if _fold(other) != _fold(ref) or (other == ref and not new):
+                continue
+            if other == ref:
+                raise GitError(f"refusing to {action}: {ref} already exists")
+            raise GitError(
+                f"refusing to {action}: {ref} and {other} differ only in case, and "
+                "on a case-insensitive file system (Windows, macOS) they are one ref"
+            )
+
+    def _refs_in_use(self) -> list[tuple[str, str]]:
+        """Every ref a worktree is using, and where: git's own idea of checked out.
+
+        Each worktree's HEAD branch (`_worktree_heads`), and the branches a rebase or
+        bisect in progress there will rewrite or return to, read from that worktree's
+        git dir. Git's `branch -f` and `branch -d` refuse those too, and a rebase that
+        ends would drop a merge made into its branch meanwhile.
+        """
+        found = [(ref, str(path)) for path, ref in self._worktree_heads() if ref]
+        git_dirs = [self.common_dir]  # the main worktree's
+        try:
+            git_dirs += sorted((self.common_dir / "worktrees").iterdir())
+        except OSError:
+            pass
+        for git_dir in git_dirs:
+            for state, what in _IN_PROGRESS.items():
+                name = _read_state(git_dir / state)
+                if name and name != "detached HEAD":
+                    ref = name if name.startswith("refs/") else f"refs/heads/{name}"
+                    found.append((ref, f"{git_dir} ({what} in progress)"))
+            # Blocks of three lines: a ref the rebase will update, its old, its new.
+            update_refs = _read_state(git_dir / "rebase-merge" / "update-refs")
+            for ref in update_refs.splitlines()[::3]:
+                if ref:
+                    found.append((ref, f"{git_dir} (a rebase --update-refs)"))
+        return found
+
+    def _symref_target(self, ref: str) -> str | None:
+        """The ref `ref` ends at if it is a symbolic ref (dangling too), else `None`."""
+        result = _git(["symbolic-ref", "-q", ref], self.repo, ok=(0, 1))
+        target = result.stdout.strip()
+        return target if result.returncode == 0 and target else None
+
+    def _ref_names(self) -> list[str]:
+        """The exact name of every ref in the repo (dangling symbolic refs aside)."""
+        out = _git(["for-each-ref", "--format=%(refname)"], self.repo).stdout
+        return [line for line in out.splitlines() if line]

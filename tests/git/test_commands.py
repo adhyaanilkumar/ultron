@@ -82,18 +82,47 @@ SHA2 = "b" * 40
         ["config", "--get"],
         ["config", "--get", "user.name", "x"],
         ["config", "--get", "--", "user.name"],
-        # update-ref: only branch compare-and-swap with full shas.
+        # update-ref: only branch compare-and-swap (or compare-and-delete) with full
+        # shas, and always --no-deref, so a symbolic branch is never followed.
         ["update-ref", "HEAD", SHA],
         ["update-ref", "HEAD", SHA, SHA2],
         ["update-ref", "refs/heads/main", SHA],
         ["update-ref", "refs/tags/v1", SHA, SHA2],
         ["update-ref", "refs/heads/main", "main", SHA],
         ["update-ref", "refs/heads/main", SHA, SHA2, "extra"],
+        ["update-ref", "refs/heads/main", SHA, SHA2],
+        ["update-ref", "--no-deref", "HEAD", SHA, SHA2],
+        ["update-ref", "--no-deref", "refs/tags/v1", SHA, SHA2],
+        ["update-ref", "--no-deref", "refs/heads/main", SHA],
+        ["update-ref", "--no-deref", "refs/heads/main", SHA, SHA2, "extra"],
+        ["update-ref", "--no-deref", "refs/heads/main", "-d", SHA],
+        ["update-ref", "-d", "--no-deref", "refs/heads/main", SHA],
+        ["update-ref", "-d", "refs/heads/main", SHA],
+        ["update-ref", "--no-deref", "-d", "refs/heads/main"],
+        ["update-ref", "--no-deref", "-d", "HEAD", SHA],
+        ["update-ref", "--no-deref", "-d", "refs/tags/v1", SHA],
+        ["update-ref", "--no-deref", "-d", "refs/heads/main", SHA, SHA2],
+        ["update-ref", "--no-deref", "-d", "refs/heads/main", "main"],
+        ["update-ref", "--no-deref", "--", "refs/heads/main", SHA, SHA2],
         # An all-zero sha deletes the branch (new) or creates it (old): `branch -D`
         # and `branch` by another name.
         ["update-ref", "refs/heads/main", "0" * 40, SHA],
         ["update-ref", "refs/heads/main", "0" * 64, "a" * 64],
         ["update-ref", "refs/heads/main", SHA, "0" * 40],
+        ["update-ref", "--no-deref", "refs/heads/main", "0" * 40, SHA],
+        ["update-ref", "--no-deref", "refs/heads/main", SHA, "0" * 40],
+        ["update-ref", "--no-deref", "-d", "refs/heads/main", "0" * 40],
+        # symbolic-ref: only to read one ref. With two operands it writes.
+        ["symbolic-ref", "refs/heads/master", "refs/heads/main"],
+        ["symbolic-ref", "-q", "HEAD", "refs/heads/x"],
+        ["symbolic-ref", "-q"],
+        ["symbolic-ref", "refs/heads/master"],
+        ["symbolic-ref", "-d", "refs/heads/master"],
+        ["symbolic-ref", "--delete", "-q", "refs/heads/master"],
+        ["symbolic-ref", "-q", "-m", "x", "HEAD", "refs/heads/x"],
+        # for-each-ref: read-only, and only --format.
+        ["for-each-ref", "--stdin"],
+        ["for-each-ref", "--sort=refname"],
         # worktree: each action only takes its own options.
         ["worktree", "list", "-b", "x"],
         ["worktree", "add", "--porcelain", "p"],
@@ -108,8 +137,11 @@ def test_write_forms_of_allowed_subcommands_are_refused(args: list[str]) -> None
 
 def test_read_and_compare_and_swap_forms_are_allowed() -> None:
     check_command(["config", "--get", "user.name"])
-    check_command(["update-ref", "refs/heads/ultron/state", SHA, SHA2])
-    check_command(["update-ref", "refs/heads/x", "c" * 64, "d" * 64])
+    check_command(["update-ref", "--no-deref", "refs/heads/ultron/state", SHA, SHA2])
+    check_command(["update-ref", "--no-deref", "refs/heads/x", "c" * 64, "d" * 64])
+    check_command(["update-ref", "--no-deref", "-d", "refs/heads/ultron/x", SHA])
+    check_command(["symbolic-ref", "-q", "refs/heads/master"])
+    check_command(["for-each-ref", "--format=%(refname)"])
     check_command(["worktree", "add", "-b", "b", "p", SHA])
     check_command(["worktree", "list", "--porcelain", "-z"])
     check_command(["worktree", "remove", "p"])

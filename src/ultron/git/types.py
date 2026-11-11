@@ -72,4 +72,9 @@ class GitTooOld(GitError):
 
 
 class TargetCheckedOut(GitError):
-    """The merge target is checked out in the user's own worktree."""
+    """The branch is in use by a worktree, the user's or ultron's, under some name.
+
+    Checked out there (an unborn branch too), or being rebased or bisected there, as
+    git itself counts it. Moving, creating or deleting it would change that working
+    tree's branch under its index and files, or be undone when the rebase ends.
+    """

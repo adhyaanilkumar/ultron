@@ -8,10 +8,11 @@ force-delete option) is refused with `CommandNotAllowed`. Arguments after `--` a
 paths and aren't checked as options.
 
 Options alone don't make a command safe: `config <key> <value>` writes config without
-any option, and `update-ref HEAD <sha>` moves the user's current branch. So the two
-subcommands whose positional arguments can write are held to one exact form each
-(`config --get <key>`, `update-ref refs/heads/<branch> <new> <old>`), and `worktree`
-takes only the options of its own action.
+any option, `symbolic-ref <ref> <target>` writes a symbolic ref, and `update-ref HEAD
+<sha>` moves the user's current branch. So the subcommands whose positional arguments
+can write are held to exact forms (`config --get <key>`, `symbolic-ref -q <ref>`, and
+`update-ref --no-deref` as a compare-and-swap or compare-and-delete of one branch), and
+`worktree` takes only the options of its own action.
 
 The environment is sanitised as well. Inherited `GIT_*` variables (`GIT_DIR`,
 `GIT_INDEX_FILE`, `GIT_WORK_TREE`, `GIT_CONFIG_PARAMETERS`, ...) would send a call to
@@ -54,6 +55,8 @@ ALLOWED: Mapping[str, frozenset[str]] = {
         }
     ),
     "check-ref-format": frozenset({"--branch"}),
+    "symbolic-ref": frozenset({"-q"}),
+    "for-each-ref": frozenset({"--format"}),
     "config": frozenset({"--get"}),
     "worktree": frozenset().union(*WORKTREE_ACTIONS.values()),
     "branch": frozenset({"-d"}),
@@ -65,7 +68,7 @@ ALLOWED: Mapping[str, frozenset[str]] = {
     "merge-tree": frozenset({"--write-tree", "--name-only", "--no-messages", "-z"}),
     "merge-base": frozenset({"--is-ancestor"}),
     "commit-tree": frozenset({"-p", "-F"}),
-    "update-ref": frozenset(),
+    "update-ref": frozenset({"--no-deref", "-d"}),
     "tag": frozenset({"-a", "-F"}),
 }
 
@@ -133,20 +136,29 @@ def check_command(args: Sequence[str]) -> None:
 
 
 def _check_form(subcommand: str, rest: Sequence[str], args: Sequence[str]) -> None:
-    """Hold the subcommands whose positional arguments can write to one exact form."""
+    """Hold the subcommands whose positional arguments can write to exact forms."""
     if subcommand == "config":
         # Read one key. `config <key> <value>`, `config set ...` and the like write.
         ok = len(rest) == 2 and rest[0] == "--get" and _is_operand(rest[1])
+    elif subcommand == "symbolic-ref":
+        # Read where one ref points. With a second operand it writes a symbolic ref.
+        ok = len(rest) == 2 and rest[0] == "-q" and _is_operand(rest[1])
     elif subcommand == "update-ref":
-        # Move a branch from a known commit to another (compare-and-swap). Never
-        # `HEAD` or another symbolic ref, never the unconditional two-argument form,
-        # and never an all-zero sha: as the new value it deletes the branch, merged
-        # or not; as the old one it creates a branch.
+        # Move a branch from a known commit to another (compare-and-swap), or delete
+        # one that still points at a known commit (compare-and-delete). Always
+        # `--no-deref`: a branch that is a symbolic ref is rewritten itself, never the
+        # branch it names. Never `HEAD` or another non-branch ref, never a form
+        # without the old value, and never an all-zero sha: as the new value it
+        # deletes the branch, merged or not; as the old one it creates a branch.
+        ref, shas = "", list(rest[2:])
+        if len(rest) == 4 and list(rest[:2]) == ["--no-deref", "-d"]:
+            ref, shas = rest[2], list(rest[3:])
+        elif len(rest) == 4 and rest[0] == "--no-deref":
+            ref = rest[1]
         ok = (
-            len(rest) == 3
-            and rest[0].startswith("refs/heads/")
-            and _is_operand(rest[0])
-            and all(_FULL_SHA.fullmatch(sha) and sha.strip("0") for sha in rest[1:])
+            ref.startswith("refs/heads/")
+            and _is_operand(ref)
+            and all(_FULL_SHA.fullmatch(sha) and sha.strip("0") for sha in shas)
         )
     else:
         return

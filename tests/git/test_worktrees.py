@@ -5,6 +5,7 @@ import os
 import shutil
 from collections.abc import Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -275,6 +276,100 @@ def test_failed_marker_write_leaves_no_worktree(
         gitrepo.add_worktree("repo-T11", task_branch(REQ, "T11"), "main")
     assert not (work_folder / "repo-T11").exists()
     assert len(gitrepo.worktrees()) == 1
+    assert not gitrepo.branch_exists(task_branch(REQ, "T11"))
+
+
+def _disk_full(admin: Path, branch: str) -> None:
+    raise OSError("disk full")
+
+
+def test_failed_marker_write_takes_back_a_branch_on_an_unmerged_base(
+    gitrepo: GitRepo, work_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A dependent task's base is its dependencies' work, which the user's HEAD
+    doesn't hold, so `branch -d` refuses the new branch. It must go anyway (it holds
+    nothing of its own), so that a retry works."""
+    base = task_branch(REQ, "T20")
+    dep = gitrepo.add_worktree("repo-T20", base, "main")
+    (dep / "dep.txt").write_text("dep\n", encoding="utf-8")
+    tip = gitrepo.commit(dep, ["dep.txt"], "dependency", AUTHOR)
+    branch = task_branch(REQ, "T21")
+    real = repo_mod._write_marker
+    monkeypatch.setattr(repo_mod, "_write_marker", _disk_full)
+    with pytest.raises(OSError, match="disk full"):
+        gitrepo.add_worktree("repo-T21", branch, base)
+    monkeypatch.setattr(repo_mod, "_write_marker", real)
+    assert not (work_folder / "repo-T21").exists()
+    assert not gitrepo.branch_exists(branch), "the new branch was left behind"
+    assert gitrepo.resolve(base) == tip
+    path = gitrepo.add_worktree("repo-T21", branch, base)  # the retry works
+    assert gitrepo.resolve(branch) == tip
+    assert (path / "dep.txt").is_file()
+
+
+def test_failed_checkout_takes_back_its_new_branch(
+    gitrepo: GitRepo, work_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`worktree add` can fail after the branch exists (git keeps a branch it made
+    when the checkout fails); nothing may be left behind then either."""
+    branch = task_branch(REQ, "T24")
+    real = repo_mod._git
+
+    def failing_checkout(args: list[str], *a: Any, **k: Any) -> Any:
+        if args[:2] == ["worktree", "add"]:
+            raise GitError("checkout failed")
+        return real(args, *a, **k)
+
+    monkeypatch.setattr(repo_mod, "_git", failing_checkout)
+    with pytest.raises(GitError, match="checkout failed"):
+        gitrepo.add_worktree("repo-T24", branch, "main")
+    monkeypatch.setattr(repo_mod, "_git", real)
+    assert not gitrepo.branch_exists(branch)
+    assert not (work_folder / "repo-T24").exists()
+    gitrepo.add_worktree("repo-T24", branch, "main")  # the retry works
+
+
+def test_cleanup_keeps_a_new_branch_that_moved(
+    gitrepo: GitRepo,
+    repo: Path,
+    git: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The new branch goes only while it still points where ultron made it."""
+    branch = task_branch(REQ, "T22")
+    main = gitrepo.resolve("main")
+    # Same tree as `main`, so the new worktree stays clean and is removed.
+    moved = git(repo, "commit-tree", "main^{tree}", "-p", "main", "-m", "moved").strip()
+
+    def move_then_fail(admin: Path, name: str) -> None:
+        git(repo, "update-ref", f"refs/heads/{name}", moved, main)
+        raise OSError("disk full")
+
+    monkeypatch.setattr(repo_mod, "_write_marker", move_then_fail)
+    with pytest.raises(OSError, match="disk full"):
+        gitrepo.add_worktree("repo-T22", branch, "main")
+    assert len(gitrepo.worktrees()) == 1
+    assert gitrepo.resolve(branch) == moved
+
+
+def test_cleanup_keeps_a_branch_whose_worktree_stays(
+    gitrepo: GitRepo, work_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """If the new worktree can't be removed (a file landed in it), its branch is still
+    checked out there: nothing is forced, so both stay."""
+    branch = task_branch(REQ, "T23")
+    path = work_folder / "repo-T23"
+
+    def dirty_then_fail(admin: Path, name: str) -> None:
+        (path / "late.txt").write_text("late\n", encoding="utf-8")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(repo_mod, "_write_marker", dirty_then_fail)
+    with pytest.raises(OSError, match="disk full"):
+        gitrepo.add_worktree("repo-T23", branch, "main")
+    assert (path / "late.txt").is_file()
+    assert gitrepo.branch_exists(branch)
+    assert [b for _p, b in gitrepo.worktrees()] == ["main", branch]
 
 
 def test_users_worktree_directly_in_work_folder_is_not_ultrons(
