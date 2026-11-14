@@ -614,8 +614,8 @@ class GitRepo:
         """
         alias = self._symref_target(ref)
         names = {_fold(ref)} | ({_fold(alias)} if alias else set())
-        for used, where in self._refs_in_use():
-            if _fold(used) in names:
+        for used, where, points_to in self._refs_in_use():
+            if _fold(used) in names or (points_to and _fold(points_to) in names):
                 spelled = "" if used == ref else f"; {ref} is another name for it"
                 raise TargetCheckedOut(
                     f"refusing to {action}: {used} is in use at {where}{spelled}"
@@ -632,7 +632,7 @@ class GitRepo:
                 "on a case-insensitive file system (Windows, macOS) they are one ref"
             )
 
-    def _refs_in_use(self) -> list[tuple[str, str]]:
+    def _refs_in_use(self) -> list[tuple[str, str, str | None]]:
         """Every ref a worktree is using, and where: git's own idea of checked out.
 
         Each worktree's HEAD branch (`_worktree_heads`), and the branches a rebase or
@@ -657,7 +657,8 @@ class GitRepo:
             for ref in update_refs.splitlines()[::3]:
                 if ref:
                     found.append((ref, f"{git_dir} (a rebase --update-refs)"))
-        return found
+        # Third element: the branch an alias points to, or None if it isn't an alias.
+        return [(ref, where, self._symref_target(ref)) for ref, where in found]
 
     def _symref_target(self, ref: str) -> str | None:
         """The ref `ref` ends at if it is a symbolic ref (dangling too), else `None`."""

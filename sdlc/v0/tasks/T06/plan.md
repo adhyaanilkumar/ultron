@@ -212,3 +212,11 @@ Risks:
 
 ## Not in this task
 No `ultron/state` commit logic (T07), no merge ordering or `sdlc/` folder merge (T30), no task worktree lifecycle (T23).
+
+## AD-437 (escalated after attempt 3): owner's fix, 2026-11-15
+1. **A branch rebased under an alias** (`git rebase x master`, `master` → `main`): `_refs_in_use` read `master` from
+   `rebase-merge/head-name` but didn't follow the alias, so `main` looked free and `merge('main')` moved it. Fix (the
+   owner's idea): each in-use entry is `(ref, where, points_to)`, where `points_to` is the ref an alias ends at, or
+   `None`. `_check_ref_write` refuses when the name *or* its target matches. Files: `src/ultron/git/repo.py`, this file.
+   Proof: `test_a3_branch_rebased_under_its_alias_is_in_use` (both cases), red on `db9d5b3`, green with the fix.
+2. **Repo-wide `git worktree prune`** in `remove_worktree` and the `add_worktree` cleanup: still open.
