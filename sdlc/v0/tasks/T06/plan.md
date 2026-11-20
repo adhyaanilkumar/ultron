@@ -219,4 +219,22 @@ No `ultron/state` commit logic (T07), no merge ordering or `sdlc/` folder merge 
    owner's idea): each in-use entry is `(ref, where, points_to)`, where `points_to` is the ref an alias ends at, or
    `None`. `_check_ref_write` refuses when the name *or* its target matches. Files: `src/ultron/git/repo.py`, this file.
    Proof: `test_a3_branch_rebased_under_its_alias_is_in_use` (both cases), red on `db9d5b3`, green with the fix.
-2. **Repo-wide `git worktree prune`** in `remove_worktree` and the `add_worktree` cleanup: still open.
+2. **Repo-wide `git worktree prune`** in `remove_worktree` and the `add_worktree` cleanup (owner's decision,
+   2026-11-20). `prune` deletes the admin dir of *every* worktree whose folder is missing, including a user's worktree
+   they renamed or whose drive is unplugged, so their HEAD, index and staged work go and `git worktree repair` can't
+   bring it back. Fix:
+   - ultron never runs `prune`; it leaves the `worktree` allowlist. `worktree remove` already deletes the admin dir
+     of the worktree it removes.
+   - `drop_stale_worktrees()` deletes only ultron's own stale entries: the admin dir carries the `ultron-worktree`
+     marker, its `gitdir` points into a work-folder slot, that `.git` is missing, and it isn't locked.
+     `remove_worktree` runs the same step after the remove.
+   - Any other stale entry (the user's) is left as it is, logged as a warning naming the folder and
+     `git worktree repair`, and returned so the engine can show it.
+   - `_undo_add` drops the admin dir it just made for `path` (ours by construction: the path didn't exist under the
+     lock) if `worktree remove` couldn't, and only while that `.git` is missing.
+   Rejected (owner, 2026-11-20): locking the user's worktrees (writes the user's git files), counting entries before
+   and after (can't tell whose entry is stale), asking the user to allow a prune (approving isn't repairing).
+   Files: `src/ultron/git/repo.py`, `src/ultron/git/_run.py`, `tests/git/test_worktrees.py`,
+   `tests/git/test_commands.py`, this file. Proof: 4 new tests in `tests/git/test_worktrees.py` red first, then
+   `test_a3_ultrons_cleanup_keeps_the_admin_files_of_a_moved_user_worktree` (both cases) green, and all of
+   `tests/acceptance/test_t06.py`.

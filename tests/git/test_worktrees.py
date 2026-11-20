@@ -448,3 +448,96 @@ def test_commit_still_works_from_other_spellings_of_the_worktree(
         assert gitrepo.resolve(branch) == sha
     gitrepo.remove_worktree(str(path) + os.sep)
     assert not path.exists()
+
+
+# ----- AD-437: no repo-wide prune -----
+
+
+def _users_moved_worktree(
+    repo: Path, tmp_path: Path, git: Callable[..., str]
+) -> tuple[Path, Path]:
+    """A user's linked worktree with staged work, whose folder they then renamed.
+    Returns (the old folder, its admin dir)."""
+    users = tmp_path / "users feature"
+    git(repo, "worktree", "add", "-q", "-b", "feature", str(users))
+    (users / "staged.txt").write_text("staged\n", encoding="utf-8")
+    git(users, "add", "staged.txt")
+    admin = _admin_dir(users, git)
+    users.rename(tmp_path / "users feature, renamed")
+    return users, admin
+
+
+def test_remove_keeps_a_users_moved_worktree_and_warns(
+    gitrepo: GitRepo,
+    repo: Path,
+    tmp_path: Path,
+    git: Callable[..., str],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    users, admin = _users_moved_worktree(repo, tmp_path, git)
+    caplog.set_level("WARNING", logger="ultron.git.repo")
+    gitrepo.remove_worktree(
+        gitrepo.add_worktree("repo-T30", task_branch(REQ, "T30"), "main")
+    )
+    assert admin.is_dir(), "ultron deleted the user's moved worktree's admin dir"
+    assert str(users) in caplog.text and "git worktree repair" in caplog.text
+    moved = tmp_path / "users feature, renamed"
+    git(moved, "worktree", "repair")
+    assert git(moved, "status", "--porcelain").strip() == "A  staged.txt"
+
+
+def test_failed_add_keeps_a_users_moved_worktree(
+    gitrepo: GitRepo,
+    repo: Path,
+    tmp_path: Path,
+    git: Callable[..., str],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _users, admin = _users_moved_worktree(repo, tmp_path, git)
+    monkeypatch.setattr(repo_mod, "_write_marker", _disk_full)
+    with pytest.raises(OSError, match="disk full"):
+        gitrepo.add_worktree("repo-T31", task_branch(REQ, "T31"), "main")
+    assert admin.is_dir()
+
+
+def test_drop_stale_worktrees_drops_only_ultrons(
+    gitrepo: GitRepo, repo: Path, tmp_path: Path, git: Callable[..., str]
+) -> None:
+    users, users_admin = _users_moved_worktree(repo, tmp_path, git)
+    gone = gitrepo.add_worktree("repo-T32", task_branch(REQ, "T32"), "main")
+    gone_admin = _admin_dir(gone, git)
+    shutil.rmtree(gone)  # ultron's folder deleted by hand or by a crash
+    live = gitrepo.add_worktree("repo-T33", task_branch(REQ, "T33"), "main")
+    assert gitrepo.drop_stale_worktrees() == [users]
+    assert not gone_admin.exists()
+    assert users_admin.is_dir()
+    listed = [p.name for p, _b in gitrepo.worktrees()]
+    assert "repo-T32" not in listed and live.name in listed
+
+
+def test_drop_stale_worktrees_keeps_a_locked_entry(
+    gitrepo: GitRepo, git: Callable[..., str]
+) -> None:
+    gone = gitrepo.add_worktree("repo-T34", task_branch(REQ, "T34"), "main")
+    admin = _admin_dir(gone, git)
+    (admin / "locked").write_text("on a USB drive\n", encoding="utf-8")
+    shutil.rmtree(gone)
+    gitrepo.drop_stale_worktrees()
+    assert admin.is_dir()
+
+
+def test_failed_add_with_its_folder_gone_leaves_no_registration(
+    gitrepo: GitRepo, work_folder: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The checkout's folder vanishes before the marker is written, so
+    `worktree remove` can't run; the admin dir ultron just made must still go."""
+
+    def vanish(admin: Path, branch: str) -> None:
+        shutil.rmtree(work_folder / "repo-T35")
+        raise OSError("disk full")
+
+    monkeypatch.setattr(repo_mod, "_write_marker", vanish)
+    with pytest.raises(OSError, match="disk full"):
+        gitrepo.add_worktree("repo-T35", task_branch(REQ, "T35"), "main")
+    assert len(gitrepo.worktrees()) == 1
+    assert not gitrepo.branch_exists(task_branch(REQ, "T35"))

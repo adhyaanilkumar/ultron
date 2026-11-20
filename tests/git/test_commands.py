@@ -128,6 +128,8 @@ SHA2 = "b" * 40
         ["worktree", "add", "--porcelain", "p"],
         ["worktree", "remove", "-z", "p"],
         ["worktree", "prune", "-b", "x"],
+        # prune is repo-wide: it would delete a user's moved worktree's admin dir.
+        ["worktree", "prune"],
     ],
 )
 def test_write_forms_of_allowed_subcommands_are_refused(args: list[str]) -> None:

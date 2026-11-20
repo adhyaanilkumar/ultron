@@ -38,7 +38,6 @@ from ultron.git.types import CommandNotAllowed, GitError, GitTooOld
 WORKTREE_ACTIONS: Mapping[str, frozenset[str]] = {
     "add": frozenset({"-b"}),
     "list": frozenset({"--porcelain", "-z"}),
-    "prune": frozenset(),
     "remove": frozenset(),
 }
 

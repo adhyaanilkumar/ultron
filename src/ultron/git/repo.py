@@ -29,8 +29,11 @@ Safety rules this module keeps:
   It deletes branches with `branch -d` (which refuses unmerged work), and deletes
   nothing else but a branch it has just created itself and couldn't finish setting
   up, by compare-and-delete at the commit it created it at.
+- It never runs `git worktree prune` (repo-wide: it would delete a user's moved
+  worktree's admin dir). It forgets only its own stale worktrees, one by one.
 """
 
+import logging
 import os
 import re
 import shutil
@@ -53,6 +56,8 @@ from ultron.git.types import (
 )
 
 STATE_BRANCH = "ultron/state"
+
+_log = logging.getLogger(__name__)
 
 _REQUIREMENT_ID = re.compile(r"R-\d{8}-[0-9a-f]{4}")
 _TASK_ID = re.compile(r"T\d+")
@@ -226,20 +231,28 @@ class GitRepo:
         Found from the repo's side, never from `path/.git`: the one directory under
         `<common git dir>/worktrees/` whose `gitdir` file points back at `path`.
         """
-        found: list[Path] = []
+        found = [
+            a
+            for a, dot_git in self._admin_entries()
+            if _same_path(dot_git.parent, path)
+        ]
+        return found[0] if len(found) == 1 else None
+
+    def _admin_entries(self) -> list[tuple[Path, Path]]:
+        """Every admin dir under `<common git dir>/worktrees/`, with the `.git` file
+        its `gitdir` points at (which may no longer exist)."""
+        found: list[tuple[Path, Path]] = []
         try:
             admins = sorted((self.common_dir / "worktrees").iterdir())
         except OSError:
-            return None
+            return found
         for admin in admins:
             try:
                 pointer = Path((admin / "gitdir").read_text(encoding="utf-8").strip())
             except OSError:
                 continue
-            dot_git = pointer if pointer.is_absolute() else admin / pointer
-            if _same_path(dot_git.parent, path):
-                found.append(admin)
-        return found[0] if len(found) == 1 else None
+            found.append((admin, pointer if pointer.is_absolute() else admin / pointer))
+        return found
 
     def _own_worktree(
         self, path: str | os.PathLike[str], action: str
@@ -429,11 +442,16 @@ class GitRepo:
         task's base): by compare-and-delete, so only while it still points at `sha`,
         and only once the guard passes, so never while a worktree uses it.
         """
-        for args in (["worktree", "remove", os.fspath(path)], ["worktree", "prune"]):
-            try:
-                _git(args, self.repo)
-            except GitError:
-                pass
+        try:
+            _git(["worktree", "remove", os.fspath(path)], self.repo)
+        except GitError:
+            pass
+        # `remove` can't run once the folder is gone. The admin dir made for `path` is
+        # ultron's (the path didn't exist under the lock), so it goes by hand: never a
+        # repo-wide `prune`, which would take a user's moved worktree's admin dir too.
+        admin = self._admin_dir(path)
+        if admin is not None and not (path / ".git").exists():
+            shutil.rmtree(admin, ignore_errors=True)
         ref = f"refs/heads/{branch}"
         try:
             self._check_ref_write(ref, f"take back branch {branch}", new=False)
@@ -446,7 +464,39 @@ class GitRepo:
         with self._lock:
             self._own_worktree(path, "remove a worktree")
             _git(["worktree", "remove", os.fspath(path)], self.repo)
-            _git(["worktree", "prune"], self.repo)
+            self._drop_stale()
+
+    def drop_stale_worktrees(self) -> list[Path]:
+        """Forget ultron's worktrees whose folder is gone; leave everyone else's.
+
+        ultron never runs `git worktree prune`: it is repo-wide, and would delete the
+        admin dir (HEAD, index, staged work) of a user's worktree they renamed or whose
+        drive is unplugged, so `git worktree repair` couldn't bring it back. Instead,
+        only an entry that is ultron's (marker, folder in a work-folder slot), whose
+        `.git` is missing and that isn't locked, is deleted. Any other stale entry is
+        kept, logged as a warning, and its folder returned.
+        """
+        with self._lock:
+            return self._drop_stale()
+
+    def _drop_stale(self) -> list[Path]:
+        others: list[Path] = []
+        for admin, dot_git in self._admin_entries():
+            if dot_git.exists():
+                continue
+            folder = dot_git.parent
+            if _read_marker(admin) is not None and self._in_slot(folder):
+                if not (admin / "locked").exists():
+                    shutil.rmtree(admin)
+                continue
+            others.append(folder)
+            _log.warning(
+                "worktree %s is missing (moved, or on an unplugged drive); ultron "
+                "left it alone. If it moved, run `git worktree repair` in its new "
+                "folder.",
+                folder,
+            )
+        return others
 
     # ----- branches -----
 
