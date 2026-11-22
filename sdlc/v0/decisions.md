@@ -204,3 +204,9 @@ For every task that needs more than one attempt: what each attempt did different
 | 2026-11-22 | plan | T07 plan.md (11ac20a) | auto | approve | adds root_commit, attach_worktree, worktree_git_dir and mktree to T06's git layer; journal rollback; author passed by caller |
 | 2026-11-22 | spec | D32 state commits skip hooks (--no-verify) | adhyaanilkumar | approve | raised by T07's plan; T07 adds the flag to T06's allowlist for state commits only |
 | 2026-11-22 | spec | D33 state lock in git common dir | adhyaanilkumar | approve | departs from §10 `.ultron/`; one lock per repo, user's tree untouched |
+| 2026-11-22 | attempt | T44 attempt 1 (R2) | engine | fail | 7 failed, 140 passed (acceptance + tests/eval): load_hidden turns CRLF to LF in test.patch; copies of post-patch test content outside repo/ (scratch, wt/, renamed) not caught, against plan decision 9; patch in a loose git object not caught; climb to R3 |
+
+### T44 · Evaluation dataset
+| Attempt | Rung | What was different | Result |
+|---|---|---|---|
+| 1 | R2 | First implementation: pinned HF revision c104f84 (sha256 verified, 75/19), history-free export by tree pack, hidden store in ultron home, leak scan in prepare_instance | Failed (7 tests): CRLF lost reading the hidden patch; post-patch content outside repo/ not detected; loose-object leak not detected |
