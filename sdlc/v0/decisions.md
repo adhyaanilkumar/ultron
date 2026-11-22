@@ -199,3 +199,4 @@ For every task that needs more than one attempt: what each attempt did different
 | 2026-11-22 | engine check | AD-437 (T06) owner fix | engine | pass | build, lint ok; 583 passed. First run had 5 T01 make tests fail from the engine's PATH order (MSYS appended); rerun with MSYS first: all passed |
 | 2026-11-22 | result | T06 via AD-437 | adhyaanilkumar | approve | |
 | 2026-11-22 | merge | AD-437 into v0-design | adhyaanilkumar | approve | |
+| 2026-11-22 | post-merge | v0-design after AD-437 | engine | pass | Build succeeded; Lint succeeded; 6813 passed, 14 skipped. T07 and T44 unblocked |
