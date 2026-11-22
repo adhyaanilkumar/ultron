@@ -254,7 +254,7 @@ Spec §5.1 `git/`, FR6, FR14, §10. A thin wrapper over the `git` CLI (no GitPyt
 - type: feature
 - depends_on: T04, T05, T06
 - ships_independently: yes
-- jira:
+- jira: ESC-9 (escalated 2026-11-23: 3 attempts failed, 3 story points)
 - rung: R3 (total 6, raised by Risk 2)
 - mcp: none — built on T06's git wrapper (Cat 2)
 

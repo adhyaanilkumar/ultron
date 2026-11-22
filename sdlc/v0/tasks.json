@@ -912,7 +912,7 @@
       },
       "total": 6,
       "rung": "R3",
-      "jira": "",
+      "jira": "ESC-9",
       "mcp": {
         "servers": [],
         "reason": "built on T06's git wrapper (Cat 2)"
