@@ -210,3 +210,9 @@ For every task that needs more than one attempt: what each attempt did different
 | Attempt | Rung | What was different | Result |
 |---|---|---|---|
 | 1 | R2 | First implementation: pinned HF revision c104f84 (sha256 verified, 75/19), history-free export by tree pack, hidden store in ultron home, leak scan in prepare_instance | Failed (7 tests): CRLF lost reading the hidden patch; post-patch content outside repo/ not detected; loose-object leak not detected |
+| 2026-11-22 | attempt | T07 attempt 1 (R3) | engine | fail | 2 failed, 54 passed (test_t07): 8.3 short names (ULTRON~1, GIT~1) of a reserved folder pass the path check; the file is written, then git refuses and rollback restores it, instead of ArtifactPathRejected before writing; climb to R4 |
+
+### T07 · State writer
+| Attempt | Rung | What was different | Result |
+|---|---|---|---|
+| 1 | R3 | First implementation: journal rollback, lock in git common dir (D33), `--no-verify` only for ultron/state (D32), orphan root on the empty tree | Failed (2 tests): 8.3 short names of `.git`/`.ultron` reach the write before rejection (restored by rollback) |
