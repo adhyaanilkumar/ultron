@@ -9,6 +9,8 @@
 | 2026-11-10 | merge | v0/T01 into v0-design | adhyaanilkumar | approve | fast-forward |
 | 2026-11-10 | settings | max_parallel | adhyaanilkumar | 7 | owner: run all of wave 2 at once |
 | 2026-11-10 | attempt | T05 attempt 1 (R3) | engine | fail | 1 failed, 165 passed: UnicodeEncodeError escapes to_json_line; next attempt climbs to R4 |
+| 2026-11-10 | attempt | T06 attempt 1 (R3) | engine | fail | 5 failed, 217 passed: work folder enclosing repo, bare git config write, inherited GIT_DIR/GIT_INDEX_FILE; climb to R4 |
+| 2026-11-10 | plan | T06 plan.md (revised in attempt 2) | auto | approve | stricter merge rule, WorkFolderOverlapsRepo, form-checked allowlist, sanitised env, diff on temp index |
 | 2026-11-10 | tasks | tasks.md rerun | adhyaanilkumar | changes | add verify_with per criterion after L1 (T35 asymmetry missed by tests); keep existing code; re-verify wave 1-2 tasks |
 | 2026-11-10 | scope | MCP research feature | adhyaanilkumar | later version | kept out of V0; recorded in sdlc/backlog.md |
 | 2026-11-10 | tasks | tasks.md rev 2026-11-10 (verify_with, mcp, +31 ACs) | auto | approve | tasks gate default auto; no ids/deps/rungs changed |
