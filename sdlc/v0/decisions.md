@@ -200,3 +200,7 @@ For every task that needs more than one attempt: what each attempt did different
 | 2026-11-22 | result | T06 via AD-437 | adhyaanilkumar | approve | |
 | 2026-11-22 | merge | AD-437 into v0-design | adhyaanilkumar | approve | |
 | 2026-11-22 | post-merge | v0-design after AD-437 | engine | pass | Build succeeded; Lint succeeded; 6813 passed, 14 skipped. T07 and T44 unblocked |
+| 2026-11-22 | plan | T44 plan.md (ba9339e) | auto | approve | pins HF commit c104f84 (to verify at build; stop if not 75/19); pyarrow>=18 as eval extra + dev; pilot 3 sympy + 2 pytest by hash rule; workspace in work folder per AC4 although spec §10 says ultron home (flag for owner); intent.md beside repo, not committed |
+| 2026-11-22 | plan | T07 plan.md (11ac20a) | auto | approve | adds root_commit, attach_worktree, worktree_git_dir and mktree to T06's git layer; journal rollback; author passed by caller |
+| 2026-11-22 | spec | D32 state commits skip hooks (--no-verify) | adhyaanilkumar | approve | raised by T07's plan; T07 adds the flag to T06's allowlist for state commits only |
+| 2026-11-22 | spec | D33 state lock in git common dir | adhyaanilkumar | approve | departs from §10 `.ultron/`; one lock per repo, user's tree untouched |
