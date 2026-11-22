@@ -220,7 +220,7 @@ Spec §10, FR16, FR17, §5.3 "Updating". The event model (`seq`, time, actor: gi
 - type: feature
 - depends_on: T01
 - ships_independently: yes
-- jira: AD-437 (escalated 2026-11-11: 3 attempts failed, 5 story points; fixed by the owner, merged 2026-11-22)
+- jira: ESC-3 (was AD-437; escalated 2026-11-11: 3 attempts failed, 5 story points; fixed by the owner, merged 2026-11-22)
 - rung: R3 (total 5, raised by Risk 2)
 - mcp: none — T06 must wrap the `git` CLI; `mcp-server-git` is a host-side tool in early development and can't replace it (Cat 2)
 
@@ -424,7 +424,7 @@ Spec FR5, FR6, FR14, §11.4. The `tasks.json` schema (id, title, description, ac
 - type: feature
 - depends_on: T08, T10, T11
 - ships_independently: yes
-- jira: AD-440 (escalated 2026-11-11: 3 attempts failed, 1 story point)
+- jira: ESC-4 (was AD-440; escalated 2026-11-11: 3 attempts failed, 1 story point)
 - rung: R3 (total 7)
 - mcp: none — plain Python logic; nothing beats `make test`/`make lint` here (mcp-research.md Cat 11)
 
@@ -560,7 +560,7 @@ Spec §11.1, §9.1 "What an ultron agent reports", FR17. The `AgentRunner.run(ro
 - type: feature
 - depends_on: T03, T15
 - ships_independently: yes
-- jira: AD-438 (escalated 2026-11-11: 3 attempts failed, 3 story points)
+- jira: ESC-5 (was AD-438; escalated 2026-11-11: 3 attempts failed, 3 story points)
 - rung: R3 (total 7)
 - mcp: none — `claude-agent-sdk` is a library; its in-process MCP support needs no extra server (Cat 5)
 
@@ -1286,7 +1286,7 @@ Spec §18, D14. Render the 20×28 mascot from the spec's cell map in 14 lines of
 - type: feature
 - depends_on: T02, T09, T28
 - ships_independently: yes
-- jira: AD-439 (escalated 2026-11-11: 3 attempts failed, 3 story points)
+- jira: ESC-6 (was AD-439; escalated 2026-11-11: 3 attempts failed, 3 story points)
 - rung: R2 (total 5)
 - mcp: MCP Inspector (not connected) — ₹0 via `npx`; shows `ultron mcp`'s tools, schemas and JSON-RPC log while building; the criteria still use ultron's scripted client (Cat 4)
 
@@ -1572,7 +1572,7 @@ Spec §21 "Integration test", "Contract tests". `samples/sample-app/`: a small P
 - type: feature
 - depends_on: T04, T06
 - ships_independently: yes
-- jira:
+- jira: ESC-8 (escalated 2026-11-23: 3 attempts failed, 2 story points)
 - rung: R2 (total 5)
 - mcp: none — dataset loading and `git init` in Python (Cat 7)
 

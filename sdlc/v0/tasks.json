@@ -806,7 +806,7 @@
       },
       "total": 5,
       "rung": "R3",
-      "jira": "AD-437",
+      "jira": "ESC-3",
       "mcp": {
         "servers": [],
         "reason": "T06 must wrap the `git` CLI; `mcp-server-git` is a host-side tool in early development and can't replace it (Cat 2)"
@@ -1503,7 +1503,7 @@
       },
       "total": 7,
       "rung": "R3",
-      "jira": "AD-440",
+      "jira": "ESC-4",
       "mcp": {
         "servers": [],
         "reason": "plain Python logic; nothing beats `make test`/`make lint` here (mcp-research.md Cat 11)"
@@ -1957,7 +1957,7 @@
       },
       "total": 7,
       "rung": "R3",
-      "jira": "AD-438",
+      "jira": "ESC-5",
       "mcp": {
         "servers": [],
         "reason": "`claude-agent-sdk` is a library; its in-process MCP support needs no extra server (Cat 5)"
@@ -4491,7 +4491,7 @@
       },
       "total": 5,
       "rung": "R2",
-      "jira": "AD-439",
+      "jira": "ESC-6",
       "mcp": {
         "servers": [
           {
@@ -5535,7 +5535,7 @@
       },
       "total": 5,
       "rung": "R2",
-      "jira": "",
+      "jira": "ESC-8",
       "mcp": {
         "servers": [],
         "reason": "dataset loading and `git init` in Python (Cat 7)"
