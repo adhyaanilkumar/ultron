@@ -194,3 +194,6 @@ For every task that needs more than one attempt: what each attempt did different
 | 2026-11-11 | escalation | T36 → AD-439 | engine | escalate | automatic; Feature under AD-378, sprint SP-105, 3 story points |
 | 2026-11-11 | attempt | T12 attempt 3 (R5, last) | engine | fail | 1 failed (direct run 660 passed): failure_fingerprint crashes on a lone surrogate (strict encode); full make test killed by the system for low memory, not rerun; max_attempts reached |
 | 2026-11-11 | escalation | T12 → AD-440 | engine | escalate | automatic; Feature under AD-378, sprint SP-105, 1 story point (one-line fix plus pytest diff-hint lines) |
+| 2026-11-22 | engine check | AD-437 (T06) owner fix | engine | pass | build, lint ok; 583 passed. First run had 5 T01 make tests fail from the engine's PATH order (MSYS appended); rerun with MSYS first: all passed |
+| 2026-11-22 | result | T06 via AD-437 | adhyaanilkumar | approve | |
+| 2026-11-22 | merge | AD-437 into v0-design | adhyaanilkumar | approve | |
