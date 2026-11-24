@@ -1,0 +1,51 @@
+// Test stub of std/core.vis (T03 tester). The real file lands with T14; this stub carries only what the
+// three examples use, with the shapes from spec 4 (Gates, Escalation, ErrorKind). The Escalator method is
+// `report`, not `escalate`: `escalate` is a hard keyword in the T18 grammar, so it cannot name a method.
+enum Verdict { approve, changes, reject, sendBack }
+
+enum ErrorKind {
+  ContractViolation, MaxTurns, Budget, ApiError, UsageLimit, Stalled,
+  GuardViolation, Rejected, CommandFailed, Raised, WriteConflict
+}
+
+/// Any agentic document.
+doc Doc { }
+
+doc Decision {
+  verdict: Verdict
+  to?: text
+  comment: text
+}
+
+doc Escalation {
+  kind: ErrorKind
+  message: text
+}
+
+interface Gate {
+  approve(subject: ref<Doc>, ask: text) -> Decision
+}
+
+interface Escalator {
+  report(error: Escalation) -> Escalation
+}
+
+agent HumanGate implements Gate {
+  constructor(name: text)
+  native approve(subject: ref<Doc>, ask: text) -> Decision
+}
+
+agent AutoGate implements Gate {
+  constructor(name: text)
+  native approve(subject: ref<Doc>, ask: text) -> Decision
+}
+
+agent JiraEscalator implements Escalator {
+  constructor(project: text, epic: text)
+  native report(error: Escalation) -> Escalation
+}
+
+agent FileEscalator implements Escalator {
+  constructor(project: text, epic: text)
+  native report(error: Escalation) -> Escalation
+}

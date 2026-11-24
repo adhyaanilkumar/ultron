@@ -1,0 +1,34 @@
+// Test stub of std/sdlc.vis (T03 tester). The real file lands with T17; this stub carries only what
+// examples/sdlc/sdlc.vis uses.
+doc Intent {
+  problem: markdown
+}
+
+doc Spec {
+  title: text
+}
+
+type Task {
+  id: text
+  title: text
+}
+
+type Wave {
+  tasks: Task[]
+}
+
+doc TaskList {
+  waves: Wave[]
+}
+
+doc Plan {
+  files: text[]
+}
+
+doc Review {
+  passed: bool
+}
+
+interface Revisable {
+  revise(comment: text) -> ref<Doc>
+}

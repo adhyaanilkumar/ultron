@@ -1,0 +1,2 @@
+// expect: duplicate-name @red#2
+enum Color { red, green, red }

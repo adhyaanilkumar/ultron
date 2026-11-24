@@ -1,0 +1,6 @@
+// expect: duplicate-name @go#2
+agent A {
+  model: "sonnet"
+  go() -> text """One."""
+  go() -> number """Two."""
+}

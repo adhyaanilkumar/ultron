@@ -1,0 +1,10 @@
+// expect: missing-interface-method @Worker
+interface Job {
+  start() -> text
+  stop() -> text
+}
+
+agent Worker implements Job {
+  model: "sonnet"
+  start() -> text """Start."""
+}

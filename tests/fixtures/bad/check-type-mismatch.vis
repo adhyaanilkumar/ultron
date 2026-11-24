@@ -1,0 +1,7 @@
+// expect: type-mismatch @n#2
+program P(n: number) {
+  if n == "five" {
+    return 1
+  }
+  return n
+}

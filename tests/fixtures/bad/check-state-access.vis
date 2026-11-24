@@ -1,0 +1,9 @@
+// expect: state-access-changed @notes#2
+agent Parent {
+  model: "sonnet"
+  protected state notes: markdown
+}
+
+agent Child extends Parent {
+  public state notes: markdown
+}

@@ -1,0 +1,7 @@
+package team
+
+agent TeamOwner {
+  model: "sonnet"
+  protected state notes: markdown
+  get() -> text """Return the notes."""
+}

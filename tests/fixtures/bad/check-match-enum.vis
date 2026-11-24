@@ -1,0 +1,9 @@
+// expect: match-not-exhaustive @match
+enum Color { red, green, blue }
+
+program P(c: Color) {
+  match c {
+    red => { return 1 }
+    green => { return 2 }
+  }
+}

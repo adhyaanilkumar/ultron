@@ -1,0 +1,5 @@
+// expect: unknown-type @Nope
+program P() {
+  let a = new Nope()
+  return a
+}
