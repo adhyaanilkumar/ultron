@@ -7,3 +7,6 @@ generated/
 .ultron/
 .agents/
 *.log
+
+# local MCP config (machine paths)
+.mcp.json
