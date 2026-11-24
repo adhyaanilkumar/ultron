@@ -1,0 +1,28 @@
+{
+  "name": "ultron",
+  "version": "0.0.1",
+  "private": true,
+  "description": "ultron: the runtime and CLI for Vision, a programming language for agents",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "lint": "biome check . && tsc -p tsconfig.check.json && node scripts/lint-chars.mjs",
+    "lint:chars": "node scripts/lint-chars.mjs",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.9",
+    "@types/node": "^22.0.0",
+    "langium": "~4.4.2",
+    "langium-cli": "~4.4.1",
+    "typescript": "~5.9.3",
+    "vitest": "^5.1.1"
+  }
+}

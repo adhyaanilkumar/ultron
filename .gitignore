@@ -1,2 +1,9 @@
 # Reference copy of the playbook; not ours to redistribute.
 *.pdf
+
+node_modules/
+dist/
+generated/
+.ultron/
+.agents/
+*.log
