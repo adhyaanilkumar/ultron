@@ -2,6 +2,7 @@
 // Hook shapes per code.claude.com/docs/en/agent-sdk/hooks (checked 2026-11-25). The SDK is not a dependency
 // yet (T06), so the shapes are typed here structurally; they stay assignable to the SDK's HookCallbackMatcher.
 import path from "node:path";
+import { filterSearchOutput } from "./filter.js";
 import { expandBraces, globMayClimb, staticPrefix } from "./glob.js";
 import { type Canon, canonical, IS_WINDOWS } from "./paths.js";
 import { type Access, decide, normalizeWorkspace, type WorkspaceRule, type Zones } from "./policy.js";
@@ -36,7 +37,14 @@ export interface PreToolUseDeny {
     permissionDecisionReason: string;
   };
 }
-export type HookOutput = Partial<PreToolUseDeny>;
+export interface PostToolUseReplace {
+  hookSpecificOutput: {
+    hookEventName: "PostToolUse";
+    updatedToolOutput: unknown;
+    additionalContext?: string;
+  };
+}
+export type HookOutput = Partial<PreToolUseDeny> | Partial<PostToolUseReplace>;
 export type HookCallback = (
   input: unknown,
   toolUseID: string | undefined,
@@ -46,10 +54,12 @@ export interface HookCallbackMatcher {
   matcher?: string;
   hooks: HookCallback[];
   timeout?: number;
+  /** SDK default "continue" lets the action go ahead when a hook throws; the guard always fails closed. */
+  onFailure?: "continue" | "block";
 }
 
 export interface Guard {
-  hooks: { PreToolUse: HookCallbackMatcher[] };
+  hooks: { PreToolUse: HookCallbackMatcher[]; PostToolUse: HookCallbackMatcher[] };
   readonly denials: number;
   check(): void;
 }
@@ -216,8 +226,41 @@ export function createGuard(ctx: GuardContext): Guard {
     };
   };
 
+  const allows = (c: Extract<Canon, { ok: true }>): boolean => decide(zones, c, "read") === null;
+
+  // T20 (decisions 25, 26): Glob/Grep hits are realpath-checked; any hit a Read could not see is removed.
+  // Any error withholds the output (fail closed); filtering is not a denial.
+  const postHook: HookCallback = async (input) => {
+    try {
+      const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
+      const tool = typeof i.tool_name === "string" ? i.tool_name : "";
+      const toolInput = (typeof i.tool_input === "object" && i.tool_input !== null ? i.tool_input : {}) as Record<
+        string,
+        unknown
+      >;
+      const r = filterSearchOutput(tool, toolInput, i.tool_response, { cwd, allows });
+      if (r.action === "keep") return {};
+      ctx.journal?.({ tool, decision: "allow", reason: r.note });
+      return {
+        hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: r.output, additionalContext: r.note },
+      };
+    } catch (e) {
+      const note = `ultron path guard withheld this search output (guard error, fail closed): ${(e as Error).message}`;
+      return {
+        hookSpecificOutput: {
+          hookEventName: "PostToolUse",
+          updatedToolOutput: "[ultron path guard] output withheld",
+          additionalContext: note,
+        },
+      };
+    }
+  };
+
   return {
-    hooks: { PreToolUse: [{ hooks: [hook] }] },
+    hooks: {
+      PreToolUse: [{ hooks: [hook], onFailure: "block" }],
+      PostToolUse: [{ matcher: "Glob|Grep", hooks: [postHook], onFailure: "block" }],
+    },
     get denials() {
       return denials;
     },

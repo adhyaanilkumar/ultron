@@ -41,3 +41,9 @@ Reads: `sdlc/v0/tasks.md` T20, `sdlc/v0/spec.md` §4, §4.2, decisions 22, 25, 2
 
 ## MCPs used
 None (SDK typings read from node_modules).
+
+## Changes made during build
+- `HookCallbackMatcher` gained `onFailure`; `HookOutput` now also covers the PostToolUse replace shape. Both guard matchers carry `onFailure: "block"`.
+- A thrown error inside the PostToolUse hook (including a throwing journal) returns `updatedToolOutput: "[ultron path guard] output withheld"` plus an `additionalContext` note; a recognised-but-withheld shape returns an empty output of the tool's own type.
+- Unit test fix (own test, before any acceptance run): the temp base is realpath'd, since `%TEMP%` uses the 8.3 name `ANILKU~1` while `canonical()` returns long names.
+- Result: 19 unit tests, all 16 T20 and all T07 acceptance tests pass (1 known T07 skip: Windows file symlink, EPERM).

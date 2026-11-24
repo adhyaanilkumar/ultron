@@ -1,5 +1,5 @@
 // T20 developer unit tests: PostToolUse search-result filter (spec 4.2, decisions 25, 26).
-import { mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ let bad: string;
 let env: FilterEnv;
 
 beforeAll(() => {
-  base = mkdtempSync(join(tmpdir(), "guard filter "));
+  base = realpathSync.native(mkdtempSync(join(tmpdir(), "guard filter "))); // long names, as canonical() gives
   cwd = join(base, "cwd");
   ok = join(cwd, "ok");
   bad = join(base, "bad");
@@ -71,7 +71,11 @@ describe("filterSearchOutput: Glob and Grep filenames", () => {
   });
 
   it("Grep files_with_matches is filtered the same way", () => {
-    const resp = { mode: "files_with_matches", numFiles: 2, filenames: [join(ok, "c.md"), join(ok, "lnk", "secret.md")] };
+    const resp = {
+      mode: "files_with_matches",
+      numFiles: 2,
+      filenames: [join(ok, "c.md"), join(ok, "lnk", "secret.md")],
+    };
     const r = filterSearchOutput("Grep", { pattern: "TOKEN" }, resp, env);
     expect(r.action === "replace" && r.output).toEqual({
       mode: "files_with_matches",
@@ -123,11 +127,11 @@ describe("filterSearchOutput: Grep content and count", () => {
 
 describe("filterSearchOutput: fail closed", () => {
   for (const [name, resp] of [
-    ["a raw string", `${join(bad, "secret.md")}`],
+    ["a raw string", `/x/secret.md`],
     ["null", null],
-    ["an unknown key", { ...glob([]), extra: join(bad, "secret.md") }],
-    ["non-string filenames", { ...glob([]), filenames: [{ p: join(bad, "secret.md") }] }],
-    ["a non-string content", { mode: "content", numFiles: 0, filenames: [], content: [join(bad, "secret.md")] }],
+    ["an unknown key", { ...glob([]), extra: "/x/secret.md" }],
+    ["non-string filenames", { ...glob([]), filenames: [{ p: "/x/secret.md" }] }],
+    ["a non-string content", { mode: "content", numFiles: 0, filenames: [], content: ["/x/secret.md"] }],
   ] as const) {
     it(`withholds ${name}`, () => {
       const r = filterSearchOutput("Glob", {}, resp, env);
