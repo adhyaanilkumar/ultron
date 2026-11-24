@@ -101,8 +101,16 @@ export function decide(z: Zones, t: Ok, access: Access): string | null {
     const rel = relKey(k, z.ws);
     const w = z.workspace;
     if (access === "search") {
-      if (w.deny.some((g) => couldMatchUnder(g, rel, IS_WINDOWS))) return `workspace deny rule covers ${rel || "."}`;
-      return anyMatch(w.read, rel) || anyMatch(w.write, rel) ? null : `workspace read not granted for ${rel || "."}`;
+      if (anyMatch(w.deny, rel)) return `workspace deny rule matches ${rel || "."}`;
+      if (anyMatch(w.read, rel) || anyMatch(w.write, rel)) {
+        // T07: a granted dir with a deny rule below it is not searched as a whole.
+        if (w.deny.some((g) => couldMatchUnder(g, rel, IS_WINDOWS))) return `workspace deny rule covers ${rel || "."}`;
+        return null;
+      }
+      // Decision 26: a dir that is not itself granted may be searched when a read/write glob could match below
+      // it; the PostToolUse filter (filter.ts) then drops every hit a Read could not see.
+      if ([...w.read, ...w.write].some((g) => couldMatchUnder(g, rel, IS_WINDOWS))) return null;
+      return `workspace read not granted for ${rel || "."}`;
     }
     if (anyMatch(w.deny, rel)) return `workspace deny rule matches ${rel}`;
     if (access === "write") return anyMatch(w.write, rel) ? null : `workspace write not granted for ${rel}`;
