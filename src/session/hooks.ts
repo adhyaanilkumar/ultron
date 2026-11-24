@@ -13,6 +13,36 @@ export function matcherApplies(matcher: string | undefined, toolName: string): b
   return new RegExp(`^(?:${matcher})$`).test(toolName);
 }
 
+/** Thrown before a session starts when its guard hooks are configured to fail open. */
+export class GuardConfigError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "GuardConfigError";
+  }
+}
+
+/**
+ * Makes every PreToolUse matcher fail closed before a session starts. The SDK default
+ * `onFailure: "continue"` lets the tool call go ahead when a guard hook throws, so a
+ * matcher without `onFailure` gets `"block"`, set in place (the hooks object and its
+ * matchers keep their identity, so options still pass through unchanged). A matcher
+ * that explicitly asks for `"continue"` is refused with GuardConfigError.
+ */
+export function prepareFailClosedHooks(options: Record<string, unknown>): void {
+  const hooks = options.hooks;
+  if (!isRecord(hooks) || !Array.isArray(hooks.PreToolUse)) return;
+  for (const m of hooks.PreToolUse as unknown[]) {
+    if (!isRecord(m)) continue;
+    if (m.onFailure === undefined) m.onFailure = "block";
+    else if (m.onFailure !== "block") {
+      const name = typeof m.matcher === "string" ? ` "${m.matcher}"` : "";
+      throw new GuardConfigError(
+        `PreToolUse matcher${name} has onFailure "${String(m.onFailure)}"; guard hooks must fail closed (onFailure "block").`,
+      );
+    }
+  }
+}
+
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }

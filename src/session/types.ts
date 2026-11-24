@@ -83,4 +83,6 @@ export type HookCallbackLike = (
 export interface HookCallbackMatcherLike {
   matcher?: string;
   hooks: HookCallbackLike[];
+  /** SDK 0.3.331: what a throwing/invalid hook does. Default `continue` (fail open); ultron requires `block`. */
+  onFailure?: "continue" | "block";
 }

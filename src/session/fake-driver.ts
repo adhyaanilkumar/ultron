@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { runPreToolUse } from "./hooks.js";
+import { prepareFailClosedHooks, runPreToolUse } from "./hooks.js";
 import type {
   AgentDriver,
   DriverEvent,
@@ -40,6 +40,8 @@ export class FakeDriver implements AgentDriver {
     if (!steps) throw new Error(`FakeDriver: no fixture for key "${req.key}" call ${index}`);
 
     const opts = req.options;
+    // Same fail-closed rule as SdkDriver; a hook that throws here always stops the run.
+    prepareFailClosedHooks(opts);
     const sessionId = typeof opts.resume === "string" && opts.resume !== "" ? opts.resume : `fake-${randomUUID()}`;
     const cwd = typeof opts.cwd === "string" ? opts.cwd : process.cwd();
     const hooks = readPreToolUse(opts.hooks);

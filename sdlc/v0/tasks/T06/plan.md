@@ -42,3 +42,8 @@ None planned beyond reading SDK docs (web fetch / installed typings).
 - `SdkDriver` emits only the final `result` event (tool decisions are visible only through the hooks, which it must pass through untouched); an unknown result subtype maps to `error_during_execution`; a stream with no result message throws.
 - FakeDriver also executes `Edit` (`old_string`/`new_string`/`replace_all`); a missing fixture throws `no fixture for key "K" call N`; fresh session ids are `fake-<uuid>`.
 - SDK pinned exactly at 0.3.331; loaded with a lazy `import()` only when no `query` is injected.
+
+## Round 2 (tester round 1 found 3 failures)
+- Fail-closed guard: `prepareFailClosedHooks(options)` in `src/session/hooks.ts`, run by both drivers before any work (SdkDriver: before `query()`). Every `PreToolUse` matcher without `onFailure` gets `onFailure: "block"` **in place** (SDK 0.3.331 default `continue` fails open). In place, because `drivers.test.ts` requires the same `hooks` object and `toEqual(options)` at `query()`, so copying is ruled out. A matcher with an explicit `onFailure: "continue"` is refused with the new `GuardConfigError`. FakeDriver already failed closed (a throwing hook propagates); it now applies the same rule for parity.
+- Max-plan guard also reads `options.env` (it replaces the subprocess env): `assertPlanAuth({allowApiKey, env})`; SdkDriver and `withPlanGuard` pass `req.options.env`.
+- Unit tests: `tests/unit/session/fail-closed.test.ts`.
