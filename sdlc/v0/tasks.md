@@ -1,6 +1,6 @@
 # tasks.md — Vision language and ultron runtime, V0
 Author: Claude (Stage 3, Tasks), for adhyaanilkumar. Date: 2026-11-24. Status: approved by owner 2026-11-24.
-Reads: `sdlc/v0/spec.md` (approved 2026-11-24, decisions 1–26). Section refs (§) point into the spec.
+Reads: `sdlc/v0/spec.md` (approved 2026-11-24, decisions 1–28). Section refs (§) point into the spec.
 
 v2 note: v1 squeezed the spec into 12 tasks to fit a ~20 h budget, which made several tasks too big to finish in 3 rounds (the session manager, the interpreter). Following the owner's instruction (2026-11-24), this version splits on natural seams instead. The hours are honest estimates for agent-built work with owner reviews, not targets.
 
@@ -12,12 +12,12 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 1 | T01 | — | 1.5 |
 | 2 | T02, T06, T07, T15 | T01 | 4 + 3 + 4 + 2.5 |
 | 3 | T04, T18, T19, T20 | T02, T06, T07 | 3 + 2.5 + 0.5 + 2.5 |
-| 4 | T03, T05, T08 | T04, T18, T20 | 4 + 4 + 2 |
+| 4 | T03, T05, T08, T22 | T04, T18, T20 | 4 + 4 + 2 + 1.5 |
 | 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
 | 6 | T11, T14 | T09, T10 | 5 + 2 |
 | 7 | T12, T13, T16 | T11 | 4 + 3 + 2 |
 | 8 | T17 | T12–T16 | 5 |
-Total ≈ 62.5 h over 8 waves, 20 tasks (T18–T20 added 2026-11-25 from wave 2 testing). Owner review after each wave.
+Total ≈ 65 h over 8 waves, 22 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -42,6 +42,8 @@ Total ≈ 62.5 h over 8 waves, 20 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
 | T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds, 2026-11-25) |
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
+| T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
+| T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -153,3 +155,12 @@ Glob/Grep results are realpath-checked; hits that resolve outside the allowed se
 - A wildcard through an existing junction into another object's `private/` or a denied subtree returns no such hit. *verify_with: vitest*
 - `read: ["**/*.md"]`: Glob from the workspace root lists only `.md` files; `deny` files never appear. *verify_with: vitest*
 - All T07 acceptance tests still pass. *verify_with: vitest*
+
+### T21 — Max-plan check: other non-plan auth (spec decision 27)
+Waits for the owner's ESC-10 fix on T19. Refuse when `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY` or `ANTHROPIC_PROFILE` is set (non-blank, case-insensitive on Windows, incl. inherited keys) in `process.env` or `options.env`, or an `apiKeyHelper` is configured; `allowApiKey` opts out.
+- Each source refused with zero driver requests and an error naming it; blank → proceeds. *verify_with: vitest*
+
+### T22 — Consistent filtered search for write grants (spec decision 28)
+Any read or write grant allows Glob/Grep from a folder containing denied or ungranted paths; results go through T20's filter. Climb, absolute-path and brace checks stay.
+- `write: ["**"], deny: ["tests/acceptance/**"]`: Glob/Grep from the root is allowed and never lists or shows content from `tests/acceptance/`. *verify_with: vitest*
+- All T07 and T20 acceptance tests still pass, except T07 cases that decision 28 supersedes, which the tester updates and lists. *verify_with: vitest*

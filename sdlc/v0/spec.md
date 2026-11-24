@@ -687,6 +687,9 @@ Total ≈ 22 h.
 25. Path guard: a wildcard must not reach a file through an existing junction or symlink inside an allowed folder; Glob/Grep results are realpath-checked, and any hit outside the allowed set is filtered out or the call is denied (2026-11-25). Task T20.
 26. Path-level read globs: a search (Glob/Grep) from a folder that is not itself a read glob is allowed, but its results are filtered to files the read/write globs allow and that deny does not cover; nothing outside them is listed or read (2026-11-25). Task T20.
 
+27. The Max-plan check also refuses when any other non-plan auth is configured: `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`, or an `apiKeyHelper` setting, unless `--allow-api-key` (2026-11-25). Task T21, after ESC-10 is fixed.
+28. Consistent search rule: any read or write grant allows a Glob/Grep search from a folder that contains denied or ungranted paths; results are always filtered to allowed, non-denied files (supersedes T07's stricter rule for write grants; 2026-11-25). Task T22.
+
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.
 - `doc` types are files with typed frontmatter; a method returning a doc returns a `ref` that the runtime validates.
