@@ -13,7 +13,7 @@ QualifiedName returns string: ID ('.' ID)*;
 Name returns string:
     ID | 'doc' | 'type' | 'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri'
     | 'state' | 'max' | 'rounds' | 'approval' | 'model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace'
-    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to';
+    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to' | 'escalate';
 
 Import: 'import' path=STRING;
 

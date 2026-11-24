@@ -38,3 +38,10 @@ Reads: `sdlc/v0/tasks.md` T03, `sdlc/v0/spec.md` §3, §4, §5.1, decisions 19-2
 
 ## MCPs used
 None planned.
+
+## Changes made during build
+- **Grammar deviation (orchestrator ruling, round 1):** `'escalate'` appended to the soft-keyword `Name` rule in `src/language/vision.langium`, so a method can be named `escalate` (spec 4's `Escalator.escalate(e)`); `try … escalate (e) to x` still parses (`tests/unit/parse-soft-escalate.test.ts`). Nothing else in the grammar changed. Spec §3.2's copy of the `Name` rule does not list `escalate` yet (the T18 sync test compares rule names only, so it stays green); the spec owner should add it.
+- File split: `types.ts` holds `Diagnostic` and `CheckOptions` (shared by `modules.ts`, `rules.ts`, `index.ts`).
+- `checkFile` on an unreadable file returns one `io` diagnostic; an internal failure in `check` returns one `internal` diagnostic. When the main file has syntax errors, `checkFile` returns only the `syntax` diagnostics (no semantic cascade).
+- Imported files are not semantically checked (each file is checked when it is the main module); only their syntax errors and unresolved imports are reported, with `file` set.
+- Not checked in V0 (no diagnostic code in the contract): constructor argument shapes at `new`, member names on `x.f` that do not exist, `raise` kinds, `exec` outside programs, `{{placeholders}}` in prompts.
