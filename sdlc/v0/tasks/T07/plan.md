@@ -1,0 +1,38 @@
+# plan.md — T07 Tool allowlist + path guard
+Task: T07 (wave 2, round 1). Branch `v0/T07-path-guard` from `v0-lang` + tester commit 151f168. Author: Build subagent (developer), 2026-11-25.
+Reads: `sdlc/v0/tasks.md` T07, `sdlc/v0/spec.md` §4 (State, public/protected/private, Workspace, Everything else, Tools, Bash, Errors), §4.2, §6.2, §8, decision 22; acceptance tests `tests/acceptance/T07/` (API in `helpers.ts`; never edited by the developer).
+
+## SDK shape (confirmed 2026-11-25, code.claude.com/docs/en/agent-sdk/hooks)
+- `hooks: { PreToolUse: [{ matcher?: string, hooks: HookCallback[] }] }`; no matcher = every tool.
+- `HookCallback = (input, toolUseID, { signal }) => Promise<HookJSONOutput>`; `PreToolUseHookInput` has `tool_name`, `tool_input`, `cwd`.
+- Deny: `{ hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "deny", permissionDecisionReason } }`. Allow: return `{}` so other hooks (T08) and `dontAsk` still apply.
+- The SDK is not a dependency yet (T06 adds it), so the guard types these shapes locally and structurally.
+
+## Files
+| File | Purpose |
+|---|---|
+| `src/guard/paths.ts` | The one path module: `canonical(cwd, p)` = absolute path (lexical resolve on Windows, physical `..` walk on posix) + `fs.realpathSync.native` on the longest existing prefix + case-folded `key` on Windows; `isWithin`, `relKey`; Windows rejects `:` streams after the drive. No git, no junction creation |
+| `src/guard/glob.ts` | Small glob → RegExp (`**`, `*`, `?`), `x/**` also matches `x`; `staticPrefix(glob)` for "could this glob match under dir D" and for absolute Glob patterns |
+| `src/guard/policy.ts` | Pure decision: own dir; `.ultron/` deny; `.agents/<C>/<id>/<access>` rules with `object.json` (public read, Java-like protected read, private deny, cross-object writes deny, missing `object.json` fail closed); workspace modes and `{read, write, deny}` globs, deny wins; search tools (Glob/Grep) deny on ancestors of `.agents/`, `.ultron/` and of deny globs; everything else deny |
+| `src/guard/index.ts` | `createGuard(ctx)` → `{ hooks.PreToolUse, denials, check() }`, `GuardViolation`, types `GuardContext`, `WorkspaceRule`, `Guard`, `HookCallbackMatcher`. One no-matcher hook: allowlist (Bash always denied), then path guard for file tools; journal on every decision; denial counter, `check()` throws when > 5 |
+| `src/index.ts` | re-export guard API |
+| `tests/unit/guard-paths.test.ts`, `tests/unit/guard-glob.test.ts`, `tests/unit/guard-policy.test.ts` | developer unit tests (TDD, written first) |
+
+## Order
+1. Commit this plan.
+2. Unit tests for glob + paths + policy edge cases (failing), commit.
+3. Implement `glob.ts`, `paths.ts`, `policy.ts`, `index.ts` until unit + acceptance tests pass.
+4. build, lint, test; lessons.md; commit.
+
+## Risks
+- Windows 8.3 short names (`ANILKU~1` in `%TEMP%`) vs long names: both sides go through `realpathSync.native`, which returns long names.
+- Junctions/symlinks: realpath of the longest existing prefix; non-existing tail is appended. Posix `link/..` is resolved physically, Windows lexically (matches how each OS opens the path).
+- Glob patterns with `..` after a wildcard could escape the static prefix: denied.
+- Grep `pattern` is a regex, not a path: only Glob's `pattern` is treated as a path (spec §4.2 "pattern if absolute").
+- Write claims (§4.1) are T13, not here.
+
+## Proof
+`npm run build`, `npm run lint`, `npm test` all green, including every test in `tests/acceptance/T07/` (the file-symlink case may be a recorded skip on Windows without Developer Mode).
+
+## MCPs used
+None. WebFetch (built-in) on code.claude.com for the hook shapes.
