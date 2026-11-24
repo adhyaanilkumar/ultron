@@ -299,8 +299,10 @@ function specGrammarBlock(): string {
   const start = spec.search(/^### 3\.2\b/m);
   expect(start, "spec has a §3.2 heading").toBeGreaterThanOrEqual(0);
   const rest = spec.slice(start);
-  const next = rest.slice(1).search(/^##+ /m);
-  const section = next >= 0 ? rest.slice(0, next + 1) : rest;
+  // Skip the §3.2 heading line itself, then stop at the next heading of any level.
+  const bodyStart = rest.indexOf("\n") + 1;
+  const next = rest.slice(bodyStart).search(/^#+ /m);
+  const section = next >= 0 ? rest.slice(0, bodyStart + next) : rest;
   const m = /```langium\r?\n([\s\S]*?)```/.exec(section);
   expect(m, "§3.2 has a ```langium block").not.toBeNull();
   return m?.[1] ?? "";
