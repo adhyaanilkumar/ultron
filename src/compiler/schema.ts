@@ -57,6 +57,7 @@ export class SchemaError extends Error {
 }
 
 export const DIALECT = "https://json-schema.org/draft/2020-12/schema";
+const DEFS_PREFIX = "#/$defs/";
 
 /**
  * One path segment of a ref: one or more characters other than `/`, `\`, `%` and whitespace, and never `.` or
@@ -80,8 +81,13 @@ export function compileSchemas(module: Module, options: SchemaOptions = {}): Sch
   for (const decl of module.decls) {
     if (decl.$type !== "Enum" && decl.$type !== "TypeDecl" && decl.$type !== "DocDecl") continue;
     try {
-      const schema = decl.$type === "DocDecl" ? compiler.doc(decl) : compiler.body(decl.name);
-      put(decl.$type === "DocDecl" ? set.docs : set.types, decl.name, compiler.top(schema));
+      if (decl.$type === "DocDecl") {
+        const { schema, deps } = compiler.withDeps(() => compiler.doc(decl));
+        put(set.docs, decl.name, compiler.top(schema, deps));
+      } else {
+        const schema = compiler.body(decl.name);
+        put(set.types, decl.name, compiler.top(schema, compiler.depsOf(decl.name)));
+      }
     } catch (err) {
       if (!(err instanceof SchemaError)) throw err;
       set.diagnostics.push(diagnosticFor(decl.name, err));
@@ -93,7 +99,8 @@ export function compileSchemas(module: Module, options: SchemaOptions = {}): Sch
 /** A standalone schema for one TypeRef (method params and results, state). Throws `SchemaError` on problems. */
 export function typeRefSchema(ref: TypeRef, module: Module, options: SchemaOptions = {}): JsonSchema {
   const compiler = new Compiler(module, options.mode ?? "validate");
-  return compiler.top(compiler.typeRef(ref));
+  const { schema, deps } = compiler.withDeps(() => compiler.typeRef(ref));
+  return compiler.top(schema, deps);
 }
 
 function diagnosticFor(name: string, err: SchemaError): SchemaDiagnostic {
@@ -111,6 +118,10 @@ class Compiler {
   private readonly decls = new Map<string, SchemaDecl>();
   private readonly done = new Map<string, JsonSchema>();
   private readonly stack: string[] = [];
+  /** Direct `type` dependencies of each built `type` definition, taken from the type graph, not the JSON. */
+  private readonly deps = new Map<string, Set<string>>();
+  /** One set per definition under construction; `named` records each `$ref` it hands out in the top one. */
+  private readonly collecting: Set<string>[] = [];
   private validateCompiler: Compiler | undefined;
 
   constructor(
@@ -126,17 +137,22 @@ class Compiler {
    * A standalone copy of `schema`: a bare `{$ref}` root is replaced by its definition, every `type` it uses
    * (transitively) goes under `$defs` (sorted, each once), and validate mode adds `$schema`.
    */
-  top(schema: JsonSchema): JsonSchema {
+  top(schema: JsonSchema, deps: Iterable<string>): JsonSchema {
     let root = schema;
-    const rootRef = refName(schema);
-    if (rootRef !== undefined && Object.keys(schema).length === 1) root = this.cachedBody(rootRef);
+    let rootDeps = deps;
+    const rootRef = schema.$ref;
+    if (typeof rootRef === "string" && Object.keys(schema).length === 1) {
+      const name = rootRef.slice(DEFS_PREFIX.length);
+      root = this.cachedBody(name);
+      rootDeps = this.depsOf(name);
+    }
     const used = new Set<string>();
-    const pending = [...refsIn(root)];
+    const pending = [...rootDeps];
     while (pending.length > 0) {
       const name = pending.pop() as string;
       if (used.has(name)) continue;
       used.add(name);
-      pending.push(...refsIn(this.cachedBody(name)));
+      pending.push(...this.depsOf(name));
     }
     const out: JsonSchema = {};
     if (this.mode === "validate") out.$schema = DIALECT;
@@ -157,8 +173,27 @@ class Compiler {
   /** The schema at a use of a named declaration: a `$ref` for a `type`, a fresh inline copy otherwise. */
   named(name: string): JsonSchema {
     const body = this.body(name);
-    if (this.decls.get(name)?.$type === "TypeDecl") return { $ref: `#/$defs/${name}` };
+    if (this.decls.get(name)?.$type === "TypeDecl") {
+      this.collecting[this.collecting.length - 1]?.add(name);
+      return { $ref: `${DEFS_PREFIX}${name}` };
+    }
     return structuredClone(body);
+  }
+
+  /** Runs `build` and returns its result with the `type` names it referenced directly. */
+  withDeps(build: () => JsonSchema): { schema: JsonSchema; deps: Set<string> } {
+    const deps = new Set<string>();
+    this.collecting.push(deps);
+    try {
+      return { schema: build(), deps };
+    } finally {
+      this.collecting.pop();
+    }
+  }
+
+  /** Direct `type` dependencies of a built definition (empty for enums and inline kinds). */
+  depsOf(name: string): Set<string> {
+    return this.deps.get(name) ?? new Set();
   }
 
   private cachedBody(name: string): JsonSchema {
@@ -189,7 +224,9 @@ class Compiler {
       }
       this.stack.push(name);
       try {
-        schema = this.object(decl);
+        const built = this.withDeps(() => this.object(decl));
+        schema = built.schema;
+        this.deps.set(name, built.deps);
       } finally {
         this.stack.pop();
       }
@@ -329,8 +366,9 @@ class Compiler {
       new SchemaError("bad-default", `Bad default for field '${field.name}' of ${owner}: ${why}.`, owner);
     if (value === undefined) throw bad("not a literal");
     this.validateCompiler ??= this.mode === "validate" ? this : new Compiler(this.module, "validate");
-    const fieldSchema = this.validateCompiler.typeRef(field.type);
-    const check = defaultChecker(this.validateCompiler.top(fieldSchema));
+    const checker = this.validateCompiler;
+    const { schema: fieldSchema, deps } = checker.withDeps(() => checker.typeRef(field.type));
+    const check = defaultChecker(checker.top(fieldSchema, deps));
     if (!check(value)) throw bad(`${JSON.stringify(value)} does not match the field type`);
     return value;
   }
@@ -344,26 +382,6 @@ function checkName(kind: string, name: string, decl: string): void {
       decl,
     );
   }
-}
-
-/** The type name of a local `#/$defs/<name>` ref, if `node` is one. */
-function refName(node: JsonSchema): string | undefined {
-  const ref = node.$ref;
-  return typeof ref === "string" && ref.startsWith("#/$defs/") ? ref.slice("#/$defs/".length) : undefined;
-}
-
-/** Every `$defs` name referenced inside `node` (not following refs). */
-function refsIn(node: unknown, out: string[] = []): string[] {
-  if (Array.isArray(node)) {
-    for (const item of node) refsIn(item, out);
-  } else if (node && typeof node === "object") {
-    const name = refName(node as JsonSchema);
-    if (name !== undefined) out.push(name);
-    for (const [key, value] of Object.entries(node)) {
-      if (key !== "enum" && key !== "const" && key !== "default") refsIn(value, out);
-    }
-  }
-  return out;
 }
 
 function literalValue(lit: Literal | undefined): unknown {
