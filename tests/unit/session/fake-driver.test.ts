@@ -31,7 +31,9 @@ describe("FakeDriver details", () => {
   it("resolves a relative Write path against cwd", async () => {
     const d = cwd();
     const f = new FakeDriver({
-      fixtures: { "W.w": [[{ tool: "Write", input: { file_path: "public/r.md", content: "rel" } }, { structured: 1 }]] },
+      fixtures: {
+        "W.w": [[{ tool: "Write", input: { file_path: "public/r.md", content: "rel" } }, { structured: 1 }]],
+      },
     });
     await drain(f, { key: "W.w", prompt: "p", options: { cwd: d } });
     expect(readFileSync(join(d, "public", "r.md"), "utf8")).toBe("rel");
@@ -58,7 +60,9 @@ describe("FakeDriver details", () => {
   it("writes the updatedInput a hook returns, not the original input", async () => {
     const d = cwd();
     const f = new FakeDriver({
-      fixtures: { "W.w": [[{ tool: "Write", input: { file_path: join(d, "a.md"), content: "a" } }, { structured: 1 }]] },
+      fixtures: {
+        "W.w": [[{ tool: "Write", input: { file_path: join(d, "a.md"), content: "a" } }, { structured: 1 }]],
+      },
     });
     const hook = async () => ({
       hookSpecificOutput: {

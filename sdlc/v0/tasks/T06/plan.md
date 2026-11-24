@@ -34,3 +34,11 @@ Reads: `sdlc/v0/tasks.md` T06, `sdlc/v0/spec.md` §2 (SDK row), §5.1, §5.3, §
 
 ## MCPs used
 None planned beyond reading SDK docs (web fetch / installed typings).
+
+## Changes made during build
+- `SessionRunner` is `call(SessionCall): Promise<SessionResult>`; `SessionCall` = `{objectDir, className, method, args, sessionId?, allowApiKey?}` (T09 needs only this; T10 implements it).
+- `src/session/hooks.ts` also accepts the legacy `{decision: "block"}` output as a deny, joins several deny reasons with `; `, and applies `updatedInput` from an allowing hook (FakeDriver executes the updated input). A hook that throws propagates (the SDK default is to continue; failing loudly is safer in tests).
+- `assertPlanAuth` treats a blank (whitespace-only) key as unset, extending the tester's empty-string decision.
+- `SdkDriver` emits only the final `result` event (tool decisions are visible only through the hooks, which it must pass through untouched); an unknown result subtype maps to `error_during_execution`; a stream with no result message throws.
+- FakeDriver also executes `Edit` (`old_string`/`new_string`/`replace_all`); a missing fixture throws `no fixture for key "K" call N`; fresh session ids are `fake-<uuid>`.
+- SDK pinned exactly at 0.3.331; loaded with a lazy `import()` only when no `query` is injected.

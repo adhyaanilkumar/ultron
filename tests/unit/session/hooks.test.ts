@@ -45,7 +45,11 @@ describe("runPreToolUse", () => {
 
   it("applies updatedInput from an allowing hook", async () => {
     const h = async () => ({
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: "allow", updatedInput: { pattern: "*.md" } },
+      hookSpecificOutput: {
+        hookEventName: "PreToolUse",
+        permissionDecision: "allow",
+        updatedInput: { pattern: "*.md" },
+      },
     });
     const r = await runPreToolUse([{ hooks: [h] }], { ...base, tool_name: "Glob", tool_input: { pattern: "*" } });
     expect(r).toEqual({ decision: "allow", updatedInput: { pattern: "*.md" } });
