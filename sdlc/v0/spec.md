@@ -337,7 +337,7 @@ Rule: every row's "Enforced by" is code. Prompt text may *explain* a rule to the
 | `public` | Any object may read; only the owner object writes | path guard hook |
 | `protected` | Java-like (owner, 2026-11-24). Owner object reads and writes. Objects of a **subclass** of the owner's class, and objects of any class in the **same package**, may read. Others are denied. Cross-object writes stay denied, as for `public` | path guard hook (package and class chain recorded in `object.json`) |
 | `private` | Owner object only | path guard hook |
-| Workspace | Per class `workspace: none | read | write` for the program's target directory | path guard hook |
+| Workspace | Per class, for the program's target directory: `workspace: none | read | write`, or path-level `workspace: { read: [globs], write: [globs], deny: [globs] }` (globs relative to the workspace root; `read` defaults to `["**"]` when `write` is given; **`deny` wins** over read and write, for every file tool and for `commands:` that the runtime can attribute). Children may only narrow (fewer write globs, more deny globs). Use: a Developer gets `deny: ["tests/acceptance/**"]` so it can never weaken the tester's check (playbook Stage 4, step 7; owner, 2026-11-25) | checker (narrowing) + path guard hook |
 | Everything else | Denied: other `.agents/` dirs not allowed above, `.ultron/` (transcripts, journal), any path outside the instance dir and workspace | path guard hook |
 | Tools | Class `tools:` is an allowlist. Session gets `disallowedTools` = every known tool not in the list, `permissionMode: "dontAsk"`, and a no-matcher `PreToolUse` hook that denies any tool not in the list (catches tools we did not know about) | SDK options + hook |
 | Bash | No class may list `Bash` in V0 (`trusted` deferred to v0.1); the checker rejects it and the allowlist hook denies it. Commands an agent needs (tests) go through `commands:` → in-process SDK MCP tool `mcp__ultron__run(name)` that runs only declared commands, in one fixed shell, with timeout and log | checker + hook + runtime-owned exec |
@@ -563,6 +563,7 @@ Total ≈ 22 h.
 19. `protected` is Java-like: subclass objects and same-package objects may read (§4).
 20. `trusted` classes and Bash are deferred to v0.1; no Bash in V0.
 21. Toy repo: plain JavaScript tested with `node --test`, no install step.
+22. Path-level workspace rules (`read`/`write`/`deny` globs, deny wins) so a Developer can never edit acceptance tests (2026-11-25).
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.

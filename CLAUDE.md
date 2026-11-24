@@ -46,7 +46,7 @@ Every stage commits an artifact the next stage reads, and the owner approves eac
 2. **Design:** `spec.md`. Resolve every open question with the owner; record dated decisions. Include an **MCP plan** (which MCP, which agent, why). Spec agents may use any available MCP without asking per call (owner, 2026-11-24). Design is inspect/research only. **Stop for review.**
 3. **Tasks:** `tasks.md` (id, title, description, acceptance criteria, depends-on, ships-independently), grouped into dependency **waves** with a wave table. **Stop for review.**
 4. **Build:** one wave at a time. Each task in the wave gets its own subagent, branch, worktree, `plan.md` (files, order, risks, proof, MCPs used) and tests, all running in parallel. If the code departs from the plan, update `plan.md` in the same commit. **Stop for owner review after each wave.**
-5. **Test:** TDD. For a bug, first commit a failing test, then fix the code, never the test. At most 3 rounds, then hand over to the owner.
+5. **Test:** every task has a **separate tester agent** (never the developer). The tester writes failing acceptance tests from the task's criteria in `tests/acceptance/T<nn>/` (developers never edit them), then runs them against the developer's code. A failure goes back to the developer; at most 3 rounds, then escalate to Jira under ESC-1. For a bug, first commit a failing test, then fix the code, never the test.
 6. **Deploy:** branches only; never push to `main`. The PR is the gate; the owner reviews and merges.
 7. **Maintain:** anything found becomes the next cycle's `intent.md`.
 
@@ -67,4 +67,6 @@ Run build, lint, and test before reporting anything done, and paste the result l
 ## Things Claude gets wrong
 - PowerShell 5.1 breaks quoted arguments to git. Write the message to a file and run `git commit -F <file>`.
 - The user folder path has spaces (`C:\Users\Anil Kumar ML`). Tools that break on it need a work dir without spaces, such as `C:\git\.<name>-work`.
+- Build subagents must not test their own work: a separate tester agent writes and runs the acceptance tests (step 5). T01 was first built without one (2026-11-25).
+- Worktree subagents may start from `main`; tell them to branch from `v0-lang` and check `git merge-base`.
 - If `make` isn't recognized: `$env:Path += ";C:\msys64\usr\bin"`.
