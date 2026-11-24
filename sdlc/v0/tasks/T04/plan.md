@@ -54,5 +54,7 @@ WebFetch of platform.claude.com structured-outputs docs (keyword limits, regex s
 - Default checks compile the field's validate-mode schema with a module-level Ajv (`strict: false`) and remove it from Ajv's cache afterwards.
 - Output-mode hints (markdown, embedding, blob mime, signal bounds, ref target, handles) live in `description`; a field's `///` text comes first, the primitive's hint follows in parentheses.
 
-## Open issue (round 1)
-- Acceptance test `T04 closed type objects > graph shape` fails at parse time: its `Edge` type has a field named `to`, a hard keyword (`bind I to C`) outside T02's soft-keyword `Name` list. Fix needs one grammar change (add `'to'` to `Name`), which this task may not make (T18 owns the grammar in wave 3). The schema compiler itself handles the shape (the other nested-list and closed-object tests pass).
+## Deviation: one grammar change (orchestrator decision, round 1)
+- Acceptance test `T04 closed type objects > graph shape` failed at parse time: its `Edge` type has a field named `to`, a hard keyword (`bind I to C`) outside T02's soft-keyword `Name` list.
+- Orchestrator allowed one minimal change: `'to'` added to the `Name` rule in `src/language/vision.langium` (nothing else; T18 owns the rest of the grammar and the orchestrator resolves the merge). `bind I to C` still parses (Bind uses the `'to'` keyword directly).
+- Unit test `tests/unit/parse-soft-to.test.ts`: a field named `to` parses; `bind Gate to HumanGate` plus `let to = 1` parse.
