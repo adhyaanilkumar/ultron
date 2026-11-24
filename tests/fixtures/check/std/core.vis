@@ -1,6 +1,6 @@
 // Test stub of std/core.vis (T03 tester). The real file lands with T14; this stub carries only what the
-// three examples use, with the shapes from spec 4 (Gates, Escalation, ErrorKind). The Escalator method is
-// `report`, not `escalate`: `escalate` is a hard keyword in the T18 grammar, so it cannot name a method.
+// three examples use, with the shapes from spec 4 (Gates, Escalation, ErrorKind). `escalate` became a soft
+// keyword in T03, so the Escalator method has the spec's name.
 enum Verdict { approve, changes, reject, sendBack }
 
 enum ErrorKind {
@@ -27,7 +27,7 @@ interface Gate {
 }
 
 interface Escalator {
-  report(error: Escalation) -> Escalation
+  escalate(error: Escalation) -> Escalation
 }
 
 agent HumanGate implements Gate {
@@ -42,10 +42,10 @@ agent AutoGate implements Gate {
 
 agent JiraEscalator implements Escalator {
   constructor(project: text, epic: text)
-  native report(error: Escalation) -> Escalation
+  native escalate(error: Escalation) -> Escalation
 }
 
 agent FileEscalator implements Escalator {
   constructor(project: text, epic: text)
-  native report(error: Escalation) -> Escalation
+  native escalate(error: Escalation) -> Escalation
 }
