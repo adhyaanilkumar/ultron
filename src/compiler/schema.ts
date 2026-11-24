@@ -10,7 +10,19 @@ import type { DocDecl, Enum, Field, Literal, Module, TypeDecl, TypeRef } from ".
 
 export type JsonSchema = Record<string, unknown>;
 export type SchemaMode = "validate" | "output";
-export type SchemaDiagnosticCode = "unknown-type" | "recursive-type" | "bad-default" | "invalid-dependency";
+export type SchemaDiagnosticCode =
+  | "unknown-type"
+  | "recursive-type"
+  | "bad-default"
+  | "invalid-dependency"
+  | "reserved-name";
+
+/**
+ * Names a schema may not use for a field or declaration. Ajv 8 cannot validate a `__proto__` property
+ * (its `additionalProperties` check rejects it even when declared), and the runtime would risk prototype
+ * pollution when it reads such frontmatter, so the name is refused up front.
+ */
+const RESERVED_NAMES = new Set(["__proto__"]);
 
 export interface SchemaDiagnostic {
   code: SchemaDiagnosticCode;
@@ -46,8 +58,20 @@ export class SchemaError extends Error {
 
 export const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 
-/** `vis://<Class>/<id>/<access>/<path>` (spec 3.3). Simple regex: no lookaround, no `{n,m}`. */
-export const REF_PATTERN = "^vis://[A-Za-z_][A-Za-z0-9_.]*/[A-Za-z0-9_.-]+/(public|protected|private)/[^/\\s].*$";
+/**
+ * One path segment of a ref: one or more characters other than `/`, `\`, `%` and whitespace, and never `.` or
+ * `..` (so a ref cannot climb out of its access level). Written without lookaround, which structured outputs
+ * do not support: a segment starts with a non-dot, or is one dot plus a non-dot, or two dots plus anything.
+ */
+const SEGMENT = "([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)";
+
+/** `vis://<Class>/<id>/<access>/<path>` (spec 3.3). Class may be package-qualified; id starts with a non-dot. */
+export const REF_PATTERN = `^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/${SEGMENT}(/${SEGMENT})*$`;
+
+/** Sets an own, enumerable property even for names like `__proto__` (plain assignment would set the prototype). */
+function put<T>(record: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(record, key, { value, enumerable: true, writable: true, configurable: true });
+}
 
 /** Builds every `enum`, `type` and `doc` schema in `module`. Never throws for a bad declaration. */
 export function compileSchemas(module: Module, options: SchemaOptions = {}): SchemaSet {
@@ -56,9 +80,8 @@ export function compileSchemas(module: Module, options: SchemaOptions = {}): Sch
   for (const decl of module.decls) {
     if (decl.$type !== "Enum" && decl.$type !== "TypeDecl" && decl.$type !== "DocDecl") continue;
     try {
-      const schema = decl.$type === "DocDecl" ? compiler.doc(decl) : compiler.named(decl.name);
-      const target = decl.$type === "DocDecl" ? set.docs : set.types;
-      target[decl.name] = compiler.top(schema);
+      const schema = decl.$type === "DocDecl" ? compiler.doc(decl) : compiler.body(decl.name);
+      put(decl.$type === "DocDecl" ? set.docs : set.types, decl.name, compiler.top(schema));
     } catch (err) {
       if (!(err instanceof SchemaError)) throw err;
       set.diagnostics.push(diagnosticFor(decl.name, err));
@@ -99,9 +122,31 @@ class Compiler {
     }
   }
 
-  /** Adds `$schema` at the top level in validate mode. */
+  /**
+   * A standalone copy of `schema`: a bare `{$ref}` root is replaced by its definition, every `type` it uses
+   * (transitively) goes under `$defs` (sorted, each once), and validate mode adds `$schema`.
+   */
   top(schema: JsonSchema): JsonSchema {
-    return this.mode === "validate" ? { $schema: DIALECT, ...schema } : schema;
+    let root = schema;
+    const rootRef = refName(schema);
+    if (rootRef !== undefined && Object.keys(schema).length === 1) root = this.cachedBody(rootRef);
+    const used = new Set<string>();
+    const pending = [...refsIn(root)];
+    while (pending.length > 0) {
+      const name = pending.pop() as string;
+      if (used.has(name)) continue;
+      used.add(name);
+      pending.push(...refsIn(this.cachedBody(name)));
+    }
+    const out: JsonSchema = {};
+    if (this.mode === "validate") out.$schema = DIALECT;
+    for (const [key, value] of Object.entries(structuredClone(root))) put(out, key, value);
+    if (used.size > 0) {
+      const defs: Record<string, JsonSchema> = {};
+      for (const name of [...used].sort()) put(defs, name, structuredClone(this.cachedBody(name)));
+      out.$defs = defs;
+    }
+    return out;
   }
 
   typeRef(ref: TypeRef): JsonSchema {
@@ -109,12 +154,26 @@ class Compiler {
     return ref.list ? { type: "array", items: item } : item;
   }
 
-  /** The schema of a named `enum` or `type` declaration, inlined. */
+  /** The schema at a use of a named declaration: a `$ref` for a `type`, a fresh inline copy otherwise. */
   named(name: string): JsonSchema {
+    const body = this.body(name);
+    if (this.decls.get(name)?.$type === "TypeDecl") return { $ref: `#/$defs/${name}` };
+    return structuredClone(body);
+  }
+
+  private cachedBody(name: string): JsonSchema {
+    const body = this.done.get(name);
+    if (!body) throw new Error(`internal: no definition built for ${name}`);
+    return body;
+  }
+
+  /** The definition of a named declaration, built once (named `type` uses inside it are `$ref`s). */
+  body(name: string): JsonSchema {
     const cached = this.done.get(name);
-    if (cached) return structuredClone(cached);
+    if (cached) return cached;
     const decl = this.decls.get(name);
     if (!decl) throw new SchemaError("unknown-type", `Unknown type name '${name}'.`, this.current());
+    checkName("type", name, name);
     let schema: JsonSchema;
     if (decl.$type === "Enum") {
       schema = this.enumSchema(decl);
@@ -140,7 +199,7 @@ class Compiler {
       schema = this.handle(name);
     }
     this.done.set(name, schema);
-    return structuredClone(schema);
+    return schema;
   }
 
   /** The frontmatter schema of a `doc` declaration. */
@@ -239,8 +298,10 @@ class Compiler {
   private object(decl: TypeDecl | DocDecl): JsonSchema {
     const properties: Record<string, JsonSchema> = {};
     const required: string[] = [];
+    checkName("declaration", decl.name, decl.name);
     for (const field of decl.fields) {
-      properties[field.name] = this.field(field, decl.name);
+      checkName("field", field.name, decl.name);
+      put(properties, field.name, this.field(field, decl.name));
       if (!field.optional) required.push(field.name);
     }
     const schema: JsonSchema = {};
@@ -268,10 +329,41 @@ class Compiler {
       new SchemaError("bad-default", `Bad default for field '${field.name}' of ${owner}: ${why}.`, owner);
     if (value === undefined) throw bad("not a literal");
     this.validateCompiler ??= this.mode === "validate" ? this : new Compiler(this.module, "validate");
-    const check = defaultChecker(this.validateCompiler.typeRef(field.type));
+    const fieldSchema = this.validateCompiler.typeRef(field.type);
+    const check = defaultChecker(this.validateCompiler.top(fieldSchema));
     if (!check(value)) throw bad(`${JSON.stringify(value)} does not match the field type`);
     return value;
   }
+}
+
+function checkName(kind: string, name: string, decl: string): void {
+  if (RESERVED_NAMES.has(name)) {
+    throw new SchemaError(
+      "reserved-name",
+      `The ${kind} name '${name}' is reserved and cannot be used in ${decl}.`,
+      decl,
+    );
+  }
+}
+
+/** The type name of a local `#/$defs/<name>` ref, if `node` is one. */
+function refName(node: JsonSchema): string | undefined {
+  const ref = node.$ref;
+  return typeof ref === "string" && ref.startsWith("#/$defs/") ? ref.slice("#/$defs/".length) : undefined;
+}
+
+/** Every `$defs` name referenced inside `node` (not following refs). */
+function refsIn(node: unknown, out: string[] = []): string[] {
+  if (Array.isArray(node)) {
+    for (const item of node) refsIn(item, out);
+  } else if (node && typeof node === "object") {
+    const name = refName(node as JsonSchema);
+    if (name !== undefined) out.push(name);
+    for (const [key, value] of Object.entries(node)) {
+      if (key !== "enum" && key !== "const" && key !== "default") refsIn(value, out);
+    }
+  }
+  return out;
 }
 
 function literalValue(lit: Literal | undefined): unknown {

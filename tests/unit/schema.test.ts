@@ -1,4 +1,5 @@
 // Developer unit tests for src/compiler/schema.ts (T04). Acceptance tests live in tests/acceptance/T04.
+import { Ajv2020 } from "ajv/dist/2020.js";
 import { describe, expect, it } from "vitest";
 import { compileSchemas, REF_PATTERN, SchemaError, typeRefSchema } from "../../src/compiler/schema.js";
 import { parseString } from "../../src/language/parse.js";
@@ -151,7 +152,25 @@ describe("schema compiler unit", () => {
     });
   });
 
-  it.each(["__proto__", "constructor", "prototype", "toString", "hasOwnProperty"])(
+  it("a field or type named __proto__ is reported as reserved (Ajv 8 cannot validate it), other decls survive", () => {
+    // Ajv's additionalProperties check rejects a declared `__proto__` property, so the name is refused.
+    const set = compileSchemas(
+      parsed(
+        "type T {\n  __proto__: text\n}\ntype __proto__ {\n  a: text\n}\ntype U {\n  x: __proto__\n}\ntype Ok {\n  a: text\n}\n",
+      ),
+    );
+    expect(set.diagnostics.map((d) => [d.name, d.code])).toEqual([
+      ["T", "reserved-name"],
+      ["__proto__", "reserved-name"],
+      ["U", "invalid-dependency"],
+    ]);
+    expect(Object.keys(set.types)).toEqual(["Ok"]);
+    expect(Object.getPrototypeOf(set.types)).toBe(Object.prototype);
+    const doc = compileSchemas(parsed("doc D {\n  __proto__: text\n}\n"));
+    expect(doc.diagnostics[0]?.code).toBe("reserved-name");
+  });
+
+  it.each(["prototype", "toString", "hasOwnProperty", "valueOf"])(
     "a field named %s is an own property and validates",
     (name) => {
       const set = compileSchemas(parsed(`type T {\n  ${name}: text\n  n: number\n}\n`));
@@ -161,10 +180,20 @@ describe("schema compiler unit", () => {
       expect(Object.keys(round.properties as Json)).toEqual([name, "n"]);
       expect(round.required).toEqual([name, "n"]);
       expect(Object.hasOwn(t.properties as Json, name)).toBe(true);
+      const ajv = new Ajv2020({ strict: true });
+      const validate = ajv.compile(t);
+      expect(validate(JSON.parse(`{${JSON.stringify(name)}: "x", "n": 1}`))).toBe(true);
+      expect(validate(JSON.parse(`{${JSON.stringify(name)}: 7, "n": 1}`))).toBe(false);
+      expect(validate({ n: 1 })).toBe(false);
     },
   );
 
-  it.each(["__proto__", "constructor", "prototype"])("a type named %s lands as an own key of types", (name) => {
+  it("`constructor` is a hard keyword, so it can name neither a field nor a type (parse error, no schema)", () => {
+    expect(parseString("type T {\n  constructor: text\n}\n").diagnostics.length).toBeGreaterThan(0);
+    expect(parseString("type constructor {\n  a: text\n}\n").diagnostics.length).toBeGreaterThan(0);
+  });
+
+  it.each(["prototype", "valueOf", "toString"])("a type named %s lands as an own key of types", (name) => {
     const set = compileSchemas(parsed(`type ${name} {\n  a: text\n}\ntype U {\n  x: ${name}\n}\n`));
     expect(set.diagnostics).toEqual([]);
     expect(Object.hasOwn(set.types, name)).toBe(true);
