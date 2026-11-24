@@ -1,5 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { assertPlanAuth, PlanAuthError } from "../../../src/session/plan-guard.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { FakeDriver } from "../../../src/session/fake-driver.js";
+import { assertPlanAuth, assertPlanAuthOn, PlanAuthError, withPlanGuard } from "../../../src/session/plan-guard.js";
+import { SdkDriver } from "../../../src/session/sdk-driver.js";
 
 const KEY = "ANTHROPIC_API_KEY";
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
@@ -68,7 +70,7 @@ describe("assertPlanAuth", () => {
       ["Anthropic_Auth_Token", TOKEN],
       ["anthropic_api_key", KEY],
     ] as const) {
-      expect(() => assertPlanAuth({ platform: "win32", env: { [name]: "secret-v" } }), name).toThrow(
+      expect(() => assertPlanAuthOn("win32", { env: { [name]: "secret-v" } }), name).toThrow(
         `${canon} is set, so this session would bill per call.`,
       );
     }
@@ -76,15 +78,64 @@ describe("assertPlanAuth", () => {
 
   it("win32: a blank exact name does not hide a non-blank case variant", () => {
     expect(() =>
-      assertPlanAuth({ platform: "win32", env: { [TOKEN]: " ", anthropic_auth_token: "secret-v" } }),
+      assertPlanAuthOn("win32", { env: { [TOKEN]: " ", anthropic_auth_token: "secret-v" } }),
     ).toThrow(PlanAuthError);
   });
 
   it("win32: all case variants blank proceeds", () => {
-    expect(() => assertPlanAuth({ platform: "win32", env: { [TOKEN]: "", anthropic_auth_token: " " } })).not.toThrow();
+    expect(() => assertPlanAuthOn("win32", { env: { [TOKEN]: "", anthropic_auth_token: " " } })).not.toThrow();
   });
 
   it("non-Windows: a lowercase name is a different variable and is not refused", () => {
-    expect(() => assertPlanAuth({ platform: "linux", env: { anthropic_auth_token: "secret-v" } })).not.toThrow();
+    expect(() => assertPlanAuthOn("linux", { env: { anthropic_auth_token: "secret-v" } })).not.toThrow();
+  });
+});
+
+describe("platform cannot be overridden through a public entry point (round 3)", () => {
+  const other: NodeJS.Platform = process.platform === "win32" ? "linux" : "win32";
+  const env = { anthropic_auth_token: "secret-v" };
+  const refused = (fn: () => void): boolean => {
+    try {
+      fn();
+      return false;
+    } catch (e) {
+      return e instanceof PlanAuthError;
+    }
+  };
+  const expected = refused(() => assertPlanAuth({ env }));
+
+  async function driverRefused(run: () => AsyncIterable<unknown>): Promise<boolean> {
+    try {
+      for await (const _ of run());
+      return false;
+    } catch (e) {
+      return e instanceof PlanAuthError;
+    }
+  }
+
+  it("the host rule applies: win32 refuses a lowercase name, others do not", () => {
+    expect(expected).toBe(process.platform === "win32");
+  });
+
+  it("assertPlanAuth ignores a smuggled platform option", () => {
+    expect(refused(() => assertPlanAuth({ env, platform: other } as never))).toBe(expected);
+  });
+
+  it("withPlanGuard ignores a smuggled platform option", async () => {
+    const fake = new FakeDriver({ fixtures: { "Hello.greet": [[{ structured: { text: "hi" } }]] } });
+    const guarded = withPlanGuard(fake, { platform: other } as never);
+    const got = await driverRefused(() => guarded.run({ key: "Hello.greet", prompt: "x", options: { env } }));
+    expect(got).toBe(expected);
+  });
+
+  it("SdkDriver ignores a smuggled platform option", async () => {
+    const query = vi.fn(() =>
+      (async function* () {
+        yield { type: "result", subtype: "success", session_id: "s", num_turns: 1, total_cost_usd: 0, is_error: false };
+      })(),
+    );
+    const sdk = new SdkDriver({ query: query as never, platform: other } as never);
+    const got = await driverRefused(() => sdk.run({ key: "Hello.greet", prompt: "x", options: { env } }));
+    expect(got).toBe(expected);
   });
 });

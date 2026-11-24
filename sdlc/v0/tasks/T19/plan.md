@@ -30,3 +30,8 @@ None.
 Bug: on Windows env names are case-insensitive, so `options.env` with `anthropic_auth_token` / `Anthropic_Auth_Token` / `anthropic_api_key` reaches the child as the billing variable but was not refused.
 Fix (`src/session/plan-guard.ts`): on win32, match both names case-insensitively in `options.env` and `process.env`; if several case variants exist, refuse when any is non-blank. The message names the canonical uppercase variable. New option `platform` (default `process.platform`) lets unit tests cover win32 and non-win32 on any OS.
 Unit tests (`tests/unit/session/plan-guard.test.ts`): win32 case variants refused, blank exact name does not hide a non-blank variant, all-blank variants proceed, non-win32 lowercase not refused.
+
+## Round 3 (tester round 2 failed: 5593474)
+Bug: `withPlanGuard` spread caller options into `assertPlanAuth` (`{ ...opts, env }`), so a caller could pass `{ platform: "linux" }` and switch off the win32 case-insensitive check.
+Fix (`src/session/plan-guard.ts`): remove `platform` from `AssertPlanAuthOptions`. `assertPlanAuth` reads only `allowApiKey` and `env` (destructured, extra keys ignored) and always uses `process.platform`. The platform seam is `assertPlanAuthOn(platform, opts)`, a test-only function in `plan-guard.ts` that the `src/session/index.ts` barrel does not re-export. `withPlanGuard` forwards `{ allowApiKey, env }` explicitly. Audit of other spreads in `src/session/`: `SdkDriver` already passes `{ allowApiKey, env }` explicitly; `FakeDriver` does not call the guard; `hooks.ts` spreads a hook input, not guard options.
+Unit tests: smuggled `platform` on `assertPlanAuth`, `withPlanGuard`, `SdkDriver` gives the host rule; existing win32/linux cases moved to `assertPlanAuthOn`.
