@@ -33,3 +33,7 @@ Decision 28 also covers a search root that is the project root holding `.agents/
 
 ## MCPs used
 None.
+
+## Changes made during build
+- `policy.ts`: the workspace search rule moved into `workspaceSearch()` (deny if a deny glob matches the root itself; allow if any read/write glob could match at or below it). The `.agents/`/`.ultron/` ancestor check now calls it when the root lies in the workspace. `index.ts` and `filter.ts` unchanged.
+- Result: build, lint and test green; 705 tests pass, 1 known T07 skip (Windows file symlink, EPERM). All T07, T20 and T22 acceptance tests pass.
