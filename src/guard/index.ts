@@ -7,6 +7,8 @@ import { expandBraces, globMayClimb, staticPrefix } from "./glob.js";
 import { type Canon, canonical, IS_WINDOWS } from "./paths.js";
 import { type Access, decide, normalizeWorkspace, type WorkspaceRule, type Zones } from "./policy.js";
 
+export type { DocValidator, DocValidatorContext, StateFile, StateKind } from "./docs.js";
+export { createDocValidator, DOC_WRITE_MATCHER } from "./docs.js";
 export type { WorkspaceRule } from "./policy.js";
 
 export interface JournalEntry {

@@ -13,7 +13,7 @@ const schema = {
 };
 
 function setup() {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), "ultron-t08u-")));
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), "ultron-t08u-")));
   const file = join(dir, "s.json");
   writeFileSync(file, '{"n": 1}');
   const log: JournalEntry[] = [];
@@ -22,12 +22,12 @@ function setup() {
     stateFiles: { [file]: { kind: "json", schema } },
     journal: (e) => log.push(e),
   });
+  const hook = v.hooks.PreToolUse[0]?.hooks[0];
+  if (!hook) throw new Error("no hook");
   const call = (tool: string, tool_input: unknown) =>
-    (v.hooks.PreToolUse[0]?.hooks[0] as (i: unknown, id: string, o: { signal: AbortSignal }) => Promise<unknown>)(
-      { hook_event_name: "PreToolUse", tool_name: tool, tool_input, cwd: "/elsewhere" },
-      "t",
-      { signal: new AbortController().signal },
-    );
+    hook({ hook_event_name: "PreToolUse", tool_name: tool, tool_input, cwd: "/elsewhere" }, "t", {
+      signal: new AbortController().signal,
+    });
   return { dir, file, log, v, call };
 }
 

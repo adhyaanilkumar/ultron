@@ -56,7 +56,7 @@ describe("parseJsonSafe", () => {
   it.each([
     ["syntax", "{a: 1}"],
     ["duplicate", '{"a": 1, "a": 2}'],
-    ["duplicate after unescape", '{"a": 1, "\u0061": 2}'],
+    ["duplicate after unescape", `{"a": 1, "${String.fromCodePoint(92)}u0061": 2}`],
     ["nested duplicate", '{"x": [{"a": 1, "a": 1}]}'],
     ["__proto__", '{"__proto__": {}}'],
     ["empty", ""],

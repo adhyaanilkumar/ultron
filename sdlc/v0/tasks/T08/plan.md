@@ -44,3 +44,8 @@ Reads: `sdlc/v0/tasks.md` T08, `sdlc/v0/spec.md` §3.3, §4 State row, §6.2 Dat
 
 ## MCPs used
 None (SDK shapes from the tester's helpers.ts and installed typings).
+
+## Changes made during build
+- `yaml`'s `parseDocument` has no `maxAliasCount` option (tsc caught it); aliases are refused by the node walk before `toJS({ maxAliasCount: 0 })`, so nothing is ever expanded.
+- Own unit test fixes before any acceptance run: the temp dir uses `realpathSync.native` (plain `realpathSync` keeps the 8.3 name `ANILKU~1`, `canonical()` returns long names), and a `\u` escape in a test string is built with `String.fromCodePoint(92)` for lint-chars.
+- Result: 30 developer unit tests and all 67 T08 acceptance tests pass; full suite 777 passed, 1 known T07 skip.
