@@ -239,3 +239,96 @@ describe("schema compiler unit", () => {
     expect(typeRefSchema(sig.result as never, ast, { mode: "output" }).$schema).toBeUndefined();
   });
 });
+
+/**
+ * Field names that are JSON Schema keywords (data keywords, subschema keywords, map keywords) and parse as names.
+ * `enum` and `ref` are hard Vision keywords and `$ref`/`$defs` are not identifiers, so none of those can be a field.
+ */
+const KEYWORD_NAMES = [
+  "default",
+  "const",
+  "examples",
+  "type",
+  "items",
+  "properties",
+  "required",
+  "additionalProperties",
+  "patternProperties",
+  "definitions",
+  "defs",
+  "refs",
+  "anyOf",
+  "allOf",
+  "oneOf",
+  "description",
+  "title",
+  "format",
+  "pattern",
+  "contentMediaType",
+  "dependentSchemas",
+  "prefixItems",
+];
+
+/** Every `$ref` in `schema` resolves to a local definition. */
+function unresolvedRefs(schema: Json): string[] {
+  const bad: string[] = [];
+  const visit = (node: unknown): void => {
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item);
+    } else if (node && typeof node === "object") {
+      const ref = (node as Json).$ref;
+      if (typeof ref === "string") {
+        let target: unknown = schema;
+        for (const part of ref.replace(/^#\//, "").split("/")) target = (target as Json | undefined)?.[part];
+        if (!ref.startsWith("#/") || target === undefined) bad.push(ref);
+      }
+      for (const value of Object.values(node)) visit(value);
+    }
+  };
+  visit(schema);
+  return bad;
+}
+
+describe("$defs come from the type graph, not from walking emitted JSON", () => {
+  const nested = KEYWORD_NAMES.map((n) => `  ${n}: Mid`).join("\n");
+  const lists = KEYWORD_NAMES.map((n) => `  ${n}: Leaf[]`).join("\n");
+  const source = [
+    "enum E { default, const }",
+    "type Leaf {\n  x: text\n}",
+    `type Mid {\n${lists}\n}`,
+    `type Top {\n${nested}\n  e: E = "default"\n}`,
+    `doc D {\n${nested}\n  body: markdown\n}`,
+    "type Only {\n  default: Leaf\n}",
+  ].join("\n");
+
+  for (const mode of ["validate", "output"] as const) {
+    it(`${mode}: every type and doc schema has only resolvable $refs and compiles in strict Ajv`, () => {
+      const set = compileSchemas(parsed(`${source}\n`), { mode });
+      expect(set.diagnostics).toEqual([]);
+      const all = { ...set.types, ...set.docs };
+      expect(Object.keys(all).sort()).toEqual(["D", "E", "Leaf", "Mid", "Only", "Top"]);
+      for (const [name, schema] of Object.entries(all)) {
+        expect(unresolvedRefs(schema), name).toEqual([]);
+        const ajv = new Ajv2020({ strict: true, allowUnionTypes: true });
+        ajv.addKeyword("x-vision-ref");
+        ajv.addKeyword("x-vision-handle");
+        ajv.addFormat("uri", true);
+        expect(() => ajv.compile(schema), name).not.toThrow();
+      }
+      expect(Object.keys(set.types.Top?.$defs as Json)).toEqual(["Leaf", "Mid"]);
+      expect(Object.keys(set.docs.D?.$defs as Json)).toEqual(["Leaf", "Mid"]);
+      expect(Object.keys(set.types.Only?.$defs as Json)).toEqual(["Leaf"]);
+    });
+  }
+
+  it("typeRefSchema collects $defs for a list of a keyword-heavy type", () => {
+    const ast = parsed(`${source}\ninterface I {\n  get() -> Top[]\n}\n`);
+    const iface = (ast.decls as unknown as Json[]).find((d) => d.$type === "Interface") as Json;
+    const sig = (iface.methods as Json[])[0] as Json;
+    for (const mode of ["validate", "output"] as const) {
+      const s = typeRefSchema(sig.result as never, ast, { mode });
+      expect(unresolvedRefs(s)).toEqual([]);
+      expect(Object.keys(s.$defs as Json)).toEqual(["Leaf", "Mid", "Top"]);
+    }
+  });
+});
