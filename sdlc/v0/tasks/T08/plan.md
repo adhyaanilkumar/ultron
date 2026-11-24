@@ -49,3 +49,8 @@ None (SDK shapes from the tester's helpers.ts and installed typings).
 - `yaml`'s `parseDocument` has no `maxAliasCount` option (tsc caught it); aliases are refused by the node walk before `toJS({ maxAliasCount: 0 })`, so nothing is ever expanded.
 - Own unit test fixes before any acceptance run: the temp dir uses `realpathSync.native` (plain `realpathSync` keeps the 8.3 name `ANILKU~1`, `canonical()` returns long names), and a `\u` escape in a test string is built with `String.fromCodePoint(92)` for lint-chars.
 - Result: 30 developer unit tests and all 67 T08 acceptance tests pass; full suite 777 passed, 1 known T07 skip.
+
+## Round 2 (tester commit 406a456)
+- yaml's `uniqueKeys` check is pairwise (40k keys: 9 s, synchronous, so no hook timeout fires). Now `uniqueKeys: false`; `checkNode` already finds duplicates with a Set per mapping (linear). Hard limits before parsing: frontmatter at most 1 MiB (`MAX_FRONTMATTER_CHARS`) and 100,000 lines (`MAX_FRONTMATTER_LINES`), denied with a reason naming the limit. Parsing is about 10 us per line, so the worst case is about 1 s. Limits sit above the tester's 60k-key case, which must still reach Ajv ("additional properties").
+- NaN and +/-Infinity (YAML `.nan`, `.inf`, `-.inf`; JSON `1e400`) are not JSON data and pass Ajv's `number`. `findNonFinite` walks the parsed value (iterative, parent links, linear) and `parseState` denies with `<pointer> must be a finite number`, for docs and JSON.
+- Unit tests added for both; a first version of the walk copied the path per node and took 9 s at depth 50k, fixed with parent links.

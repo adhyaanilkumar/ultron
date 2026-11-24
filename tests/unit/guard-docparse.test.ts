@@ -1,6 +1,15 @@
 // T08 developer unit tests: frontmatter split, safe YAML, strict JSON, literal Edit application.
 import { describe, expect, it } from "vitest";
-import { applyEdit, parseJsonSafe, parseState, parseYamlSafe, splitFrontmatter } from "../../src/guard/docparse.js";
+import {
+  applyEdit,
+  findNonFinite,
+  MAX_FRONTMATTER_CHARS,
+  MAX_FRONTMATTER_LINES,
+  parseJsonSafe,
+  parseState,
+  parseYamlSafe,
+  splitFrontmatter,
+} from "../../src/guard/docparse.js";
 
 const BOM = String.fromCodePoint(0xfeff);
 
@@ -89,5 +98,42 @@ describe("applyEdit", () => {
   });
   it("CRLF file: a multi-line old_string written with LF still matches", () => {
     expect(applyEdit("a\r\nb\r\nc", "a\nb", "z", false)).toEqual({ ok: true, value: "z\nc" });
+  });
+});
+
+describe("round 2: limits and non-finite numbers", () => {
+  it("many keys parse in linear time; duplicates still found by the Set check", () => {
+    const keys = Array.from({ length: 60_000 }, (_, i) => `k${i}: v`).join("\n");
+    const t0 = Date.now();
+    expect(parseYamlSafe(keys).ok).toBe(true);
+    expect(Date.now() - t0).toBeLessThan(3000);
+    const dup = parseYamlSafe(`${keys}\nk5: w`);
+    expect(dup).toEqual({ ok: false, reason: "duplicate key: k5" });
+  });
+  it("denies frontmatter over the size or line limit before parsing", () => {
+    const big = parseYamlSafe(`a: "${"x".repeat(MAX_FRONTMATTER_CHARS)}"`);
+    expect(big.ok).toBe(false);
+    if (!big.ok) expect(big.reason).toContain("limit");
+    const tall = parseYamlSafe("a: 1".padEnd(4, " ") + "\n#".repeat(MAX_FRONTMATTER_LINES));
+    expect(tall.ok).toBe(false);
+    if (!tall.ok) expect(tall.reason).toContain("lines");
+  });
+  it.each([".nan", ".inf", "-.inf", ".NaN", "+.Inf"])("YAML %s anywhere -> denied with its path", (n) => {
+    const r = parseState("doc", `---\na:\n  - b: ${n}\n---\n`);
+    expect(r).toEqual({ ok: false, reason: "/a/0/b must be a finite number (NaN and Infinity are not JSON data)" });
+  });
+  it("JSON 1e400 and -1e400 -> denied; big finite numbers allowed", () => {
+    expect(parseState("json", '{"n": 1e400}').ok).toBe(false);
+    expect(parseState("json", "[-1e400]")).toEqual({
+      ok: false,
+      reason: "/0 must be a finite number (NaN and Infinity are not JSON data)",
+    });
+    expect(parseState("json", '{"n": 1e300}').ok).toBe(true);
+  });
+  it("findNonFinite escapes keys as JSON pointer and copes with deep nesting", () => {
+    expect(findNonFinite({ "a/b~": Number.NaN })).toBe("/a~1b~0");
+    let deep: unknown = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 50_000; i++) deep = [deep];
+    expect(findNonFinite(deep)?.startsWith("/0/0")).toBe(true);
   });
 });

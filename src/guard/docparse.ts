@@ -12,6 +12,12 @@ const fail = <T>(reason: string): Parsed<T> => ({ ok: false, reason });
 const BOM = String.fromCodePoint(0xfeff);
 const FENCE = "---";
 const CORE_TAG = "tag:yaml.org,2002:";
+/**
+ * Hard limits checked before the YAML parser runs: parsing is synchronous (no hook timeout can stop it) and
+ * costs about 10 us per line, so these keep the worst case near one second.
+ */
+export const MAX_FRONTMATTER_CHARS = 1024 * 1024;
+export const MAX_FRONTMATTER_LINES = 100_000;
 
 /** Next line of `text` from `pos` without its CR/LF, plus where the line after it starts (-1 at the end). */
 function lineAt(text: string, pos: number): { line: string; next: number } {
@@ -82,11 +88,16 @@ function checkNode(node: unknown, depth: number): string | null {
 
 /** Parses one YAML mapping (YAML 1.2 core schema) with every hazardous feature refused. */
 export function parseYamlSafe(src: string): Parsed<Record<string, unknown>> {
+  if (src.length > MAX_FRONTMATTER_CHARS)
+    return fail(`frontmatter is larger than ${MAX_FRONTMATTER_CHARS} characters (limit)`);
+  let lines = 1;
+  for (let i = src.indexOf("\n"); i >= 0; i = src.indexOf("\n", i + 1)) lines++;
+  if (lines > MAX_FRONTMATTER_LINES) return fail(`frontmatter has more than ${MAX_FRONTMATTER_LINES} lines (limit)`);
   const doc = parseDocument(src, {
     version: "1.2",
     schema: "core",
     merge: false,
-    uniqueKeys: true,
+    uniqueKeys: false, // yaml's own check is pairwise (quadratic); checkNode does it with a Set per mapping
     strict: true,
     prettyErrors: false,
     customTags: [],
@@ -150,11 +161,56 @@ export function parseJsonSafe(content: string): Parsed<unknown> {
 
 export type StateKind = "doc" | "json";
 
+function pointer(path: (string | number)[]): string {
+  return path.length === 0 ? "/" : path.map((p) => `/${String(p).replace(/~/g, "~0").replace(/\//g, "~1")}`).join("");
+}
+
+/**
+ * JSON-pointer path of the first number that is NaN or +/-Infinity (YAML `.nan`/`.inf`, JSON `1e400`), or null.
+ * They are not JSON data and Ajv's `number` accepts them. Iterative, so deep nesting cannot overflow the stack.
+ */
+interface Visit {
+  v: unknown;
+  key: string | number;
+  parent: Visit | null;
+}
+
+export function findNonFinite(value: unknown): string | null {
+  // Each entry links to its parent, so no path is copied per node (linear even for deep nesting).
+  const stack: Visit[] = [{ v: value, key: "", parent: null }];
+  while (stack.length > 0) {
+    const cur = stack.pop() as Visit;
+    const v = cur.v;
+    if (typeof v === "number") {
+      if (Number.isFinite(v)) continue;
+      const path: (string | number)[] = [];
+      for (let n: Visit | null = cur; n?.parent; n = n.parent) path.push(n.key);
+      return pointer(path.reverse());
+    }
+    if (Array.isArray(v)) {
+      for (let i = v.length - 1; i >= 0; i--) stack.push({ v: v[i], key: i, parent: cur });
+    } else if (typeof v === "object" && v !== null) {
+      const keys = Object.keys(v);
+      for (let i = keys.length - 1; i >= 0; i--) {
+        const k = keys[i] as string;
+        stack.push({ v: (v as Record<string, unknown>)[k], key: k, parent: cur });
+      }
+    }
+  }
+  return null;
+}
+
 /** The value a state file's schema checks: doc frontmatter, or the whole JSON file. */
 export function parseState(kind: StateKind, content: string): Parsed<unknown> {
-  if (kind === "json") return parseJsonSafe(content);
-  const fm = splitFrontmatter(content);
-  return fm.ok ? parseYamlSafe(fm.value) : fm;
+  let parsed: Parsed<unknown>;
+  if (kind === "json") parsed = parseJsonSafe(content);
+  else {
+    const fm = splitFrontmatter(content);
+    parsed = fm.ok ? parseYamlSafe(fm.value) : fm;
+  }
+  if (!parsed.ok) return parsed;
+  const bad = findNonFinite(parsed.value);
+  return bad === null ? parsed : fail(`${bad} must be a finite number (NaN and Infinity are not JSON data)`);
 }
 
 /**
