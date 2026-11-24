@@ -1,0 +1,27 @@
+# plan.md — T19 Max-plan check: ANTHROPIC_AUTH_TOKEN
+Task: T19 (wave 3, round 1). Branch `v0/T19-auth-token` from tester commit 2786198. Author: Build subagent (developer), 2026-11-25.
+Reads: `sdlc/v0/tasks.md` T19, `sdlc/v0/spec.md` §5.3 and decision 24, `src/session/plan-guard.ts`, `src/session/sdk-driver.ts`, tester's `tests/acceptance/T19/auth-token.test.ts`.
+Scope: `ANTHROPIC_AUTH_TOKEN` only (Bedrock/Vertex/Foundry flags are out of scope; owner decides later).
+
+## Files
+| File | Purpose |
+|---|---|
+| `src/session/plan-guard.ts` | `assertPlanAuth` checks a list of billing vars (`ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`) in `process.env` and `options.env`; blank/whitespace/non-string = unset; message names every set var and `--allow-api-key`, never a value. The API-key-only message stays exactly as §5.3 says. |
+| `tests/unit/session/plan-guard.test.ts` | TDD unit tests: token-only message text, both-vars message, non-object env ignored |
+
+`withPlanGuard` and `SdkDriver` already call `assertPlanAuth` before any request, so they need no change.
+
+## Order
+1. Commit this plan.
+2. Commit failing unit tests.
+3. Implement; build, lint, test; commit.
+
+## Risks
+- Existing exact-message unit test for the API key must still pass: message format `<VAR> is set` / `<A> and <B> are set`.
+- Token value leak via stack: the message is built from names only.
+
+## Proof
+`npm run build`, `npm run lint`, `npm test` (incl. `tests/acceptance/T19`, `tests/acceptance/T06`).
+
+## MCPs used
+None.
