@@ -30,8 +30,29 @@ export class ClassCompiler {
     private readonly pkg: string,
     private readonly diags: Diagnostics,
   ) {
+    const fileNames = new Map<string, string>();
     for (const decl of module.decls) {
-      if (decl.$type === "Agent" && !this.agents.has(decl.name)) this.agents.set(decl.name, decl);
+      if (decl.$type === "Agent") {
+        if (this.agents.has(decl.name)) {
+          diags.error(
+            "duplicate-class",
+            `Class ${decl.name} is declared more than once; the first is used.`,
+            decl.name,
+          );
+          continue;
+        }
+        // Build files are named after the class, and Windows file names ignore case.
+        const other = fileNames.get(decl.name.toLowerCase());
+        if (other !== undefined) {
+          diags.error(
+            "class-name-clash",
+            `Classes ${other} and ${decl.name} differ only in case, so their build files would collide.`,
+            decl.name,
+          );
+        }
+        fileNames.set(decl.name.toLowerCase(), decl.name);
+        this.agents.set(decl.name, decl);
+      }
       if (decl.$type === "Interface" && !this.interfaces.has(decl.name)) this.interfaces.set(decl.name, decl);
       if (decl.$type === "DocDecl") this.docs.add(decl.name);
     }
@@ -74,8 +95,10 @@ export class ClassCompiler {
     return this.resolve(parent);
   }
 
-  private build(agent: Agent, base: ClassIR | undefined): ClassIR {
+  private build(agent: Agent, parent: ClassIR | undefined): ClassIR {
     const name = agent.name;
+    // A private copy: nothing in a child's IR may alias its parent's.
+    const base = parent ? structuredClone(parent) : undefined;
     const settings = this.settings(agent);
     const own = (key: string) => settings.get(key);
 
@@ -147,6 +170,16 @@ export class ClassCompiler {
       }
     }
     ir.methods = methods;
+    const missing = Object.values(methods).filter((m) => m.abstract);
+    if (!agent.abstract && missing.length > 0) {
+      ir.instantiable = false;
+      const names = missing.map((m) => `${m.name} (from ${m.definedIn})`).join(", ");
+      this.diags.error(
+        "missing-implementation",
+        `${name} is not abstract but does not implement: ${names}. Implement them or mark ${name} abstract.`,
+        name,
+      );
+    }
     return ir;
   }
 
@@ -184,11 +217,16 @@ export class ClassCompiler {
     const ir: StateIR = {
       name: decl.name,
       access: decl.access as StateIR["access"],
-      path: decl.path ?? `${decl.name}${md ? ".md" : ".json"}`,
+      path: `${decl.name}${md ? ".md" : ".json"}`,
       declaredIn: owner,
       type: typeText(t),
       schema: schemaOf(t, this.module, this.diags, where),
     };
+    if (decl.path !== undefined) {
+      const problem = statePathProblem(decl.path);
+      if (problem) this.diags.error("bad-state-path", `${where}: at "${decl.path}" ${problem}.`, where);
+      else ir.path = decl.path;
+    }
     const init = decl.init ? valueJson(decl.init, owner, this.diags) : undefined;
     if (typeof init === "string" || typeof init === "number" || typeof init === "boolean") ir.init = init;
     return ir;
@@ -231,6 +269,21 @@ export class ClassCompiler {
       ensures: isMethod ? m.ensures.map((e) => lower.expr(e)) : [],
     };
   }
+}
+
+/**
+ * Why a state `at` path is unsafe, or undefined when it is a plain relative path inside the access dir:
+ * "/"-separated, non-empty segments, no "." or "..", no absolute or drive path, no backslash, no colon.
+ */
+export function statePathProblem(path: string): string | undefined {
+  if (path.length === 0) return "is empty";
+  if (path.includes("\\")) return "must use / as the separator, not \\";
+  if (path.includes(":")) return "must not name a drive or contain ':'";
+  if (path.startsWith("/")) return "must be relative to the instance's access dir, not absolute";
+  if (path.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) {
+    return "must not contain empty, '.' or '..' segments";
+  }
+  return undefined;
 }
 
 function put<T>(record: Record<string, T>, key: string, value: T): void {

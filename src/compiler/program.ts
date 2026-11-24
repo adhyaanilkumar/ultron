@@ -20,6 +20,12 @@ import { SchemaError, typeRefSchema } from "./schema.js";
 export class Diagnostics {
   readonly list: CompileDiagnostic[] = [];
 
+  warn(code: string, message: string, name?: string): void {
+    this.list.push(
+      name === undefined ? { severity: "warning", code, message } : { severity: "warning", code, message, name },
+    );
+  }
+
   error(code: string, message: string, name?: string): void {
     this.list.push(
       name === undefined ? { severity: "error", code, message } : { severity: "error", code, message, name },

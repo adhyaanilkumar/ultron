@@ -104,7 +104,7 @@ describe("IR compiler unit", () => {
     const stub = /STD_STUB = `([\s\S]*?)`;/.exec(std)?.[1] ?? "";
     const src = `${stub}\n${readFileSync(join(import.meta.dirname, "..", "..", "examples", "reviewers.vis"), "utf8")}`;
     const { ast } = parseString(src);
-    const r = compile(ast);
+    const r = compile(ast, { package: "test" });
     expect(r.diagnostics).toEqual([]);
     const agent = ast.decls.find((d) => d.$type === "Agent" && d.name === "StyleCritic") as Agent;
     const decl = agent.members.find((m) => m.$type === "Method" && m.name === "review") as Method;
@@ -152,20 +152,13 @@ describe("IR compiler unit", () => {
     expect(r.contracts.B).toBeUndefined();
   });
 
-  it.each([
-    "../x.md",
-    "a/../../x.md",
-    "/x.md",
-    "C:/x.md",
-    "c:x.md",
-    String.raw`a\..\x.md`,
-    "./x.md",
-    "a//x.md",
-    "",
-  ])("state at %j is refused", (at) => {
-    const r = compiled(`agent S {\n  private state a: markdown at ${JSON.stringify(at)}\n}\n`);
-    expect(r.diagnostics.map((d) => d.code)).toContain("bad-state-path");
-  });
+  it.each(["../x.md", "a/../../x.md", "/x.md", "C:/x.md", "c:x.md", String.raw`a\..\x.md`, "./x.md", "a//x.md", ""])(
+    "state at %j is refused",
+    (at) => {
+      const r = compiled(`agent S {\n  private state a: markdown at ${JSON.stringify(at)}\n}\n`);
+      expect(r.diagnostics.map((d) => d.code)).toContain("bad-state-path");
+    },
+  );
 
   it("a nested relative state path is fine", () => {
     const r = compiled(`agent S {\n  private state a: markdown at "logs/day 1/a.md"\n}\n`);
@@ -173,7 +166,9 @@ describe("IR compiler unit", () => {
   });
 
   it("inherited parts are copies, not shared with the parent", () => {
-    const r = compiled(`agent A {\n  hooks: [{ x: "1" }]\n  private state n: markdown\n  m() -> text """a"""\n}\nagent B extends A {\n}\n`);
+    const r = compiled(
+      `agent A {\n  hooks: [{ x: "1" }]\n  private state n: markdown\n  m() -> text """a"""\n}\nagent B extends A {\n}\n`,
+    );
     const a = cls(r, "A");
     const b = cls(r, "B");
     expect(b.state).not.toBe(a.state);

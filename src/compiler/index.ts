@@ -1,7 +1,7 @@
 // The Vision compiler (spec 5.1, 5.2): AST -> ClassIR / ProgramIR, contract.json and A2A card.json, written to
 // `<root>/.ultron/build/`. `compile` never throws on a bad program; problems come back as diagnostics.
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Module } from "../language/generated/ast.js";
 import { ClassCompiler } from "./classes.js";
 import { cardOf, contractOf } from "./contract.js";
@@ -12,7 +12,12 @@ export { NATIVE_METHOD_ERRORS, PROMPT_METHOD_ERRORS } from "./contract.js";
 export * from "./ir.js";
 
 export interface CompileOptions {
-  /** Package for a module without a `package` line (spec 3.1: the CLI passes the file's directory). */
+  /**
+   * Project root. A module without a `package` line gets the package of its file's directory relative to
+   * `root`, with "/" separators ("." for the root itself), so the build never holds an absolute path.
+   */
+  root?: string;
+  /** Explicit package for a module without a `package` line; wins over `root`. */
   package?: string;
 }
 
@@ -32,7 +37,7 @@ export function compile(module: Module, options: CompileOptions = {}): CompileRe
   const diags = new Diagnostics();
   const result: CompileResult = { classes: [], contracts: {}, cards: {}, diagnostics: diags.list };
   try {
-    const pkg = module.pkg ?? options.package ?? "";
+    const pkg = packageOf(module, options, diags);
     result.classes = new ClassCompiler(module, pkg, diags).all();
     for (const ir of result.classes) {
       if (!ir.instantiable) continue;
@@ -50,11 +55,38 @@ export function compile(module: Module, options: CompileOptions = {}): CompileRe
   return result;
 }
 
+/** Spec 3.1: the `package` line, else the file's directory relative to `root`. Never silently empty. */
+function packageOf(module: Module, options: CompileOptions, diags: Diagnostics): string {
+  if (module.pkg) return module.pkg;
+  if (options.package !== undefined) return options.package;
+  const file = module.$document?.uri.fsPath;
+  if (options.root !== undefined && file !== undefined) {
+    const rel = relative(options.root, dirname(file));
+    if (rel === "") return ".";
+    if (!isAbsolute(rel) && rel !== ".." && !rel.startsWith(`..${sep}`)) return rel.split(sep).join("/");
+    diags.error("package-outside-root", "The file is outside the project root, so it has no default package.");
+    return "";
+  }
+  diags.warn(
+    "no-package",
+    "No package line and no root to take the file's directory from: every such file shares one package.",
+  );
+  return "";
+}
+
 /**
  * Writes `<root>/.ultron/build/`: `<Class>.json` for every class, `<Class>/contract.json` and
  * `<Class>/card.json` for concrete classes, `program.json` if there is a program. Returns the paths written.
  */
 export async function writeBuild(root: string, result: CompileResult): Promise<string[]> {
+  const seen = new Map<string, string>();
+  for (const ir of result.classes) {
+    const other = seen.get(ir.name.toLowerCase());
+    if (other !== undefined) {
+      throw new Error(`Refusing to write the build: classes ${other} and ${ir.name} differ only in case.`);
+    }
+    seen.set(ir.name.toLowerCase(), ir.name);
+  }
   const build = join(root, ".ultron", "build");
   await mkdir(build, { recursive: true });
   const written: string[] = [];

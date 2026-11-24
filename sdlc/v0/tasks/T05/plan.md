@@ -17,7 +17,7 @@ Reads: `sdlc/v0/tasks.md` T05, `sdlc/v0/spec.md` §2, §3, §4, §5.1-5.2; `src/
 - Method `input` = closed object of the params (T04 validate-mode schemas, `$defs` hoisted to the root); `output` = `typeRefSchema(result)`.
 - State path = `at`, else `<name>.md` for `markdown`/`text`/doc types, `<name>.json` otherwise.
 - Vtable order: parent entries first, then the child's new methods; interface methods a class does not declare become abstract entries (`definedIn` = the interface).
-- `package` = the module's `package` line, else `options.package`, else `""`. The file directory default (spec §3.1) is left to the CLI/runtime so the build output never depends on absolute paths.
+- `package` = the module's `package` line, else `options.package`, else (with `options.root`) the file's directory relative to `root` with "/" separators ("." at the root; a file outside root is an error), else `""` with a `no-package` warning. Relative, so the build holds no absolute path; "/" keeps it distinct from a dotted `package` line. Case is kept (T03's checker case-folds absolute dirs on Windows; the runtime should compare the same way).
 - Contract `errors`: prompt methods may raise `ContractViolation`, `MaxTurns`, `Budget`, `ApiError`, `UsageLimit`, `Stalled`, `GuardViolation`; native methods `ContractViolation`, `Raised`.
 - Card: A2A 1.0 fields `name`, `description`, `version`, `capabilities`, `defaultInputModes`/`defaultOutputModes` (`application/json`), `skills` (one per vtable method, with `inputSchema`/`outputSchema` as the Vision extension).
 - Constructors: a class with none inherits its parent's; a root class with none gets one implicit no-arg constructor, so the runtime always has a list to choose from.
@@ -46,3 +46,13 @@ None planned (A2A card shape taken from the tester's helper notes, checked 2026-
 - Two acceptance tests fail for test-side reasons (not edited; reported to the tester):
   1. `StyleCritic.review: input is a closed object...`: `find(ast.decls, ...)` walks the Langium AST, whose nodes have enumerable cyclic `$container` / `$cstNode` links, so it overflows the stack before any compiler code runs. The same assertions pass in `tests/unit/compiler.test.ts` with a direct lookup.
   2. `writeBuild writes the build files...`: `listFiles` walks directory entries sorted per directory, so `CriticGate/card.json` comes before `CriticGate.json`, while `expected` is in full-path string order (`.` < `/`). No file layout can satisfy both; the files written are exactly the expected set.
+
+## Round 2 (tester's round-1 verification, 3bd0f88)
+| Finding | Fix |
+|---|---|
+| `Foo` and `foo` overwrite each other's build files on Windows | `class-name-clash` error; `writeBuild` throws before writing anything when names clash by case |
+| Duplicate class silently dropped | `duplicate-class` error (the first declaration is used) |
+| Concrete class with an inherited abstract method marked instantiable | `instantiable: false`, `missing-implementation` error, no contract or card |
+| State `at` climbing out or absolute | `statePathProblem`: refuses empty, `\`, `:` (drives), leading `/`, empty / `.` / `..` segments; `bad-state-path` error and the default path is used |
+| Child IR aliased parent objects | `build` works on a `structuredClone` of the parent IR |
+| Empty default package | `root` option (above); empty only with a warning |
