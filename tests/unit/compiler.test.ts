@@ -13,7 +13,7 @@ type Json = Record<string, unknown>;
 function compiled(source: string) {
   const { ast, diagnostics } = parseString(source);
   expect(diagnostics).toEqual([]);
-  return compile(ast);
+  return compile(ast, { package: "test" });
 }
 
 function cls(result: ReturnType<typeof compile>, name: string): Json {
@@ -92,7 +92,7 @@ describe("IR compiler unit", () => {
     if (r.program) expect(ProgramIRSchema.safeParse(r.program).success).toBe(true);
   });
 
-  it("package comes from the package line, else the option, else empty", () => {
+  it("package comes from the package line, else the option, else empty with a warning", () => {
     expect(cls(compiled(`package a.b\nagent A {\n}\n`), "A").package).toBe("a.b");
     const { ast } = parseString(`agent A {\n}\n`);
     expect(cls(compile(ast, { package: "dir" }), "A").package).toBe("dir");
@@ -130,5 +130,66 @@ describe("IR compiler unit", () => {
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
+  });
+
+  it("duplicate and case-clashing class names are error diagnostics; writeBuild refuses a clash", async () => {
+    const dup = compiled(`agent A {\n}\nagent A {\n}\n`);
+    expect(dup.diagnostics.map((d) => d.code)).toContain("duplicate-class");
+    const clash = compiled(`agent Foo {\n}\nagent foo {\n}\n`);
+    expect(clash.diagnostics.map((d) => d.code)).toContain("class-name-clash");
+    const root = mkdtempSync(join(tmpdir(), "ultron T05 unit "));
+    try {
+      await expect(writeBuild(root, clash)).rejects.toThrow(/Foo|foo/);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("a concrete class left with an abstract method is not instantiable and gets a diagnostic", () => {
+    const r = compiled(`abstract agent A {\n  abstract m() -> text\n}\nagent B extends A {\n}\n`);
+    expect(cls(r, "B")).toMatchObject({ abstract: false, instantiable: false });
+    expect(r.diagnostics.map((d) => d.code)).toContain("missing-implementation");
+    expect(r.contracts.B).toBeUndefined();
+  });
+
+  it.each([
+    "../x.md",
+    "a/../../x.md",
+    "/x.md",
+    "C:/x.md",
+    "c:x.md",
+    "a\..\x.md",
+    "./x.md",
+    "a//x.md",
+    "",
+  ])("state at %j is refused", (at) => {
+    const r = compiled(`agent S {\n  private state a: markdown at ${JSON.stringify(at)}\n}\n`);
+    expect(r.diagnostics.map((d) => d.code)).toContain("bad-state-path");
+  });
+
+  it("a nested relative state path is fine", () => {
+    const r = compiled(`agent S {\n  private state a: markdown at "logs/day 1/a.md"\n}\n`);
+    expect(r.diagnostics).toEqual([]);
+  });
+
+  it("inherited parts are copies, not shared with the parent", () => {
+    const r = compiled(`agent A {\n  hooks: [{ x: "1" }]\n  private state n: markdown\n  m() -> text """a"""\n}\nagent B extends A {\n}\n`);
+    const a = cls(r, "A");
+    const b = cls(r, "B");
+    expect(b.state).not.toBe(a.state);
+    expect((b.state as Json[])[0]).not.toBe((a.state as Json[])[0]);
+    expect((b.methods as Json).m).not.toBe((a.methods as Json).m);
+    expect((b.hooks as Json[])[0]).not.toBe((a.hooks as Json[])[0]);
+  });
+
+  it("package defaults to the file directory relative to root, with / separators", () => {
+    const base = join(tmpdir(), "ultron T05 pkg unit");
+    const parse = (rel: string) => parseString(`agent P {\n}\n`, join(base, rel)).ast;
+    expect(cls(compile(parse("a/b/x.vis"), { root: base }), "P").package).toBe("a/b");
+    expect(cls(compile(parse("x.vis"), { root: base }), "P").package).toBe(".");
+    const outside = compile(parse("../elsewhere/x.vis"), { root: base });
+    expect(outside.diagnostics.map((d) => d.code)).toContain("package-outside-root");
+    const none = compile(parse("x.vis"));
+    expect(none.diagnostics).toEqual([expect.objectContaining({ code: "no-package", severity: "warning" })]);
   });
 });
