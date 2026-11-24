@@ -1,0 +1,115 @@
+// FakeDriver (spec section 6.1): replays fixtures offline, passing every tool call
+// through the same PreToolUse hooks the SDK would call. Never touches the network.
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { prepareFailClosedHooks, runPreToolUse } from "./hooks.js";
+import type {
+  AgentDriver,
+  DriverEvent,
+  ErrorSubtype,
+  HookCallbackMatcherLike,
+  SessionRequest,
+  SessionResult,
+} from "./types.js";
+
+export type FakeStep =
+  | { tool: string; input: Record<string, unknown> }
+  | { structured: unknown }
+  | { error: ErrorSubtype; message?: string };
+
+export interface FakeDriverOptions {
+  /** key `<Class>.<method>` -> one step list per call index. */
+  fixtures: Record<string, FakeStep[][]>;
+}
+
+export class FakeDriver implements AgentDriver {
+  readonly requests: SessionRequest[] = [];
+  private readonly fixtures: Record<string, FakeStep[][]>;
+  private readonly callCounts = new Map<string, number>();
+
+  constructor(opts: FakeDriverOptions) {
+    this.fixtures = opts.fixtures;
+  }
+
+  async *run(req: SessionRequest): AsyncIterable<DriverEvent> {
+    this.requests.push(req);
+    const index = this.callCounts.get(req.key) ?? 0;
+    this.callCounts.set(req.key, index + 1);
+    const steps = this.fixtures[req.key]?.[index];
+    if (!steps) throw new Error(`FakeDriver: no fixture for key "${req.key}" call ${index}`);
+
+    const opts = req.options;
+    // Same fail-closed rule as SdkDriver; a hook that throws here always stops the run.
+    prepareFailClosedHooks(opts);
+    const sessionId = typeof opts.resume === "string" && opts.resume !== "" ? opts.resume : `fake-${randomUUID()}`;
+    const cwd = typeof opts.cwd === "string" ? opts.cwd : process.cwd();
+    const hooks = readPreToolUse(opts.hooks);
+    let turns = 0;
+
+    for (const step of steps) {
+      turns++;
+      if ("tool" in step) {
+        const decision = await runPreToolUse(hooks, {
+          tool_name: step.tool,
+          tool_input: step.input,
+          tool_use_id: `toolu_fake_${randomUUID()}`,
+          session_id: sessionId,
+          cwd,
+        });
+        if (decision.decision === "deny") {
+          yield decision.reason === undefined
+            ? { type: "tool_use", tool: step.tool, input: step.input, decision: "deny" }
+            : { type: "tool_use", tool: step.tool, input: step.input, decision: "deny", reason: decision.reason };
+          continue;
+        }
+        const input = decision.updatedInput ?? step.input;
+        executeFileTool(step.tool, input, cwd);
+        yield { type: "tool_use", tool: step.tool, input, decision: "allow" };
+        continue;
+      }
+      if ("error" in step) {
+        yield result({
+          sessionId,
+          subtype: step.error,
+          errors: [step.message ?? `fake ${step.error}`],
+          costUsd: 0,
+          turns,
+        });
+        return;
+      }
+      yield result({ sessionId, subtype: "success", structured: step.structured, errors: [], costUsd: 0, turns });
+      return;
+    }
+    // Step list ended without a final step: a success with no structured output.
+    yield result({ sessionId, subtype: "success", errors: [], costUsd: 0, turns });
+  }
+}
+
+function result(r: SessionResult): DriverEvent {
+  return { type: "result", result: r };
+}
+
+function readPreToolUse(hooks: unknown): HookCallbackMatcherLike[] | undefined {
+  if (typeof hooks !== "object" || hooks === null) return undefined;
+  const list = (hooks as Record<string, unknown>).PreToolUse;
+  return Array.isArray(list) ? (list as HookCallbackMatcherLike[]) : undefined;
+}
+
+/** Runs allowed Write/Edit calls for real, so guard and doc-validator tests see real files. */
+function executeFileTool(tool: string, input: Record<string, unknown>, cwd: string): void {
+  const filePath = input.file_path;
+  if (typeof filePath !== "string") return;
+  const abs = resolve(cwd, filePath);
+  if (tool === "Write" && typeof input.content === "string") {
+    mkdirSync(dirname(abs), { recursive: true });
+    writeFileSync(abs, input.content, "utf8");
+  } else if (tool === "Edit" && typeof input.old_string === "string" && typeof input.new_string === "string") {
+    const before = readFileSync(abs, "utf8");
+    const after =
+      input.replace_all === true
+        ? before.split(input.old_string).join(input.new_string)
+        : before.replace(input.old_string, () => input.new_string as string);
+    writeFileSync(abs, after, "utf8");
+  }
+}
