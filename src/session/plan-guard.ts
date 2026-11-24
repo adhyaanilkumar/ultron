@@ -16,6 +16,8 @@ export interface PlanGuardOptions {
 export interface AssertPlanAuthOptions extends PlanGuardOptions {
   /** The session's SDK `options.env`, which replaces the subprocess env when given. */
   env?: unknown;
+  /** Platform whose env-name rules apply (default `process.platform`); win32 names are case-insensitive. */
+  platform?: NodeJS.Platform;
 }
 
 /** Env vars that bypass plan login and bill per call (spec section 5.3, decision 24). */
@@ -26,15 +28,29 @@ function isSet(value: unknown): boolean {
 }
 
 /**
+ * True when any entry of `env` named `name` is non-blank. On Windows env names are
+ * case-insensitive (a child sees `anthropic_auth_token` as ANTHROPIC_AUTH_TOKEN), so every
+ * case variant counts, and one non-blank variant is enough.
+ */
+function anySet(env: Record<string, unknown>, name: string, caseInsensitive: boolean): boolean {
+  if (!caseInsensitive) return isSet(env[name]);
+  const upper = name.toUpperCase();
+  return Object.keys(env).some((k) => k.toUpperCase() === upper && isSet(env[k]));
+}
+
+/**
  * Throws PlanAuthError when ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set (non-blank)
  * in process.env or in the session's `options.env`, and allowApiKey is not true. A blank
- * value cannot bill, so it counts as unset. The message names the variables, never a value.
+ * value cannot bill, so it counts as unset. On win32 names match case-insensitively. The
+ * message names the variables, never a value.
  */
 export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
   if (opts.allowApiKey === true) return;
   const env = opts.env;
   const sessionEnv = typeof env === "object" && env !== null ? (env as Record<string, unknown>) : {};
-  const set = BILLING_VARS.filter((v) => isSet(process.env[v]) || isSet(sessionEnv[v]));
+  const ci = (opts.platform ?? process.platform) === "win32";
+  const procEnv = process.env as Record<string, unknown>;
+  const set = BILLING_VARS.filter((v) => anySet(procEnv, v, ci) || anySet(sessionEnv, v, ci));
   if (set.length === 0) return;
   const one = set.length === 1;
   throw new PlanAuthError(
