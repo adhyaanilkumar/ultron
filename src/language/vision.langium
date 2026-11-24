@@ -13,7 +13,7 @@ QualifiedName returns string: ID ('.' ID)*;
 Name returns string:
     ID | 'doc' | 'type' | 'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri'
     | 'state' | 'max' | 'rounds' | 'approval' | 'model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace'
-    | 'commands' | 'maxTurns' | 'budget' | 'prompt';
+    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to';
 
 Import: 'import' path=STRING;
 
@@ -110,14 +110,37 @@ Raise: 'raise' kind=ID '(' message=Expr ')';
 Return: 'return' {infer Return} value=Expr?;
 ExprStmt: expr=Expr;
 
-// Expressions
-Expr: Compare;
+// Expressions (decision 23). Precedence low to high: or, and, not, comparisons (one level), unary minus,
+// member/call. Binary operators loop, so they are left-associative. `and`, `or`, `not` are reserved words.
+// `Expr` inlines the head of every level and runs the operator loops from high to low precedence, so the
+// common path (no operator) is two rule calls deep: `Expr` then `Postfix`. Each nesting level of
+// `new X(a: new X(...))` costs the parser stack, and the nesting limit (parse.ts) must still fit.
+// The level rules below parse right operands only.
+Expr:
+    ({infer Unary} op='not' operand=Not | {infer Unary} op='-' operand=Postfix | Postfix)
+    ({infer Binary.left=current} op=CompareOp right=Neg)*
+    ({infer Binary.left=current} op='and' right=Not)*
+    ({infer Binary.left=current} op='or' right=And)*;
+
+And infers Expr:
+    Not ({infer Binary.left=current} op='and' right=Not)*;
+
+// `not` stacks (`not not a`); its operand is a comparison or another `not`.
+Not infers Expr:
+    {infer Unary} op='not' operand=Not | Compare;
 
 Compare infers Expr:
-    Postfix ({infer Binary.left=current} op=('==' | '!=') right=Postfix)?;
+    Neg ({infer Binary.left=current} op=CompareOp right=Neg)*;
 
+CompareOp returns string: '==' | '!=' | '<' | '<=' | '>' | '>=';
+
+// Unary minus does not stack: `--1` is an error, `-(-1)` is fine.
+Neg infers Expr:
+    {infer Unary} op='-' operand=Postfix | Postfix;
+
+// Primary alternatives are inlined (one rule call less per nesting level). `( Expr )` is transparent.
 Postfix infers Expr:
-    Primary (
+    ('(' Expr ')' | New | Approval | Exec | FnCall | Literal | ObjectLit | ListLit | VarRef) (
         {infer Call.receiver=current} '.' method=Name '(' args=NamedArgs? ')'
         | {infer Access.receiver=current} '.' member=Name
     )*;
@@ -125,9 +148,6 @@ Postfix infers Expr:
 // A `for` collection is a variable or member path only, so `(max: n)` after it is never call args.
 Path infers Expr:
     VarRef ({infer Access.receiver=current} '.' member=Name)*;
-
-Primary infers Expr:
-    New | Approval | Exec | FnCall | Literal | ObjectLit | ListLit | VarRef;
 
 New: 'new' cls=[Named:ID] ('.' factory=Name)? '(' args=NamedArgs? ')' ('as' id=STRING)?;
 Approval: 'await' 'approval' '(' subject=Expr (',' args=NamedArgs)? ')';

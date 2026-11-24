@@ -72,31 +72,48 @@ export function parseString(source: string, path = "memory.vis"): ParseResult {
 
 /**
  * Lexes `text` and reports the first token that nests deeper than MAX_NESTING, if any. Depth counts open
- * `{`, `[`, `(` plus each `else if` in the current chain (the grammar nests `If` inside `If` for those).
+ * `{`, `[`, `(`, plus each `else if` in the current chain and each `not` in the current run (the grammar
+ * nests `If` inside `If` and `not` inside `not` for those).
  */
 function nestingError(svc: VisionServices, text: string): ParseDiagnostic | undefined {
-  // chains[i] = `else if` links of the latest `if` chain at bracket level i.
+  // Per bracket level i: chains[i] = `else if` links of the latest `if` chain; nots[i] = open `not`s.
   const chains: number[] = [0];
+  const nots: number[] = [0];
   let links = 0;
+  let openNots = 0;
   let prev = "";
+  const endNots = (level: number) => {
+    openNots -= nots[level] ?? 0;
+    nots[level] = 0;
+  };
   for (const token of svc.Vision.parser.Lexer.tokenize(text).tokens) {
     const kind = token.tokenType.name;
     const level = chains.length - 1;
     if (OPENERS.has(kind)) {
+      // `not (` and `not [` keep the run open (the operand nests); `{` (block or object) ends it.
+      if (kind === "{") endNots(level);
       chains.push(0);
+      nots.push(0);
     } else if (CLOSERS.has(kind) && level > 0) {
       links -= chains.pop() ?? 0;
+      openNots -= nots.pop() ?? 0;
     } else if (kind === "if") {
       const before = chains[level] ?? 0;
       const now = prev === "else" ? before + 1 : 0;
       chains[level] = now;
       links += now - before;
+    } else if (kind === "not") {
+      nots[level] = (nots[level] ?? 0) + 1;
+      openNots += 1;
+    } else {
+      // Any other token ends the run: only a contiguous chain `not not (not ...` nests in the parser.
+      endNots(level);
     }
     prev = kind;
-    if (chains.length - 1 + links > MAX_NESTING) {
+    if (chains.length - 1 + links + openNots > MAX_NESTING) {
       return {
         severity: "error",
-        message: `Nesting too deep: more than ${MAX_NESTING} levels of '{', '[', '(' or 'else if' (at \`${token.image}\`).`,
+        message: `Nesting too deep: more than ${MAX_NESTING} levels of '{', '[', '(', 'else if' or 'not' (at \`${token.image}\`).`,
         line: token.startLine ?? 1,
         column: token.startColumn ?? 1,
       };
