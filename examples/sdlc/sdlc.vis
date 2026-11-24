@@ -1,0 +1,89 @@
+import "std/sdlc.vis"     // doc Intent, Spec, TaskList (waves of Task), Plan, Review; interface Revisable
+
+abstract agent Stage implements Revisable {
+  model: "sonnet"
+  tools: ["Read", "Glob", "Grep", "Write", "Edit"]
+  workspace: "read"
+  prompt: """You are one stage of a software delivery pipeline. Write only your own state files."""
+  protected state log: markdown at "log.md"
+  revise(comment: text) -> ref<Doc>
+    """The owner asked for changes: {{comment}}. Update your output document and return it."""
+}
+
+agent Planner extends Stage {
+  public state intent: Intent at "intent.md"
+  constructor(idea: text) """The idea to plan: {{idea}}"""
+  plan() -> Intent ensures valid(intent)
+    """Write intent.md: Problem, Proposed outcome, Affected users and systems, Constraints, Open questions."""
+}
+
+agent SpecWriter extends Stage {
+  public state spec: Spec at "spec.md"
+  constructor(intent: ref<Intent>) """Your input is {{intent}}."""
+  design() -> Spec ensures valid(spec)
+    """Write spec.md from the intent. Flag every area of concern."""
+}
+
+agent Decomposer extends Stage {
+  public state tasks: TaskList at "tasks.md"
+  constructor(spec: ref<Spec>) """Your input is {{spec}}."""
+  split() -> TaskList ensures valid(tasks)
+    """Split the spec into at most 12 tasks grouped into dependency waves."""
+}
+
+agent Tester extends Stage {
+  workspace: "write"
+  commands: { test: "node --test" }              // exposed as the tool mcp__ultron__run(name: "test")
+  constructor(task: Task, repo: uri) """Task {{task}} in repo {{repo}}."""
+  writeTests() -> Review """Write failing tests for each acceptance criterion. Run them; they must fail."""
+}
+
+agent Developer extends Stage {
+  workspace: "write"
+  commands: { test: "node --test" }
+  public state plan: Plan at "plan.md"
+  constructor(task: Task, repo: uri) """Task {{task}} in repo {{repo}}."""
+  planWork() -> Plan ensures valid(plan) """Write plan.md: files, order, risks, proof."""
+  build(lastError: text) -> Review
+    """Implement the plan until the tests pass. Never edit the tests. Previous failure: {{lastError}}"""
+}
+
+program Sdlc(idea: text, repo: uri) {
+  bind Gate to HumanGate
+  bind Escalator to JiraEscalator
+
+  fn gated(stage: Revisable, out: ref<Doc>, by: Gate) -> ref<Doc> {
+    let d = await approval(out, by: by)
+    while d.verdict == changes {
+      out = stage.revise(comment: d.comment)       // interface dispatch on Revisable
+      d = await approval(out, by: by)
+    }
+    if d.verdict == reject { raise Rejected(d.comment) }
+    return out
+  }
+
+  let owner = new Gate(name: "owner")
+  let jira  = new Escalator(project: "ESC", epic: "ESC-1")
+
+  let planner = new Planner(idea: idea)
+  let intent  = gated(stage: planner, out: planner.plan(), by: owner)
+  let writer  = new SpecWriter(intent: intent)
+  let spec    = gated(stage: writer, out: writer.design(), by: owner)
+  let splitter = new Decomposer(spec: spec)
+  let tasks   = gated(stage: splitter, out: splitter.split(), by: owner)
+
+  for wave in tasks.waves {
+    parallel for t in wave.tasks (max: 3) {        // a wave's tasks run in parallel (§4.1)
+      try (rounds: 3) {
+        let tester = new Tester(task: t, repo: repo)
+        tester.writeTests()
+        let dev = new Developer(task: t, repo: repo)
+        gated(stage: dev, out: dev.planWork(), by: owner)
+        dev.build(lastError: lastError)
+        let r = exec(cmd: "node --test", cwd: repo, timeout: "20m")   // only this run counts (L10)
+        if r.exitCode != 0 { raise CommandFailed(r.log) }
+      } escalate (e) to jira
+    }
+    await approval(wave, by: owner, ask: "Wave done. Continue?")
+  }
+}

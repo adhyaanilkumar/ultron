@@ -1,0 +1,8 @@
+// expect-line: 7
+// expect-message: .
+// An unterminated prompt body; the error is reported at or after its opening line.
+agent Summarizer {
+  model: "sonnet"
+  summarize(path: uri) -> text
+    """Read {{path}} and never close this prompt.
+}
