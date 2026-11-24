@@ -16,8 +16,6 @@ export interface PlanGuardOptions {
 export interface AssertPlanAuthOptions extends PlanGuardOptions {
   /** The session's SDK `options.env`, which replaces the subprocess env when given. */
   env?: unknown;
-  /** Platform whose env-name rules apply (default `process.platform`); win32 names are case-insensitive. */
-  platform?: NodeJS.Platform;
 }
 
 /** Env vars that bypass plan login and bill per call (spec section 5.3, decision 24). */
@@ -42,13 +40,22 @@ function anySet(env: Record<string, unknown>, name: string, caseInsensitive: boo
  * Throws PlanAuthError when ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set (non-blank)
  * in process.env or in the session's `options.env`, and allowApiKey is not true. A blank
  * value cannot bill, so it counts as unset. On win32 names match case-insensitively. The
- * message names the variables, never a value.
+ * message names the variables, never a value. Only `allowApiKey` and `env` are read; the
+ * platform is always the host's and cannot be overridden by callers.
  */
 export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
+  assertPlanAuthOn(process.platform, { allowApiKey: opts.allowApiKey, env: opts.env });
+}
+
+/**
+ * TEST-ONLY seam: the check under an explicit platform's env-name rules. Not re-exported
+ * from `src/session/index.ts`; runtime code must call `assertPlanAuth`.
+ */
+export function assertPlanAuthOn(platform: NodeJS.Platform, opts: AssertPlanAuthOptions = {}): void {
   if (opts.allowApiKey === true) return;
   const env = opts.env;
   const sessionEnv = typeof env === "object" && env !== null ? (env as Record<string, unknown>) : {};
-  const ci = (opts.platform ?? process.platform) === "win32";
+  const ci = platform === "win32";
   const procEnv = process.env as Record<string, unknown>;
   const set = BILLING_VARS.filter((v) => anySet(procEnv, v, ci) || anySet(sessionEnv, v, ci));
   if (set.length === 0) return;
@@ -63,7 +70,7 @@ export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
 export function withPlanGuard(inner: AgentDriver, opts: PlanGuardOptions = {}): AgentDriver {
   return {
     async *run(req: SessionRequest): AsyncIterable<DriverEvent> {
-      assertPlanAuth({ ...opts, env: req.options.env });
+      assertPlanAuth({ allowApiKey: opts.allowApiKey, env: req.options.env });
       yield* inner.run(req);
     },
   };

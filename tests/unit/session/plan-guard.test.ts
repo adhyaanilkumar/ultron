@@ -77,9 +77,9 @@ describe("assertPlanAuth", () => {
   });
 
   it("win32: a blank exact name does not hide a non-blank case variant", () => {
-    expect(() =>
-      assertPlanAuthOn("win32", { env: { [TOKEN]: " ", anthropic_auth_token: "secret-v" } }),
-    ).toThrow(PlanAuthError);
+    expect(() => assertPlanAuthOn("win32", { env: { [TOKEN]: " ", anthropic_auth_token: "secret-v" } })).toThrow(
+      PlanAuthError,
+    );
   });
 
   it("win32: all case variants blank proceeds", () => {
