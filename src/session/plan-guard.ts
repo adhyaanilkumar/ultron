@@ -18,23 +18,28 @@ export interface AssertPlanAuthOptions extends PlanGuardOptions {
   env?: unknown;
 }
 
-function isSet(key: unknown): boolean {
-  return typeof key === "string" && key.trim() !== "";
+/** Env vars that bypass plan login and bill per call (spec section 5.3, decision 24). */
+const BILLING_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
+
+function isSet(value: unknown): boolean {
+  return typeof value === "string" && value.trim() !== "";
 }
 
 /**
- * Throws PlanAuthError when ANTHROPIC_API_KEY is set (non-blank) in process.env or in
- * the session's `options.env`, and allowApiKey is not true. A blank key cannot bill,
- * so it counts as unset. Never prints the key.
+ * Throws PlanAuthError when ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set (non-blank)
+ * in process.env or in the session's `options.env`, and allowApiKey is not true. A blank
+ * value cannot bill, so it counts as unset. The message names the variables, never a value.
  */
 export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
   if (opts.allowApiKey === true) return;
   const env = opts.env;
-  const sessionKey =
-    typeof env === "object" && env !== null ? (env as Record<string, unknown>).ANTHROPIC_API_KEY : undefined;
-  if (!isSet(process.env.ANTHROPIC_API_KEY) && !isSet(sessionKey)) return;
+  const sessionEnv = typeof env === "object" && env !== null ? (env as Record<string, unknown>) : {};
+  const set = BILLING_VARS.filter((v) => isSet(process.env[v]) || isSet(sessionEnv[v]));
+  if (set.length === 0) return;
+  const one = set.length === 1;
   throw new PlanAuthError(
-    "ANTHROPIC_API_KEY is set, so this session would bill per call. Unset it to use your Claude plan, or pass --allow-api-key.",
+    `${set.join(" and ")} ${one ? "is" : "are"} set, so this session would bill per call. ` +
+      `Unset ${one ? "it" : "them"} to use your Claude plan, or pass --allow-api-key.`,
   );
 }
 
