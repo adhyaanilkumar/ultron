@@ -25,3 +25,8 @@ Scope: `ANTHROPIC_AUTH_TOKEN` only (Bedrock/Vertex/Foundry flags are out of scop
 
 ## MCPs used
 None.
+
+## Round 2 (tester round 1 failed: b063fb7)
+Bug: on Windows env names are case-insensitive, so `options.env` with `anthropic_auth_token` / `Anthropic_Auth_Token` / `anthropic_api_key` reaches the child as the billing variable but was not refused.
+Fix (`src/session/plan-guard.ts`): on win32, match both names case-insensitively in `options.env` and `process.env`; if several case variants exist, refuse when any is non-blank. The message names the canonical uppercase variable. New option `platform` (default `process.platform`) lets unit tests cover win32 and non-win32 on any OS.
+Unit tests (`tests/unit/session/plan-guard.test.ts`): win32 case variants refused, blank exact name does not hide a non-blank variant, all-blank variants proceed, non-win32 lowercase not refused.
