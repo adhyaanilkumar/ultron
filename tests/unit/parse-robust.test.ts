@@ -26,6 +26,19 @@ describe("parse: nesting limit", () => {
     expect(parseString(src).diagnostics).toEqual([]);
   });
 
+  it("a 5000-link `else if` chain gives a nesting diagnostic instead of overflowing the stack", () => {
+    const src = `program P(x: bool) {\n  if x { return x }${" else if x { return x }".repeat(5000)}\n}\n`;
+    const { diagnostics } = parseString(src);
+    expect(diagnostics).toHaveLength(1);
+    expect(diagnostics[0]?.message).toMatch(/Nesting too deep/);
+    expect(diagnostics[0]?.line).toBe(2);
+  });
+
+  it("many short `else if` chains in one block are not summed", () => {
+    const chain = `  if x { return x }${" else if x { return x }".repeat(20)}\n`;
+    expect(parseString(`program P(x: bool) {\n${chain.repeat(10)}}\n`).diagnostics).toEqual([]);
+  });
+
   it("1000 unclosed `[` gives a diagnostic, and the next parse is clean", () => {
     const bad = parseString(`agent A {\n  tools: ${"[".repeat(1000)}\n}\n`);
     expect(bad.diagnostics.length).toBeGreaterThan(0);

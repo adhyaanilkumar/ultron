@@ -51,3 +51,8 @@ For the spec update after review. The examples in §3.4–3.6 parse unchanged.
 - `parse.ts` also exports `parseString(text, path?)` (no file read). `ParseResult.ast` is typed `Module & Record<string, unknown>` so the acceptance tests' casts to a plain record type-check under `tsc`.
 - Parser errors at end of input (Chevrotain position -1) use the end of the previous token; the message says `but found: end of file`.
 - `package.json` also gets a `generate` script.
+- Round 2 (tester: 1000 unclosed `[` and 300 nested `if` threw `RangeError`, then every later parse failed with "Parser stack is not empty"):
+  - `MAX_NESTING = 64` (exported). Before parsing, `parse.ts` lexes the text and counts open `{ [ (` plus `else if` links in the current chain (the grammar nests `If` inside `If`). Deeper input gets one error diagnostic at the offending token ("Nesting too deep: …") and an empty `Module`.
+  - The whole parse runs in `try/catch`: any throw becomes an "Internal parser failure" diagnostic at 1:1 and drops the cached services, so the next call builds a fresh parser.
+  - A leading UTF-8 BOM is stripped before lexing (line-1 columns unchanged).
+  - Unit tests: `tests/unit/parse-robust.test.ts`.
