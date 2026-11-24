@@ -12,9 +12,10 @@ models:
 # USD -> INR for printing cost estimates. Estimate only; ultron runs on the
 # Max plan, so usage is not billed per call. Recheck before relying on it.
 inr:
-  usd_rate: 85
+  usd_rate: 92.70
   estimate: true
-  as_of: 2026-11-24
+  as_of: 2026-11-25
+  source: https://wise.com/in/currency-converter/usd-to-inr-rate (mid-market, fetched 2026-11-25; page shows no timestamp)
 
 # Escalation target (CLAUDE.md "Jira").
 jira:

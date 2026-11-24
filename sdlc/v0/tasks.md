@@ -1,6 +1,6 @@
 # tasks.md — Vision language and ultron runtime, V0
 Author: Claude (Stage 3, Tasks), for adhyaanilkumar. Date: 2026-11-24. Status: approved by owner 2026-11-24.
-Reads: `sdlc/v0/spec.md` (approved 2026-11-24, decisions 1–21). Section refs (§) point into the spec.
+Reads: `sdlc/v0/spec.md` (approved 2026-11-24, decisions 1–26). Section refs (§) point into the spec.
 
 v2 note: v1 squeezed the spec into 12 tasks to fit a ~20 h budget, which made several tasks too big to finish in 3 rounds (the session manager, the interpreter). Following the owner's instruction (2026-11-24), this version splits on natural seams instead. The hours are honest estimates for agent-built work with owner reviews, not targets.
 
@@ -11,25 +11,25 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 |---|---|---|---|
 | 1 | T01 | — | 1.5 |
 | 2 | T02, T06, T07, T15 | T01 | 4 + 3 + 4 + 2.5 |
-| 3 | T03, T04 | T02 | 4 + 3 |
-| 4 | T05, T08 | T04, T07 | 4 + 2 |
+| 3 | T04, T18, T19, T20 | T02, T06, T07 | 3 + 2.5 + 0.5 + 2.5 |
+| 4 | T03, T05, T08 | T04, T18, T20 | 4 + 4 + 2 |
 | 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
 | 6 | T11, T14 | T09, T10 | 5 + 2 |
 | 7 | T12, T13, T16 | T11 | 4 + 3 + 2 |
 | 8 | T17 | T12–T16 | 5 |
-Total ≈ 57 h over 8 waves, 17 tasks. Owner review after each wave.
+Total ≈ 62.5 h over 8 waves, 20 tasks (T18–T20 added 2026-11-25 from wave 2 testing). Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
 |---|---|---|---|---|---|
 | T01 | Scaffold | — | yes | 1.5 | |
 | T02 | Grammar + parser | T01 | yes | 4 | |
-| T03 | Checker | T02 | yes | 4 | |
+| T03 | Checker | T02, T18 | yes | 4 | |
 | T04 | Datatypes → JSON Schema | T02 | yes | 3 | |
-| T05 | Class and program IR compiler | T04 | yes | 4 | |
+| T05 | Class and program IR compiler | T04, T18 | yes | 4 | |
 | T06 | Drivers + Max-plan guard | T01 | yes | 3 | |
 | T07 | Tool allowlist + path guard | T01 | yes | 4 | |
-| T08 | Doc validator hook | T04, T07 | yes | 2 | |
+| T08 | Doc validator hook | T04, T07, T20 | yes | 2 | |
 | T09 | Objects + constructors + overloads | T05, T06 | yes | 3 | |
 | T10 | Session manager | T05, T06, T07, T08 | yes | 5 | |
 | T11 | Interpreter core | T09, T10 | yes | 5 | |
@@ -39,6 +39,9 @@ Total ≈ 57 h over 8 waves, 17 tasks. Owner review after each wave.
 | T15 | Escalation | T01 | yes | 2.5 | |
 | T16 | CLI | T11 | yes | 2 | |
 | T17 | SDLC as a Vision program (V0 proof) | T12, T13, T14, T15, T16 | no (the demo) | 5 | |
+| T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
+| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | |
+| T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -134,3 +137,19 @@ Runs `ProgramIR`: `let`, assign, `if`, `while`, `for`, `match`, `fn`, `bind` + `
 - **No task cap or deadline** (owner, 2026-11-24): the 12-task cap and the 15–25 h / 2026-12-06 limits were lifted, so all 17 tasks stay.
 - **Self-hosting:** `sdlc.vis` needs waves 1–7, so self-hosting starts after V0, not from wave 3–4.
 - **MCPs per task:** T06/T10 read the Agent SDK docs (WebFetch or `claude-code-guide`); T15 may inspect ESC with the Atlassian MCP, read-only. Per spec §7.
+
+### T18 — Expressions + spec grammar sync (spec decision 23)
+Extend the grammar: parentheses, `<` `<=` `>` `>=`, `and` `or` `not`, unary minus; precedence per decision 23. Keep the nesting limit (parens count). Update spec §3.2 to match the real grammar, incl. T02's departures in `sdlc/v0/tasks/T02/plan.md`.
+- Precedence table: one test per level, e.g. `a or b and not c < -1` parses to the expected tree. *verify_with: vitest*
+- Parenthesised and negative-number expressions parse; `--1`, `( )`, `a <` give diagnostics, never throws. *verify_with: vitest*
+- All examples still parse; spec §3.2 matches `vision.langium` rules (reviewed by the tester). *verify_with: vitest*
+
+### T19 — Max-plan check: ANTHROPIC_AUTH_TOKEN (spec decision 24)
+`assertPlanAuth` also refuses a non-blank `ANTHROPIC_AUTH_TOKEN` in `process.env` or `options.env`, with an error naming the variable; `allowApiKey` still opts out.
+- Token set in either place → refused with zero driver requests; blank → proceeds; opt-in → proceeds. *verify_with: vitest*
+
+### T20 — Path guard: junction walk + filtered searches (spec decisions 25, 26)
+Glob/Grep results are realpath-checked; hits that resolve outside the allowed set are filtered (PostToolUse) or the call is denied if filtering isn't possible. With path-level read globs, searching from a non-matching folder is allowed but results are limited to allowed, non-denied files.
+- A wildcard through an existing junction into another object's `private/` or a denied subtree returns no such hit. *verify_with: vitest*
+- `read: ["**/*.md"]`: Glob from the workspace root lists only `.md` files; `deny` files never appear. *verify_with: vitest*
+- All T07 acceptance tests still pass. *verify_with: vitest*

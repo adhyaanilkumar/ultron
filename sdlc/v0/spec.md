@@ -564,6 +564,10 @@ Total ≈ 22 h.
 20. `trusted` classes and Bash are deferred to v0.1; no Bash in V0.
 21. Toy repo: plain JavaScript tested with `node --test`, no install step.
 22. Path-level workspace rules (`read`/`write`/`deny` globs, deny wins) so a Developer can never edit acceptance tests (2026-11-25).
+23. Expressions (2026-11-25, from T02 testing): parentheses, `<` `<=` `>` `>=`, `and` `or` `not`, unary minus (negative numbers). Precedence low→high: `or`, `and`, `not`, comparisons, unary minus, member/call. Also record T02's grammar departures (soft keywords as names, free calls `exists(x)`/`valid(x)`, `If.otherwise`, `for` over a path, no member assignment) in §3.2. Task T18.
+24. The Max-plan check (§5.3) also refuses `ANTHROPIC_AUTH_TOKEN` (process env and `options.env`), since it also bypasses plan login (2026-11-25). Task T19.
+25. Path guard: a wildcard must not reach a file through an existing junction or symlink inside an allowed folder; Glob/Grep results are realpath-checked, and any hit outside the allowed set is filtered out or the call is denied (2026-11-25). Task T20.
+26. Path-level read globs: a search (Glob/Grep) from a folder that is not itself a read glob is allowed, but its results are filtered to files the read/write globs allow and that deny does not cover; nothing outside them is listed or read (2026-11-25). Task T20.
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.
