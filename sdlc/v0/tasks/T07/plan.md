@@ -36,3 +36,12 @@ Reads: `sdlc/v0/tasks.md` T07, `sdlc/v0/spec.md` §4 (State, public/protected/pr
 
 ## MCPs used
 None. WebFetch (built-in) on code.claude.com for the hook shapes.
+
+## Changes made during build
+- `paths.ts` also fails closed on: dangling links (writing through one lands anywhere), Windows UNC/device paths (`\\?\`, `\\.\`), `:` streams after the drive; strips trailing dots/spaces per segment on Windows (Win32 opens `private.` as `private`).
+- The hook ignores the hook input's `cwd` and resolves relative paths against the instance dir (policy fixed at creation, L8).
+- Own instance dir: reads anywhere, writes only under `public/`, `protected/`, `private/`, so an object cannot rewrite its own `object.json` (class/package spoofing to widen protected reads).
+- Besides `Bash`, the shell tools `BashOutput`, `KillShell`, `KillBash`, `PowerShell`, `Monitor` are always denied; `MultiEdit`, `LS`, `NotebookRead` take paths the guard does not check, so they are denied even if listed.
+- Search (Glob/Grep) in the workspace: denied if any deny glob could match the dir or below it; otherwise the dir itself must match a read/write glob (so `{read: ["docs/**"]}` denies a search of the workspace root: conservative).
+- Allow returns `{}` (no decision), so later hooks (T08) and `dontAsk` still apply.
+- Result: 45 T07 acceptance tests pass, 1 recorded skip (Windows file symlink needs Developer Mode, EPERM); the junction case covers realpath.

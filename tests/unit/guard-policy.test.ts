@@ -43,11 +43,9 @@ async function run(c: GuardContext, tool: string, input: Record<string, unknown>
   if (!m) throw new Error("no matcher");
   const h = m.hooks[0];
   if (!h) throw new Error("no hook");
-  const res = (await h(
-    { hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, cwd: me },
-    "t",
-    { signal: new AbortController().signal },
-  )) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
+  const res = (await h({ hook_event_name: "PreToolUse", tool_name: tool, tool_input: input, cwd: me }, "t", {
+    signal: new AbortController().signal,
+  })) as { hookSpecificOutput?: { permissionDecision?: string; permissionDecisionReason?: string } };
   return res.hookSpecificOutput?.permissionDecision === "deny";
 }
 
