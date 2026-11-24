@@ -50,7 +50,7 @@ Every stage commits an artifact the next stage reads, and the owner approves eac
 6. **Deploy:** branches only; never push to `main`. The PR is the gate; the owner reviews and merges.
 7. **Maintain:** anything found becomes the next cycle's `intent.md`.
 
-Self-host as early as possible (target: from wave 3–4, ultron runs its own SDLC program). When Claude makes the same mistake twice, add it under "Things Claude gets wrong". Keep this file short.
+Self-host as early as possible (target: right after V0, when `sdlc.vis` from T17 runs; it needs waves 1–7). When Claude makes the same mistake twice, add it under "Things Claude gets wrong". Keep this file short.
 
 ## Jira
 Site `adhyasworkspace-45421657.atlassian.net`, project **ESC** (kanban, no sprints). Escalate **only** when a task fails 3 rounds or is rejected: a Story, Feature, or Bug under the epic **ESC-1 `ultron V0`** (closed 2026-11-24 when the old engine was scrapped; reopen it at the first new escalation; never rename it). Put the key next to the task in `tasks.md`.
