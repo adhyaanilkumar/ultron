@@ -75,7 +75,7 @@ export function couldMatchUnder(glob: string, dir: string, foldCase: boolean): b
 const MAX_EXPANSIONS = 256;
 
 /** Expands `{a,b}` alternations (nested too). Returns null when there are more than MAX_EXPANSIONS. */
-function expandBraces(glob: string): string[] | null {
+export function expandBraces(glob: string): string[] | null {
   let depth = 0;
   let open = -1;
   for (let i = 0; i < glob.length; i++) {

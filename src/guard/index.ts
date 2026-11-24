@@ -2,7 +2,7 @@
 // Hook shapes per code.claude.com/docs/en/agent-sdk/hooks (checked 2026-11-25). The SDK is not a dependency
 // yet (T06), so the shapes are typed here structurally; they stay assignable to the SDK's HookCallbackMatcher.
 import path from "node:path";
-import { globMayClimb, staticPrefix } from "./glob.js";
+import { expandBraces, globMayClimb, staticPrefix } from "./glob.js";
 import { type Canon, canonical, IS_WINDOWS } from "./paths.js";
 import { type Access, decide, normalizeWorkspace, type WorkspaceRule, type Zones } from "./policy.js";
 
@@ -89,31 +89,65 @@ function mustCanon(cwd: string, p: string): Extract<Canon, { ok: true }> {
   return c;
 }
 
-/** Works out which path a file tool touches, or returns a reason to deny. */
-function targetOf(tool: string, input: Record<string, unknown>, cwd: string): Target | string {
+/** Leading `X:` followed by a separator: the only place a colon may appear in a Glob pattern (Windows). */
+const DRIVE_START = /^[A-Za-z]:[\\/]/;
+
+/**
+ * One brace-free Glob pattern (one expansion) as its own pattern: syntax that could reach outside what
+ * canonical() sees is denied; otherwise the search root is the pattern's own static prefix. The most
+ * permissive matcher is assumed.
+ */
+function globExpansionTarget(e: string, baseAbs: string): Target | string {
+  if (/[()|]/.test(e)) return "Glob pattern uses extglob syntax ( ) | (fail closed)";
+  if (/[\\/]{2}/.test(e)) return "Glob pattern has repeated separators (UNC or a jump to an absolute path)";
+  const colonAt = e.indexOf(":");
+  if (colonAt >= 0) {
+    const okDrive = IS_WINDOWS && DRIVE_START.test(e) && e.indexOf(":", 2) < 0;
+    if (!okDrive) return "Glob pattern has a drive letter or `:` outside the start";
+  }
+  if (e.split(/[\\/]/).some((s) => s.startsWith("~"))) return "Glob pattern uses `~` (home dir expansion)";
+  const prefix = staticPrefix(e);
+  const rest = e.slice(prefix.length);
+  // A literal `..` in the static prefix is resolved by canonical(); after it, any form a glob engine could
+  // expand to `..` (classes, escapes) is denied. On posix `\` is an escape, so an escaped static prefix is
+  // not what canonical() would see: deny that too.
+  if (globMayClimb(rest)) return "Glob pattern may climb with `..` (braces, classes, escapes or extglobs)";
+  if (!IS_WINDOWS && prefix.includes("\\")) return "Glob pattern uses `\\` escapes in its static prefix";
+  // staticPrefix() drops trailing separators: keep a bare root ("/*") or drive ("C:/*") absolute, never
+  // let it fall back to the cwd or to Windows' drive-relative "C:".
+  let root = prefix.length > 0 ? prefix : ".";
+  if (prefix === "" && /^[\\/]/.test(e)) root = e.slice(0, 1);
+  if (/^[A-Za-z]:$/.test(root)) root += "/";
+  return { canon: canonical(baseAbs, root), access: "search" };
+}
+
+/** Works out which paths a file tool touches, or returns a reason to deny. */
+function targetsOf(tool: string, input: Record<string, unknown>, cwd: string): Target[] | string {
   const file = FILE_ACCESS[tool];
   if (file) {
     const p = input[file.field];
     if (typeof p !== "string" || p.length === 0) return `${tool} call has no ${file.field} (fail closed)`;
-    return { canon: canonical(cwd, p), access: file.access };
+    return [{ canon: canonical(cwd, p), access: file.access }];
   }
   const p = input.path;
   if (p !== undefined && (typeof p !== "string" || p.length === 0)) return `${tool} path must be a non-empty string`;
   const base = typeof p === "string" ? p : ".";
-  if (tool === "Grep") return { canon: canonical(cwd, base), access: "search" };
-  // Glob: the pattern is a path too; search from its static prefix, which may be absolute.
+  if (tool === "Grep") return [{ canon: canonical(cwd, base), access: "search" }];
+  // Glob: the pattern is a path too. Expand braces over the whole pattern first, then check every
+  // expansion as its own pattern with its own static prefix (which may be absolute). Any denial denies.
   const pattern = input.pattern;
   if (typeof pattern !== "string" || pattern.length === 0) return "Glob call has no pattern (fail closed)";
-  const prefix = staticPrefix(pattern);
-  const rest = pattern.slice(prefix.length);
-  // A literal `..` in the static prefix is resolved by canonical(); after it, any form a glob engine could
-  // expand to `..` (braces, classes, escapes, extglobs) is denied. On posix `\` is an escape, so an escaped
-  // static prefix is not what canonical() would see: deny that too.
-  if (globMayClimb(rest)) return "Glob pattern may climb with `..` (braces, classes, escapes or extglobs)";
-  if (!IS_WINDOWS && prefix.includes("\\")) return "Glob pattern uses `\\` escapes in its static prefix";
+  const expansions = expandBraces(pattern);
+  if (expansions === null) return "Glob pattern has too many brace expansions (fail closed)";
   const baseCanon = canonical(cwd, base);
-  if (!baseCanon.ok) return { canon: baseCanon, access: "search" };
-  return { canon: canonical(baseCanon.abs, prefix.length > 0 ? prefix : "."), access: "search" };
+  if (!baseCanon.ok) return [{ canon: baseCanon, access: "search" }];
+  const out: Target[] = [];
+  for (const e of expansions) {
+    const t = globExpansionTarget(e, baseCanon.abs);
+    if (typeof t === "string") return `${t}: ${e}`;
+    out.push(t);
+  }
+  return out;
 }
 
 export function createGuard(ctx: GuardContext): Guard {
@@ -142,11 +176,16 @@ export function createGuard(ctx: GuardContext): Guard {
     if (!allowed.has(tool)) return { reason: `${tool} is not in this class's tools: allowlist` };
     if (UNCHECKED_PATH_TOOLS.has(tool)) return { reason: `${tool} is not supported by the path guard` };
     if (!(tool in FILE_ACCESS) && tool !== "Glob" && tool !== "Grep") return {};
-    const t = targetOf(tool, input, cwd);
-    if (typeof t === "string") return { reason: t };
-    if (!t.canon.ok) return { reason: `bad path: ${t.canon.reason}` };
-    const reason = decide(zones, t.canon, t.access);
-    return reason === null ? { path: t.canon.abs } : { reason, path: t.canon.abs };
+    const ts = targetsOf(tool, input, cwd);
+    if (typeof ts === "string") return { reason: ts };
+    let first: string | undefined;
+    for (const t of ts) {
+      if (!t.canon.ok) return { reason: `bad path: ${t.canon.reason}` };
+      first ??= t.canon.abs;
+      const reason = decide(zones, t.canon, t.access);
+      if (reason !== null) return { reason, path: t.canon.abs };
+    }
+    return first === undefined ? { reason: "no path to check (fail closed)" } : { path: first };
   }
 
   const hook: HookCallback = async (input) => {

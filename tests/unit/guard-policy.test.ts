@@ -148,6 +148,15 @@ describe("Glob: every brace expansion is checked as its own pattern", () => {
     }
   });
 
+  it("a bare root or drive as the static prefix is searched as that root, not the cwd", async () => {
+    expect(await run(ctx(), "Glob", { pattern: "/*" })).toBe(true);
+    expect(await run(ctx(), "Glob", { pattern: "{private,/}*" })).toBe(true);
+    if (process.platform === "win32") {
+      expect(await run(ctx(), "Glob", { pattern: "C:/*" })).toBe(true);
+      expect(await run(ctx(), "Glob", { pattern: "C:*" })).toBe(true);
+    }
+  });
+
   it("all-allowed expansions stay allowed", async () => {
     expect(await run(ctx(), "Glob", { pattern: "{public,private}/*.md" })).toBe(false);
     expect(await run(ctx(), "Glob", { pattern: "{src,src}/**/*.{ts,tsx}", path: ws })).toBe(false);
