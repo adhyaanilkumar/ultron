@@ -28,7 +28,7 @@ Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrappe
 
 LLMs are probabilistic: never promise exact OOP semantics. Contracts and enforcement live in **runtime code**, never in prompt text. Prefer composition over deep inheritance (it hides what text the model sees). Before designing, read NVIDIA NOOA (arXiv 2607.20709), DSPy signatures, A2A Agent Cards, and Agent Behavioral Contracts (arXiv 2602.22302). Borrow; don't reinvent.
 
-**v0 scope (~12 tasks, ~20 h):** language spec (`sdlc/v0/spec.md`), Vision grammar + checker + compiler (TypeScript, Langium), contracts, constructor/instances, access-modifier guard, inheritance, polymorphism, `try/escalate` → Jira, an offline fake agent for tests, and **the old SDLC rewritten as a sample ultron program** (proof). Cut: the full pattern library, gate UI, eval harness, deploy and maintain stages, parallel-merge engine, and marketplace.
+**v0 scope:** language spec (`sdlc/v0/spec.md`), Vision grammar + checker + compiler (TypeScript, Langium), contracts, constructor/instances, access-modifier guard, inheritance, polymorphism, `try/escalate` → Jira, an offline fake agent for tests, and **the old SDLC rewritten as a sample ultron program** (proof). Cut: the full pattern library, gate UI, eval harness, deploy and maintain stages, parallel-merge engine, and marketplace.
 
 ## Design rules (from old-ultron lessons, `docs/design-requirements.md`)
 - Only the runtime's own contract run counts; agent-reported results are advisory. Record flaky tests.
@@ -44,7 +44,7 @@ LLMs are probabilistic: never promise exact OOP semantics. Contracts and enforce
 Every stage commits an artifact the next stage reads, and the owner approves each one. Cycles live in `sdlc/v<version>/`.
 1. **Plan:** propose the version (big feature 1→2; small feature 1→1.1; fix 1.1→1.1.1); the owner confirms. Then `intent.md` (Author/Status; Problem, Proposed outcome, Affected users and systems, Constraints, Open questions).
 2. **Design:** `spec.md`. Resolve every open question with the owner; record dated decisions. Include an **MCP plan** (which MCP, which agent, why). Spec agents may use any available MCP without asking per call (owner, 2026-11-24). Design is inspect/research only. **Stop for review.**
-3. **Tasks:** `tasks.md` (id, title, description, acceptance criteria, depends-on, ships-independently), grouped into dependency **waves** with a wave table. **Cap v0 at ~12 tasks.** **Stop for review.**
+3. **Tasks:** `tasks.md` (id, title, description, acceptance criteria, depends-on, ships-independently), grouped into dependency **waves** with a wave table. **Stop for review.**
 4. **Build:** one wave at a time. Each task in the wave gets its own subagent, branch, worktree, `plan.md` (files, order, risks, proof, MCPs used) and tests, all running in parallel. If the code departs from the plan, update `plan.md` in the same commit. **Stop for owner review after each wave.**
 5. **Test:** TDD. For a bug, first commit a failing test, then fix the code, never the test. At most 3 rounds, then hand over to the owner.
 6. **Deploy:** branches only; never push to `main`. The PR is the gate; the owner reviews and merges.

@@ -1,0 +1,135 @@
+# tasks.md — Vision language and ultron runtime, V0
+Author: Claude (Stage 3, Tasks), for adhyaanilkumar. Date: 2026-11-24. Status: approved by owner 2026-11-24.
+Reads: `sdlc/v0/spec.md` (approved 2026-11-24, decisions 1–21). Section refs (§) point into the spec.
+
+v2 note: v1 squeezed the spec into 12 tasks to fit a ~20 h budget, which made several tasks too big to finish in 3 rounds (the session manager, the interpreter). Following the owner's instruction (2026-11-24), this version splits on natural seams instead. The hours are honest estimates for agent-built work with owner reviews, not targets.
+
+Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktree, `plan.md`, TDD (failing tests committed first), at most 3 rounds then escalate under ESC-1. All tests run offline on `FakeDriver`. Run `npm run build`, `npm run lint`, `npm test` before reporting done. No git calls in `src/`. Interfaces that a parallel task in the same wave needs are named in the task (for example `SessionRunner`), so tasks don't wait on each other's code.
+
+## Wave table
+| Wave | Tasks (run in parallel) | Needs | Est. h |
+|---|---|---|---|
+| 1 | T01 | — | 1.5 |
+| 2 | T02, T06, T07, T15 | T01 | 4 + 3 + 4 + 2.5 |
+| 3 | T03, T04 | T02 | 4 + 3 |
+| 4 | T05, T08 | T04, T07 | 4 + 2 |
+| 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
+| 6 | T11, T14 | T09, T10 | 5 + 2 |
+| 7 | T12, T13, T16 | T11 | 4 + 3 + 2 |
+| 8 | T17 | T12–T16 | 5 |
+Total ≈ 57 h over 8 waves, 17 tasks. Owner review after each wave.
+
+## Tasks
+| ID | Title | Depends on | Ships independently | Est. h | Jira |
+|---|---|---|---|---|---|
+| T01 | Scaffold | — | yes | 1.5 | |
+| T02 | Grammar + parser | T01 | yes | 4 | |
+| T03 | Checker | T02 | yes | 4 | |
+| T04 | Datatypes → JSON Schema | T02 | yes | 3 | |
+| T05 | Class and program IR compiler | T04 | yes | 4 | |
+| T06 | Drivers + Max-plan guard | T01 | yes | 3 | |
+| T07 | Tool allowlist + path guard | T01 | yes | 4 | |
+| T08 | Doc validator hook | T04, T07 | yes | 2 | |
+| T09 | Objects + constructors + overloads | T05, T06 | yes | 3 | |
+| T10 | Session manager | T05, T06, T07, T08 | yes | 5 | |
+| T11 | Interpreter core | T09, T10 | yes | 5 | |
+| T12 | Journal + resume | T11 | yes | 4 | |
+| T13 | `parallel for` + write claims | T11 | yes | 3 | |
+| T14 | Gates | T09, T10 | yes | 2 | |
+| T15 | Escalation | T01 | yes | 2.5 | |
+| T16 | CLI | T11 | yes | 2 | |
+| T17 | SDLC as a Vision program (V0 proof) | T12, T13, T14, T15, T16 | no (the demo) | 5 | |
+
+### T01 — Scaffold
+npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
+- `npm run build`, `npm run lint`, `npm test` pass with one smoke test. *verify_with: cli-output*
+- `lint-chars` fails on a BOM fixture and a U+2028 fixture; passes clean files. *verify_with: vitest*
+- Typed `loadFacts()` (Zod) reads `facts.yaml`, which has a `date:`. *verify_with: vitest*
+
+### T02 — Grammar + parser
+`src/language/vision.langium` per §3.2 (incl. `package`, `parallel for … (max: n)`, no `trusted`); `parse(file) → {ast, diagnostics}`. No language server.
+- `hello.vis`, `reviewers.vis`, `sdlc.vis` (from §3.4–3.6) parse with zero diagnostics. *verify_with: vitest*
+- Each `tests/fixtures/bad/syntax-*.vis` gives its expected diagnostic and line. *verify_with: vitest*
+- Generated code is gitignored and produced by `npm run build`. *verify_with: cli-output*
+
+### T03 — Checker
+Pure functions over the AST (§5.1): names and imports, `package` resolution, types, inheritance rules (§4), abstract, `implements` completeness, overload ambiguity, `match` coverage, Bash forbidden.
+- One bad program per rule gives its `Diagnostic.code`: unknown name, `new` on abstract, tools widened in child, state retyped/removed, missing interface method, ambiguous overloads, a class listing `Bash`, non-exhaustive `match`. *verify_with: vitest*
+- All three examples check clean. *verify_with: vitest*
+
+### T04 — Datatypes → JSON Schema
+Map every Vision type to JSON Schema 2020-12 per §3.3: `text/markdown/code`, `number`, `bool`, `signal`, `embedding`, `blob<mime>`, `uri`, `ref<T>`, enums, closed `type` objects, lists, `doc` frontmatter schemas. Conservative subset for structured outputs (no recursion, no `oneOf` on outputs).
+- One test per type: emitted schema matches §3.3 and compiles in Ajv. *verify_with: vitest*
+- A valid and an invalid sample per type pass/fail Ajv as expected. *verify_with: vitest*
+
+### T05 — Class and program IR compiler
+AST → `ClassIR`, `ProgramIR` (Zod); method tables (vtables) with inheritance resolved; prompt chain parent→child; tool narrowing; skills/MCPs/hooks union; `contract.json`, A2A `card.json`; desugar `await approval`. Writes `.ultron/build/`.
+- Snapshot tests of IR, contract and card for `reviewers.vis`. *verify_with: vitest*
+- `StyleCritic`'s vtable resolves `review` to its override; its prompt is `Critic` + `StyleCritic`. *verify_with: vitest*
+- `await approval(x, by: g, ask: q)` compiles to `g.approve(subject: x, ask: q)`. *verify_with: vitest*
+
+### T06 — Drivers + Max-plan guard
+`AgentDriver` interface, `FakeDriver` (§6.1; passes every tool call through supplied hook callbacks), `SdkDriver` wrapping `query()`, `ANTHROPIC_API_KEY` refusal with `allowApiKey` opt-in (§5.3). Also defines the `SessionRunner` interface used by T09. Confirm SDK option names against current docs first.
+- Max-plan guard row of §6.2. *verify_with: vitest*
+- `FakeDriver` replays tool calls, structured output and each error subtype, calling hooks on every tool use. *verify_with: vitest*
+- `SdkDriver` passes options through unchanged (asserted on a stubbed `query`); no live call. *verify_with: vitest*
+
+### T07 — Tool allowlist + path guard
+`PreToolUse` callbacks (§4, §4.2): no-matcher tool allowlist; path guard (resolve + realpath + case fold; public/protected/private with Java-like `protected` (subclass or same package reads); workspace modes; `.ultron/` and transcripts denied); denial counter → `GuardViolation`; journal hook for every decision.
+- Access-modifier and tool-allowlist rows of §6.2, incl. subclass and same-package protected reads and `..`/absolute/symlink escapes. *verify_with: vitest*
+- Paths with spaces (temp dirs like `…\Anil Kumar ML\…`) work. *verify_with: vitest*
+- Six denials in one call raise `GuardViolation`. *verify_with: vitest*
+
+### T08 — Doc validator hook
+`PreToolUse` on Write/Edit for state files: parse would-be content (Edit applied in memory), validate frontmatter/JSON with T04 schemas, deny with Ajv errors.
+- Datatypes row of §6.2 (bad frontmatter denied, valid allowed, breaking Edit denied). *verify_with: vitest*
+
+### T09 — Objects + constructors + overloads
+`new` → `.agents/<C>/<id>/{public,protected,private}`, `object.json` (class, package, class chain, ctor, args, sessionId, classHash), state templates, overload choice by name set then Ajv (§4), `new C.factory(...)`, constructor prompt run through `SessionRunner`. Native method registry.
+- Objects/constructors row of §6.2 (dir tree, overload by shape, zero/two matches raise). *verify_with: vitest*
+- `new` on an abstract class refused at runtime too. *verify_with: vitest*
+
+### T10 — Session manager
+Implements `SessionRunner`: options per §5.3 (`cwd`, prompt chain + facts, `settingSources: []`, `disallowedTools`, `dontAsk`, hooks, in-process `ultron` MCP server for `commands:`), `resume` per call, input/output Ajv checks, up to 2 repairs, `ensures`, error mapping to `ErrorKind`, heartbeat, stall watchdog, `classHash` check, cost in INR.
+- Sessions and Contracts rows of §6.2. *verify_with: vitest*
+- Each SDK error subtype maps to the right `ErrorKind`; stall → one resume, second stall → `Stalled`. *verify_with: vitest*
+- `classHash` change refuses resume without `--rebind`. *verify_with: vitest*
+
+### T11 — Interpreter core
+Runs `ProgramIR`: `let`, assign, `if`, `while`, `for`, `match`, `fn`, `bind` + `--bind` override, interface dispatch, `try (rounds) … escalate` (with an `Escalator` interface), `raise`, `exec` runner (§5.4).
+- Inheritance/dispatch, try/escalate (stub escalator) and Exec rows of §6.2. *verify_with: vitest*
+- `hello.vis` and `reviewers.vis` run end to end on fake fixtures. *verify_with: vitest*
+
+### T12 — Journal + resume
+`journal.jsonl` per run (seq, iteration index, input hash, output); `resume` replays recorded effects without driver calls and goes live at the first unrecorded one; usage limit → exit 75.
+- Journal/resume row of §6.2. *verify_with: vitest*
+- A changed input hash on replay stops with a clear error instead of replaying stale output. *verify_with: vitest*
+
+### T13 — `parallel for` + write claims
+`parallel for x in xs (max: n)` per §4.1: concurrency cap (default 3), per-iteration errors, write-claim table in the path guard, `WriteConflict`, iteration index in the journal.
+- `parallel for` row of §6.2. *verify_with: vitest*
+
+### T14 — Gates
+`std/core.vis` `Gate`, `Decision`, `Verdict`; natives `HumanGate` (stdin; quitting pauses with exit 75, `resume` re-asks) and `AutoGate`.
+- Gates row of §6.2. *verify_with: vitest*
+
+### T15 — Escalation
+`Escalation` doc writer (every round with what it did), `FileEscalator`, `JiraEscalator` (REST, `JIRA_EMAIL` + `JIRA_API_TOKEN`, Bug vs Story, parent ESC-1, reopen a closed epic first). Implements T11's `Escalator` shape from §4.
+- `JiraEscalator` against a stubbed `fetch`: right project, parent, issue type; reopen first; missing env vars → clear error. *verify_with: vitest*
+- No live Jira call in tests; one live test issue only after owner approval (§6.3).
+
+### T16 — CLI
+`ultron check | build | run | resume | objects`, flags and exit codes per §5.5, plain text, no ANSI.
+- Exit codes per §5.5 on fixture programs. *verify_with: cli-output*
+- `--allow-api-key`, `--bind`, `--driver fake --fixtures` reach the runtime. *verify_with: vitest*
+
+### T17 — SDLC as a Vision program (V0 proof)
+`std/sdlc.vis`, `examples/sdlc/sdlc.vis`, plain-JS `toy-repo` with `node --test` (decision 21), fixtures for a pass run and a 3-round failure run.
+- SDLC e2e row of §6.2: pass run exits 0; failure run exits 3 with one escalation. *verify_with: cli-output*
+- A wave's tasks run through `parallel for` on the fake driver. *verify_with: vitest*
+- Live runs (`hello.vis`, then `sdlc.vis` with `HumanGate`) only after the owner approves a usage estimate (§6.3).
+
+## Notes for the owner
+- **No task cap or deadline** (owner, 2026-11-24): the 12-task cap and the 15–25 h / 2026-12-06 limits were lifted, so all 17 tasks stay.
+- **Self-hosting:** `sdlc.vis` needs waves 1–7, so self-hosting starts after V0, not from wave 3–4.
+- **MCPs per task:** T06/T10 read the Agent SDK docs (WebFetch or `claude-code-guide`); T15 may inspect ESC with the Atlassian MCP, read-only. Per spec §7.

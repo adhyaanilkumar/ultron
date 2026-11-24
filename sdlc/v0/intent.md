@@ -4,7 +4,7 @@ Author: adhyaanilkumar. Cycle: V0 (restart, 2026-11-24). Status: draft, awaiting
 ## How to use this file
 This says **what** to build and **why**, not how. Work in this order and stop for my review at each checkpoint:
 1. Read this file plus `docs/design-requirements.md` (lessons from the scrapped engine) and write `spec.md` with an MCP plan. **Stop for review.**
-2. Split `spec.md` into `tasks.md`, grouped into dependency waves (cap about 12 tasks). **Stop for review.**
+2. Split `spec.md` into `tasks.md`, grouped into dependency waves (no task cap; owner, 2026-11-24). **Stop for review.**
 3. Build one wave at a time. Each task gets its own subagent, branch, worktree, `plan.md` and tests. **Stop after each wave.**
 
 Ask whenever something is unclear or contradicts itself. Don't guess.
@@ -50,7 +50,7 @@ A **programming language for agents**, built the way OOP structured code in the 
 - **Later:** friday, jarvis, social-grid, personal-website as ultron programs.
 
 ## 4. Constraints
-- **Time:** all BUILD time from 2026-11-24 to 2026-12-06 (evenings, after MUST DO). About 15–25 hours in total.
+- **Time:** no fixed deadline or hour budget (owner, 2026-11-24: lifted the 2026-12-06 deadline and the 15–25 h budget). Work in evenings, after MUST DO.
 - **Budget:** ₹4,300 a month cap. Agent calls run on the Claude Max plan. State the INR cost before anything paid.
 - **Enforcement lives in runtime code**, never only in prompts. LLMs are probabilistic, so don't promise exact OOP semantics.
 - **Avoid Windows/git plumbing** (line endings, junctions, worktree internals) as a V0 dependency. That is what sank the old engine.

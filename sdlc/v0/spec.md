@@ -10,7 +10,7 @@ Reads: `sdlc/v0/intent.md` (§6 answers are final), `docs/design-requirements.md
 
 A Vision program declares agent classes, typed data, interfaces and a `program` body. ultron parses it, checks it, compiles each class to an intermediate form (IR) plus JSON Schema contracts, and runs each object as its own Claude Agent SDK session. Every rule (tools, file access, contracts, datatypes) is enforced by runtime code: schemas, SDK options and hook callbacks. Prompt text never carries a rule.
 
-### 1.1 Goals (V0, ~12 tasks, ~20 h)
+### 1.1 Goals (V0)
 | # | Goal | Proof |
 |---|---|---|
 | G1 | A Langium grammar and parser for `.vis` files | parser tests on all examples |
@@ -514,7 +514,7 @@ Owner permission (2026-11-24): spec and SDLC agents may use any available MCP se
 | Usage limits or stalls mid-run (L11, L16) | Journal + saved session ids; `ultron resume`; watchdog with one resume |
 | Accidental per-call API billing | Session manager refuses when `ANTHROPIC_API_KEY` is set unless `--allow-api-key` |
 | Live runs cost plan usage | Offline fake driver for all tests; live runs only with a stated estimate and owner approval |
-| Scope creep past ~20 h | Non-goals list; ~12 tasks; patterns, relationships, Bash/trusted and LSP deferred |
+| Scope creep | Non-goals list; 17 tasks in tasks.md; patterns, relationships, Bash/trusted and LSP deferred |
 | Self-hosting slips | Target: from wave 3–4, run `sdlc.vis` with real Planner/SpecWriter on the next small task; if the runtime is not ready, keep running the SDLC by hand |
 
 ---
