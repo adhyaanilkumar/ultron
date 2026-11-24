@@ -20,12 +20,12 @@ function field(schema: Json | undefined, name: string): Json {
 
 describe("schema compiler unit", () => {
   it("inlines named types without $ref and closes every object", () => {
-    const set = compileSchemas(parsed("type A {\n  x: text\n}\ntype B {\n  a: A\n  as: A[]\n}\n"));
+    const set = compileSchemas(parsed("type A {\n  x: text\n}\ntype B {\n  a: A\n  list: A[]\n}\n"));
     expect(set.diagnostics).toEqual([]);
     const b = set.types.B;
     expect(JSON.stringify(b)).not.toContain("$ref");
     expect(field(b, "a").additionalProperties).toBe(false);
-    expect((field(b, "as").items as Json).type).toBe("object");
+    expect((field(b, "list").items as Json).type).toBe("object");
   });
 
   it("only the top-level schema carries $schema", () => {
@@ -52,7 +52,9 @@ describe("schema compiler unit", () => {
   });
 
   it("a type that uses a broken type is omitted with a diagnostic", () => {
-    const set = compileSchemas(parsed("type Bad {\n  x: Missing\n}\ntype Uses {\n  b: Bad\n}\ntype Ok {\n  a: text\n}\n"));
+    const set = compileSchemas(
+      parsed("type Bad {\n  x: Missing\n}\ntype Uses {\n  b: Bad\n}\ntype Ok {\n  a: text\n}\n"),
+    );
     expect(set.types.Bad).toBeUndefined();
     expect(set.types.Uses).toBeUndefined();
     expect(set.types.Ok).toBeDefined();
@@ -85,8 +87,12 @@ describe("schema compiler unit", () => {
   });
 
   it("a default on a signal or list field is reported", () => {
-    const set = compileSchemas(parsed('type T {\n  s: signal = true\n  l: text[] = "x"\n}\n'));
-    expect(set.diagnostics.map((d) => d.code)).toEqual(["bad-default", "bad-default"]);
+    // One diagnostic per declaration: the first problem stops that declaration.
+    const set = compileSchemas(parsed('type S {\n  s: signal = true\n}\ntype L {\n  l: text[] = "x"\n}\n'));
+    expect(set.diagnostics.map((d) => [d.name, d.code])).toEqual([
+      ["S", "bad-default"],
+      ["L", "bad-default"],
+    ]);
   });
 
   it("typeRefSchema throws SchemaError naming the unknown type", () => {
