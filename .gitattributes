@@ -2,3 +2,4 @@
 *.pdf binary
 # Fixtures that must keep their exact bytes (BOM, U+2028) for lint-chars tests.
 tests/fixtures/lint-chars/bad/** -text
+sdlc/v0/lessons.md merge=union
