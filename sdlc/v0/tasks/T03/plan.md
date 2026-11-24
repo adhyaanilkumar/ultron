@@ -45,3 +45,8 @@ None planned.
 - `checkFile` on an unreadable file returns one `io` diagnostic; an internal failure in `check` returns one `internal` diagnostic. When the main file has syntax errors, `checkFile` returns only the `syntax` diagnostics (no semantic cascade).
 - Imported files are not semantically checked (each file is checked when it is the main module); only their syntax errors and unresolved imports are reported, with `file` set.
 - Not checked in V0 (no diagnostic code in the contract): constructor argument shapes at `new`, member names on `x.f` that do not exist, `raise` kinds, `exec` outside programs, `{{placeholders}}` in prompts.
+
+## Round 2 (tester d2aff7f: inheritance cycles, Bash rule forms)
+- **New codes:** `inheritance-cycle` (once per cycle, at the `extends` target of the checked file's first class or interface in it; inheritance rules are skipped for cyclic classes), `override-without-parent` (an `override` method that no parent class or interface declares; at the method name), `bind-not-implemented` (`bind I to C` where neither C nor an ancestor implements I, incl. super-interfaces; at C).
+- **Bash:** `bash-forbidden` now matches Bash in any spelling the SDK accepts: case-insensitive, padded, permission-rule forms `Bash(...)` and `Bash:*` (`/^\s*bash\s*(?:$|[(:])/i`). `Bashful` stays allowed.
+- **Speed and termination:** ancestor chains, interface closures and per-class interface lists are iterative (visited sets) and memoized; memoized chains are copied before `reverse()`. A 2000-class chain checks in well under 2 s (unit test times `check()` only; parsing 2000 classes alone can take about 2 s under a loaded parallel run).

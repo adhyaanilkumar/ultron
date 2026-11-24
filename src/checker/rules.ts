@@ -24,6 +24,8 @@ const STRINGY = new Set(["text", "markdown", "code", "uri", "embedding", "blob"]
 const COMPARE = new Set(["==", "!=", "<", "<=", ">", ">="]);
 /** Free functions that take positional args (spec 3.2 notes). */
 const PREDICATES = new Set(["exists", "valid"]);
+/** Bash in any spelling the SDK would accept: `Bash`, `bash`, `Bash(npm test)`, `Bash:*`, padded. */
+const BASH = /^\s*bash\s*(?:$|[(:])/i;
 
 type Ty =
   | { k: "unknown" }
@@ -63,6 +65,9 @@ export class Checker {
   private readonly names = new Map<string, Node>();
   private readonly enumValues = new Map<string, Node[]>();
   private readonly moduleOf = new Map<Node, ModuleInfo>();
+  private readonly chains = new Map<Node, Node[]>();
+  private readonly closures = new Map<Node, Set<Node>>();
+  private readonly ifaceMemo = new Map<Node, Node[]>();
 
   constructor(
     private readonly main: ModuleInfo,
@@ -89,6 +94,7 @@ export class Checker {
   run(): Diagnostic[] {
     const decls = arr(this.main.ast, "decls");
     this.duplicates(decls, (d) => [str(d, "name"), propPos(d, "name")], "declaration");
+    this.checkCycles(decls);
     for (const d of decls) {
       switch (d.$type) {
         case "Enum":
@@ -224,40 +230,103 @@ export class Checker {
     return this.resolve(ref(a, "parent"), "Agent");
   }
 
-  /** The class and its ancestors, nearest first; stops at a cycle or an unknown parent. */
-  private chain(a: Node): Node[] {
+  /**
+   * The class and its ancestors, nearest first; stops before a class already in the chain (a cycle) or at an
+   * unknown parent. Iterative and memoized; callers must not mutate the result.
+   */
+  private chain(a: Node): readonly Node[] {
+    const hit = this.chains.get(a);
+    if (hit) return hit;
     const out: Node[] = [];
-    for (let c: Node | undefined = a; c && !out.includes(c); c = this.parentOf(c)) out.push(c);
+    const seen = new Set<Node>();
+    for (let c: Node | undefined = a; c && !seen.has(c); c = this.parentOf(c)) {
+      seen.add(c);
+      out.push(c);
+    }
+    this.chains.set(a, out);
     return out;
+  }
+
+  /** True when following `extends` from the class leads back to it. */
+  private onCycle(a: Node): boolean {
+    const c = this.chain(a);
+    const last = c[c.length - 1];
+    return !!last && this.parentOf(last) === a;
   }
 
   private members(a: Node, type: string): Node[] {
     return arr(a, "members").filter((m) => m.$type === type);
   }
 
-  /** Interfaces implemented by the class or its ancestors, with their super-interfaces. */
-  private interfacesOf(a: Node): Node[] {
-    const out: Node[] = [];
-    const add = (i: Node | undefined) => {
-      if (!i || out.includes(i)) return;
-      out.push(i);
-      for (const s of refs(i, "supers")) add(this.resolve(s, "Interface"));
-    };
-    for (const c of this.chain(a)) for (const r of refs(c, "ifaces")) add(this.resolve(r, "Interface"));
+  /** The interface and every interface reachable through `extends` (iterative, memoized, cycle-safe). */
+  private superClosure(i: Node): ReadonlySet<Node> {
+    const hit = this.closures.get(i);
+    if (hit) return hit;
+    const out = new Set<Node>([i]);
+    const stack = [i];
+    while (stack.length > 0) {
+      const x = stack.pop() as Node;
+      for (const s of refs(x, "supers")) {
+        const t = this.resolve(s, "Interface");
+        if (t && !out.has(t)) {
+          out.add(t);
+          stack.push(t);
+        }
+      }
+    }
+    this.closures.set(i, out);
     return out;
   }
 
+  /** Interfaces implemented by the class or its ancestors, with their super-interfaces. */
+  private interfacesOf(a: Node): Node[] {
+    const hit = this.ifaceMemo.get(a);
+    if (hit) return hit;
+    const out = new Set<Node>();
+    for (const c of this.chain(a)) {
+      for (const r of refs(c, "ifaces")) {
+        const i = this.resolve(r, "Interface");
+        if (i) for (const x of this.superClosure(i)) out.add(x);
+      }
+    }
+    const list = [...out];
+    this.ifaceMemo.set(a, list);
+    return list;
+  }
+
   private interfaceMethods(i: Node): Node[] {
-    const out: Node[] = [];
-    const seen: Node[] = [];
-    const walk = (x: Node | undefined) => {
-      if (!x || seen.includes(x)) return;
-      seen.push(x);
-      out.push(...arr(x, "methods"));
-      for (const s of refs(x, "supers")) walk(this.resolve(s, "Interface"));
-    };
-    walk(i);
-    return out;
+    return [...this.superClosure(i)].flatMap((x) => arr(x, "methods"));
+  }
+
+  /** `inheritance-cycle`, once per cycle, at the `extends` target of the main module's first class in it. */
+  private checkCycles(decls: Node[]): void {
+    const covered = new Set<Node>();
+    for (const d of decls) {
+      if (covered.has(d)) continue;
+      if (is(d, "Agent") && this.onCycle(d)) {
+        for (const c of this.chain(d)) covered.add(c);
+        const target = ref(d, "parent");
+        this.report(
+          "inheritance-cycle",
+          target?.pos ?? propPos(d, "name"),
+          `Class '${str(d, "name")}' inherits from itself through ${this.chain(d)
+            .map((c) => str(c, "name"))
+            .join(" -> ")}.`,
+        );
+      } else if (is(d, "Interface")) {
+        const back = refs(d, "supers").find((s) => {
+          const t = this.resolve(s, "Interface");
+          return !!t && this.superClosure(t).has(d);
+        });
+        if (!back) continue;
+        for (const x of this.superClosure(d)) if (this.superClosure(x).has(d)) covered.add(x);
+        this.report(
+          "inheritance-cycle",
+          back.pos,
+          `Interface '${str(d, "name")}' extends itself through '${back.text}'.`,
+        );
+      }
+    }
   }
 
   /** The `tools:` setting of a class and its string items (undefined items when the value is not a list). */
@@ -304,19 +373,22 @@ export class Checker {
     const parentRef = ref(a, "parent");
     if (parentRef) this.resolveOrReport(parentRef, "class", "Agent");
     for (const r of refs(a, "ifaces")) this.resolveOrReport(r, "interface", "Interface");
-    const parent = this.parentOf(a);
+    // In a cycle the inheritance rules have no root to compare against; inheritance-cycle reports it.
+    const parent = this.onCycle(a) ? undefined : this.parentOf(a);
 
     // Bash (decision 20) and tool narrowing (spec 4).
     const own = this.tools(a);
     for (const item of own?.items ?? []) {
-      if (this.toolName(item) === "Bash") {
+      if (BASH.test(this.toolName(item) ?? "")) {
         this.report("bash-forbidden", nodePos(item), `Class '${name}' lists Bash; no class may use Bash in V0.`);
       }
     }
     if (own?.items && parent) {
-      const inherited = this.chain(parent)
-        .map((c) => this.tools(c))
-        .find((t) => t);
+      let inherited: { setting: Node; items: Node[] | undefined } | undefined;
+      for (const c of this.chain(parent)) {
+        inherited = this.tools(c);
+        if (inherited) break;
+      }
       if (inherited?.items) {
         const allowed = new Set(inherited.items.map((i) => this.toolName(i)));
         const extra = own.items.map((i) => this.toolName(i)).filter((t) => t !== undefined && !allowed.has(t));
@@ -396,7 +468,13 @@ export class Checker {
         ...ifaces.flatMap((i) => this.interfaceMethods(i).filter((x) => str(x, "name") === mName)),
       ];
       const differs = expected.find((e) => this.signature(e) !== sig);
-      if (differs) {
+      if (flag(m, "override") && expected.length === 0) {
+        this.report(
+          "override-without-parent",
+          propPos(m, "name"),
+          `Method '${mName}' is marked override, but no parent class or interface declares it.`,
+        );
+      } else if (differs) {
         this.report(
           "signature-mismatch",
           propPos(m, "name"),
@@ -408,7 +486,7 @@ export class Checker {
     if (flag(a, "abstract")) return;
     // A concrete class implements every inherited abstract method and every interface method.
     const table = new Map<string, Node>();
-    for (const c of this.chain(a).reverse()) {
+    for (const c of [...this.chain(a)].reverse()) {
       for (const m of this.members(c, "Method")) {
         const mName = str(m, "name");
         if (mName) table.set(mName, m);
@@ -443,7 +521,7 @@ export class Checker {
     const ensures = arr(m, "ensures");
     if (ensures.length === 0) return;
     const scope = new Scope();
-    for (const c of this.chain(a).reverse()) {
+    for (const c of [...this.chain(a)].reverse()) {
       for (const s of this.members(c, "StateDecl")) scope.define(str(s, "name"), this.tyOf(obj(s, "type")));
     }
     for (const p of arr(m, "params")) scope.define(str(p, "name"), this.tyOf(obj(p, "type")));
@@ -457,8 +535,16 @@ export class Checker {
     const scope = new Scope();
     for (const prm of this.params(p)) scope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
     for (const b of arr(p, "binds")) {
-      this.resolveOrReport(ref(b, "iface"), "interface", "Interface");
-      this.resolveOrReport(ref(b, "cls"), "class", "Agent");
+      const iface = this.resolveOrReport(ref(b, "iface"), "interface", "Interface");
+      const clsRef = ref(b, "cls");
+      const cls = this.resolveOrReport(clsRef, "class", "Agent");
+      if (iface && cls && clsRef && !this.interfacesOf(cls).includes(iface)) {
+        this.report(
+          "bind-not-implemented",
+          clsRef.pos,
+          `Class '${clsRef.text}' does not implement interface '${str(iface, "name")}', so it cannot be bound to it.`,
+        );
+      }
     }
     const fns = new Map<string, Node>();
     const fnList = arr(p, "fns");
