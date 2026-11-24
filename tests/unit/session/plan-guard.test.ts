@@ -67,7 +67,7 @@ describe("assertPlanAuth", () => {
       ["anthropic_auth_token", TOKEN],
       ["Anthropic_Auth_Token", TOKEN],
       ["anthropic_api_key", KEY],
-    ]) {
+    ] as const) {
       expect(() => assertPlanAuth({ platform: "win32", env: { [name]: "secret-v" } }), name).toThrow(
         `${canon} is set, so this session would bill per call.`,
       );
