@@ -37,6 +37,7 @@ Reads: `sdlc/v0/tasks.md` T01, `sdlc/v0/spec.md` §5.6, §6, §8; `docs/design-r
 - lint-chars also scans `reference/`.
 - `biome.json` excludes `**/*.md` (Biome 2.6 formats Markdown by default and flagged the SDLC docs) and `.claude/`.
 - `.gitattributes` also marks `*.pdf binary`; `.gitignore` also ignores `*.log`.
+- Round 2 (tester found 2026-13-01, 2026-02-30, 2026-11-00 accepted): `isoDate` in `src/facts.ts` now also checks a real calendar date (UTC `Date` round-trip); unit test added in `tests/unit/facts.test.ts`.
 
 ## Langium
 No grammar exists until T02. `langium-config.json` and the dev deps are in place, but `npm run build` runs only `tsc` for now. T02 adds `src/language/vision.langium` and changes `build` to `langium generate && tsc`. (Documented here and in CLAUDE.md.)

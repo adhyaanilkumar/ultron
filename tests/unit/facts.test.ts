@@ -2,7 +2,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { loadFacts } from "../../src/facts.js";
+import { FactsSchema, loadFacts } from "../../src/facts.js";
 
 describe("loadFacts", () => {
   it("loads reference/facts.yaml with a date and model aliases", () => {
@@ -14,6 +14,15 @@ describe("loadFacts", () => {
     expect(facts.inr.usd_rate).toBeGreaterThan(0);
     expect(facts.jira.project).toBe("ESC");
     expect(facts.jira.epic).toBe("ESC-1");
+  });
+
+  it("rejects dates that are not real calendar dates", () => {
+    for (const bad of ["2026-13-01", "2026-02-30", "2026-11-00", "2025-02-29"]) {
+      expect(FactsSchema.shape.date.safeParse(bad).success, bad).toBe(false);
+    }
+    for (const good of ["2026-11-24", "2024-02-29", "2026-12-31"]) {
+      expect(FactsSchema.shape.date.safeParse(good).success, good).toBe(true);
+    }
   });
 
   it("rejects a facts file without date:", () => {
