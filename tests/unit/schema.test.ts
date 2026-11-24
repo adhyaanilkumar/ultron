@@ -1,6 +1,6 @@
 // Developer unit tests for src/compiler/schema.ts (T04). Acceptance tests live in tests/acceptance/T04.
 import { describe, expect, it } from "vitest";
-import { compileSchemas, SchemaError, typeRefSchema } from "../../src/compiler/schema.js";
+import { compileSchemas, REF_PATTERN, SchemaError, typeRefSchema } from "../../src/compiler/schema.js";
 import { parseString } from "../../src/language/parse.js";
 
 type Json = Record<string, unknown>;
@@ -19,13 +19,51 @@ function field(schema: Json | undefined, name: string): Json {
 }
 
 describe("schema compiler unit", () => {
-  it("inlines named types without $ref and closes every object", () => {
-    const set = compileSchemas(parsed("type A {\n  x: text\n}\ntype B {\n  a: A\n  list: A[]\n}\n"));
+  it("emits each named type once under $defs and refers to it with local $refs (both modes)", () => {
+    for (const mode of ["validate", "output"] as const) {
+      const set = compileSchemas(parsed("type A {\n  x: text\n}\ntype B {\n  a: A\n  list: A[]\n}\n"), { mode });
+      expect(set.diagnostics).toEqual([]);
+      const b = set.types.B as Json;
+      expect(field(b, "a")).toEqual({ $ref: "#/$defs/A" });
+      expect(field(b, "list").items).toEqual({ $ref: "#/$defs/A" });
+      expect(Object.keys(b.$defs as Json)).toEqual(["A"]);
+      expect(((b.$defs as Record<string, Json>).A as Json).additionalProperties).toBe(false);
+    }
+  });
+
+  it("a type with no named dependencies has no $defs", () => {
+    const set = compileSchemas(parsed("type A {\n  x: text\n}\n"));
+    expect(set.types.A?.$defs).toBeUndefined();
+  });
+
+  it("$defs hold the transitive closure, sorted, and no unused types", () => {
+    const set = compileSchemas(
+      parsed("type C {\n  x: text\n}\ntype B {\n  c: C\n}\ntype A {\n  b: B\n}\ntype Unused {\n  y: text\n}\n"),
+    );
+    expect(Object.keys(set.types.A?.$defs as Json)).toEqual(["B", "C"]);
+  });
+
+  it("a diamond chain 40 deep compiles in linear size", () => {
+    const lines: string[] = [];
+    for (let i = 0; i < 40; i++) lines.push(`type T${i} {\n  a: T${i + 1}\n  b: T${i + 1}\n}`);
+    lines.push("type T40 {\n  leaf: text\n}");
+    const set = compileSchemas(parsed(`${lines.join("\n")}\n`));
     expect(set.diagnostics).toEqual([]);
-    const b = set.types.B;
-    expect(JSON.stringify(b)).not.toContain("$ref");
-    expect(field(b, "a").additionalProperties).toBe(false);
-    expect((field(b, "list").items as Json).type).toBe("object");
+    expect(JSON.stringify(set.types.T0).length).toBeLessThan(20000);
+  });
+
+  it("a field doc on a named-type field sits beside its $ref", () => {
+    const set = compileSchemas(parsed("type A {\n  x: text\n}\ntype B {\n  /// The A.\n  a: A\n}\n"));
+    expect(field(set.types.B, "a")).toEqual({ $ref: "#/$defs/A", description: "The A." });
+  });
+
+  it("typeRefSchema of a named type inlines the root and keeps deps in $defs", () => {
+    const ast = parsed("type A {\n  x: text\n}\ntype B {\n  a: A\n}\ninterface I {\n  get() -> B\n}\n");
+    const iface = (ast.decls as unknown as Json[])[2] as Json;
+    const sig = (iface.methods as Json[])[0] as Json;
+    const s = typeRefSchema(sig.result as never, ast);
+    expect(s.type).toBe("object");
+    expect(Object.keys(s.$defs as Json)).toEqual(["A"]);
   });
 
   it("only the top-level schema carries $schema", () => {
@@ -73,6 +111,65 @@ describe("schema compiler unit", () => {
     const set = compileSchemas(parsed("doc S {\n  t: text\n}\ntype T {\n  s: S\n}\n"));
     expect(field(set.types.T, "s").type).toBe("string");
     expect(field(set.types.T, "s").pattern).toBeDefined();
+  });
+
+  describe("ref<T> pattern", () => {
+    const good = [
+      "vis://Planner/p1/public/spec.md",
+      "vis://Planner/p-1/protected/notes/v1.2/a.b.md",
+      "vis://pkg.Planner/p1/private/.hidden",
+      "vis://Planner/p1/public/..x/...",
+    ];
+    const bad = [
+      "vis://Planner/p1/public/../private/secret.md",
+      "vis://Planner/p1/public/./a.md",
+      "vis://Planner/p1/public/a/.",
+      "vis://Planner/./public/a.md",
+      "vis://Planner/../public/a.md",
+      "vis://Planner/p1/public/a//b.md",
+      "vis://Planner/p1/public/a\\..\\b.md",
+      "vis://Planner/p1/public/%2e%2e/private/a.md",
+      "vis://Planner/p1/public/a b.md",
+      "vis://Planner/p1/public/a.md\n",
+    ];
+    const regex = new RegExp(REF_PATTERN, "u");
+    it.each(good)("accepts %s", (uri) => {
+      expect(regex.test(uri)).toBe(true);
+    });
+    it.each(bad)("rejects %j", (uri) => {
+      expect(regex.test(uri)).toBe(false);
+    });
+
+    it("uses no lookaround, backreferences or word boundaries (structured-output regex subset)", () => {
+      expect(REF_PATTERN).not.toMatch(/\(\?[=!<]|\\[1-9bB]/);
+    });
+
+    it("output and validate modes share the pattern", () => {
+      const src = "doc S {\n  t: text\n}\ntype W {\n  r: ref<S>\n}\n";
+      expect(field(compileSchemas(parsed(src)).types.W, "r").pattern).toBe(REF_PATTERN);
+      expect(field(compileSchemas(parsed(src), { mode: "output" }).types.W, "r").pattern).toBe(REF_PATTERN);
+    });
+  });
+
+  it.each(["__proto__", "constructor", "prototype", "toString", "hasOwnProperty"])(
+    "a field named %s is an own property and validates",
+    (name) => {
+      const set = compileSchemas(parsed(`type T {\n  ${name}: text\n  n: number\n}\n`));
+      expect(set.diagnostics).toEqual([]);
+      const t = set.types.T as Json;
+      const round = JSON.parse(JSON.stringify(t)) as Json;
+      expect(Object.keys(round.properties as Json)).toEqual([name, "n"]);
+      expect(round.required).toEqual([name, "n"]);
+      expect(Object.hasOwn(t.properties as Json, name)).toBe(true);
+    },
+  );
+
+  it.each(["__proto__", "constructor", "prototype"])("a type named %s lands as an own key of types", (name) => {
+    const set = compileSchemas(parsed(`type ${name} {\n  a: text\n}\ntype U {\n  x: ${name}\n}\n`));
+    expect(set.diagnostics).toEqual([]);
+    expect(Object.hasOwn(set.types, name)).toBe(true);
+    expect(Object.keys(set.types)).toEqual([name, "U"]);
+    expect(Object.hasOwn(set.types.U?.$defs as Json, name)).toBe(true);
   });
 
   it("an agent or interface used as a field value is a string handle", () => {
