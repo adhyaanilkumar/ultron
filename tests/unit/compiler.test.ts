@@ -3,6 +3,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { statePathProblem } from "../../src/compiler/classes.js";
 import { ClassIRSchema, compile, ProgramIRSchema, writeBuild } from "../../src/compiler/index.js";
 import { typeRefSchema } from "../../src/compiler/schema.js";
 import type { Agent, Method } from "../../src/language/generated/ast.js";
@@ -186,5 +187,40 @@ describe("IR compiler unit", () => {
     expect(outside.diagnostics.map((d) => d.code)).toContain("package-outside-root");
     const none = compile(parse("x.vis"));
     expect(none.diagnostics).toEqual([expect.objectContaining({ code: "no-package", severity: "warning" })]);
+  });
+
+  it("statePathProblem allows only plain name segments and no device names", () => {
+    for (const ok of ["a.md", "notes/run-1_final.v2.md", "console.md", "con1.md", "comma.md", "a/b/c.json"]) {
+      expect(statePathProblem(ok), ok).toBeUndefined();
+    }
+    const bad = ["x.md.", "x.md ", "my dir/x.md", "nul", "CON", "logs/aux.md", "com1.json", "Lpt9.txt", "prn.a.b"];
+    bad.push("%2e/x.md", `x${String.fromCharCode(1)}.md`, ".hidden", "a..b", "a/", "xé.md", "a\tb");
+    for (const b of bad) expect(statePathProblem(b), JSON.stringify(b)).toBeDefined();
+  });
+
+  it("a state name that makes a device file name is an error too", () => {
+    const r = compiled(`agent S {\n  private state con: markdown\n}\n`);
+    expect(r.diagnostics.map((d) => d.code)).toContain("bad-state-path");
+  });
+
+  it("state files must not clash case-insensitively within one access dir, inherited ones included", () => {
+    const codes = (src: string) => compiled(src).diagnostics.map((d) => d.code);
+    expect(codes(`agent S {\n  private state a: markdown\n  private state b: markdown at "A.md"\n}\n`)).toContain(
+      "state-path-clash",
+    );
+    expect(
+      codes(
+        `agent P {\n  private state a: markdown\n}\nagent C extends P {\n  private state b: markdown at "a.md"\n}\n`,
+      ),
+    ).toEqual(["state-path-clash"]);
+    expect(
+      codes(`agent P {\n  private state a: markdown\n}\nagent C extends P {\n  private state b: markdown\n}\n`),
+    ).toEqual([]);
+    expect(codes(`agent S {\n  private state a: markdown\n  public state b: markdown at "a.md"\n}\n`)).toEqual([]);
+    // A clash in the parent is reported once, on the parent.
+    const r = compiled(
+      `agent P {\n  private state a: markdown\n  private state b: markdown at "a.md"\n}\nagent C extends P {\n}\n`,
+    );
+    expect(r.diagnostics.filter((d) => d.code === "state-path-clash").map((d) => d.name)).toEqual(["P.b"]);
   });
 });
