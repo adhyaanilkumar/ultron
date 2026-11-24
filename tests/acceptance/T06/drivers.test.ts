@@ -457,7 +457,8 @@ describe("SdkDriver with an injected stub query()", () => {
 
   it("passes prompt and options through unchanged (same hooks object, same callbacks)", async () => {
     const hook = async () => ({});
-    const hooks = { PreToolUse: [{ hooks: [hook] }] };
+    // onFailure "block": a fail-closed guard config (round 1, see round1.test.ts) must pass through unchanged.
+    const hooks = { PreToolUse: [{ hooks: [hook], onFailure: "block" }] };
     const options = {
       cwd: tempCwd(),
       resume: "sess-prev",
