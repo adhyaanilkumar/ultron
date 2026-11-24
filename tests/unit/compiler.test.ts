@@ -158,7 +158,7 @@ describe("IR compiler unit", () => {
     "/x.md",
     "C:/x.md",
     "c:x.md",
-    "a\..\x.md",
+    String.raw`a\..\x.md`,
     "./x.md",
     "a//x.md",
     "",
