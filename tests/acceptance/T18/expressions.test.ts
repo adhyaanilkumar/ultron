@@ -220,6 +220,16 @@ describe("T18 nesting limit: parentheses count", () => {
     const res = await parseText(prog(`let y = a${" and a or a".repeat(2000)}`));
     expect(res.diagnostics, fmt(res.diagnostics).slice(0, 500)).toEqual([]);
   });
+  // Round 1 tester finding: a finished `not` must stop counting toward the nesting limit at the end of its
+  // statement, so flat statements keep T02's "no limit" contract.
+  it("200 flat expression statements starting with `not` have no limit", async () => {
+    const res = await parseText(prog("not a\n".repeat(200)));
+    expect(res.diagnostics, fmt(res.diagnostics).slice(0, 500)).toEqual([]);
+  });
+  it("200 flat statements alternating `not a` and `a.run()` have no limit", async () => {
+    const res = await parseText(prog("not a\na.run()\n".repeat(100)));
+    expect(res.diagnostics, fmt(res.diagnostics).slice(0, 500)).toEqual([]);
+  });
 });
 
 describe("T18 malformed expressions give diagnostics and never throw", () => {
