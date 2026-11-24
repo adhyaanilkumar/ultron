@@ -91,6 +91,15 @@ describe("`not` runs count toward the nesting limit", () => {
     const deep = `let y = ${"not (".repeat(40)}a${")".repeat(40)}`;
     expect(parseString(prog(deep)).diagnostics[0]?.message).toMatch(/Nesting too deep/);
   });
+  it("flat `not` expression statements have no limit (a run ends at any other token)", () => {
+    expect(parseString(prog("not a\n".repeat(200))).diagnostics).toEqual([]);
+    expect(parseString(prog("not a.b < c\n(not a)\n".repeat(100))).diagnostics).toEqual([]);
+    expect(parseString(prog(`let y = [${"not a, ".repeat(200)}a]`)).diagnostics).toEqual([]);
+  });
+  it("`not [` chains still count", () => {
+    const deep = `let y = ${"not [".repeat(40)}a${"]".repeat(40)}`;
+    expect(parseString(prog(deep)).diagnostics[0]?.message).toMatch(/Nesting too deep/);
+  });
 });
 
 describe("`to` is a soft keyword (T04: `Edge { to: ... }`)", () => {
