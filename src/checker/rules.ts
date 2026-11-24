@@ -25,6 +25,8 @@ const COMPARE = new Set(["==", "!=", "<", "<=", ">", ">="]);
 /** Free functions that take positional args (spec 3.2 notes). */
 const PREDICATES = new Set(["exists", "valid"]);
 /** Bash in any spelling the SDK would accept: `Bash`, `bash`, `Bash(npm test)`, `Bash:*`, padded. */
+/** Settings whose value must be a flat list of strings. */
+const LIST_SETTINGS = new Set(["tools", "skills", "mcps", "hooks"]);
 const BASH = /^\s*bash\s*(?:$|[(:])/i;
 
 type Ty =
@@ -55,6 +57,8 @@ interface Ctx {
   fns: Map<string, Node>;
   /** The class whose `ensures` is being checked, if any. */
   agent?: Node;
+  /** The program's `bind I to C` pairs (interface -> class), used by `new I(...)`. */
+  binds?: Map<Node, Node>;
 }
 
 type Kind = { t: "p"; name: string } | { t: "e"; enums: Node[] };
@@ -68,6 +72,8 @@ export class Checker {
   private readonly chains = new Map<Node, Node[]>();
   private readonly closures = new Map<Node, Set<Node>>();
   private readonly ifaceMemo = new Map<Node, Node[]>();
+  private readonly memberMemo = new Map<Node, Map<string, Node[]>>();
+  private readonly tableMemo = new Map<Node, Map<string, Node>>();
 
   constructor(
     private readonly main: ModuleInfo,
@@ -240,11 +246,23 @@ export class Checker {
     const out: Node[] = [];
     const seen = new Set<Node>();
     for (let c: Node | undefined = a; c && !seen.has(c); c = this.parentOf(c)) {
+      // An ancestor whose chain is known and ends at a root (no cycle) completes this chain in one step.
+      const known = this.chains.get(c);
+      if (known && this.rooted(known)) {
+        out.push(...known);
+        break;
+      }
       seen.add(c);
       out.push(c);
     }
     this.chains.set(a, out);
     return out;
+  }
+
+  /** True when a chain ends at a class with no (known) parent, i.e. it has no cycle. */
+  private rooted(chain: readonly Node[]): boolean {
+    const last = chain[chain.length - 1];
+    return !last || !this.parentOf(last);
   }
 
   /** True when following `extends` from the class leads back to it. */
@@ -255,7 +273,48 @@ export class Checker {
   }
 
   private members(a: Node, type: string): Node[] {
-    return arr(a, "members").filter((m) => m.$type === type);
+    const key = `${type}`;
+    let byType = this.memberMemo.get(a);
+    if (!byType) {
+      byType = new Map();
+      this.memberMemo.set(a, byType);
+    }
+    let list = byType.get(key);
+    if (!list) {
+      list = arr(a, "members").filter((m) => m.$type === type);
+      byType.set(key, list);
+    }
+    return list;
+  }
+
+  /** The interfaces a class declares itself, with their super-interfaces. */
+  private ownInterfaces(c: Node, into: Set<Node>): void {
+    for (const r of refs(c, "ifaces")) {
+      const i = this.resolve(r, "Interface");
+      if (i) for (const x of this.superClosure(i)) into.add(x);
+    }
+  }
+
+  /** Name -> method, root first so overrides win (the class's effective method table). */
+  private methodTable(a: Node): ReadonlyMap<string, Node> {
+    const hit = this.tableMemo.get(a);
+    if (hit) return hit;
+    const chain = this.chain(a);
+    const rooted = this.rooted(chain);
+    let table = new Map<string, Node>();
+    for (const c of [...chain].reverse()) {
+      if (rooted && this.tableMemo.has(c)) continue;
+      const parent = this.parentOf(c);
+      const base = rooted && parent ? this.tableMemo.get(parent) : undefined;
+      if (base) table = new Map(base);
+      for (const m of this.members(c, "Method")) {
+        const mName = str(m, "name");
+        if (mName) table.set(mName, m);
+      }
+      if (rooted) this.tableMemo.set(c, table);
+    }
+    this.tableMemo.set(a, table);
+    return table;
   }
 
   /** The interface and every interface reachable through `extends` (iterative, memoized, cycle-safe). */
@@ -282,16 +341,24 @@ export class Checker {
   private interfacesOf(a: Node): Node[] {
     const hit = this.ifaceMemo.get(a);
     if (hit) return hit;
-    const out = new Set<Node>();
-    for (const c of this.chain(a)) {
-      for (const r of refs(c, "ifaces")) {
-        const i = this.resolve(r, "Interface");
-        if (i) for (const x of this.superClosure(i)) out.add(x);
-      }
+    const chain = this.chain(a);
+    if (!this.rooted(chain)) {
+      // A chain into a cycle: compute directly, memoize only this class.
+      const out = new Set<Node>();
+      for (const c of chain) this.ownInterfaces(c, out);
+      const list = [...out];
+      this.ifaceMemo.set(a, list);
+      return list;
     }
-    const list = [...out];
-    this.ifaceMemo.set(a, list);
-    return list;
+    // Rooted chain: build each class's list from its parent's, root first (linear in the chain length).
+    for (const c of [...chain].reverse()) {
+      if (this.ifaceMemo.has(c)) continue;
+      const parent = this.parentOf(c);
+      const out = new Set<Node>(parent ? this.ifaceMemo.get(parent) : []);
+      this.ownInterfaces(c, out);
+      this.ifaceMemo.set(c, [...out]);
+    }
+    return this.ifaceMemo.get(a) ?? [];
   }
 
   private interfaceMethods(i: Node): Node[] {
@@ -329,19 +396,60 @@ export class Checker {
     }
   }
 
-  /** The `tools:` setting of a class and its string items (undefined items when the value is not a list). */
-  private tools(a: Node): { setting: Node; items: Node[] | undefined } | undefined {
+  /** The `tools:` setting of a class and its names (undefined names when the value is not a flat string list). */
+  private tools(a: Node): { setting: Node; names: string[] | undefined } | undefined {
     const setting = this.members(a, "Setting").find((s) => str(s, "key") === "tools");
     if (!setting) return undefined;
-    const value = obj(setting, "value");
-    if (!is(value, "ListLit")) return { setting, items: undefined };
-    return { setting, items: arr(value, "items") };
+    return { setting, names: this.stringList(obj(setting, "value")) };
+  }
+
+  /** The strings of a flat list of string literals, else undefined. */
+  private stringList(value: Node | undefined): string[] | undefined {
+    if (!is(value, "ListLit")) return undefined;
+    const items = arr(value, "items");
+    const names = items.map((i) => this.toolName(i));
+    return names.every((n): n is string => n !== undefined) ? names : undefined;
   }
 
   private toolName(item: Node): string | undefined {
     if (!is(item, "StringLit")) return undefined;
     const v = str(item, "value");
     return v?.startsWith('"') && v.endsWith('"') && v.length >= 2 ? v.slice(1, -1) : v;
+  }
+
+  /** Every string literal anywhere inside a setting value (lists and objects at any depth; iterative). */
+  private stringsIn(value: Node | undefined): Node[] {
+    const out: Node[] = [];
+    const stack = value ? [value] : [];
+    while (stack.length > 0) {
+      const n = stack.pop() as Node;
+      if (is(n, "StringLit")) out.push(n);
+      else if (is(n, "ListLit")) stack.push(...[...arr(n, "items")].reverse());
+      else if (is(n, "ObjectLit"))
+        stack.push(
+          ...arr(n, "entries")
+            .map((e) => obj(e, "value"))
+            .filter((v): v is Node => !!v)
+            .reverse(),
+        );
+    }
+    return out;
+  }
+
+  /** `tools`, `skills`, `mcps`, `hooks` must each be a flat list of strings. */
+  private checkSettings(a: Node): void {
+    for (const setting of this.members(a, "Setting")) {
+      const key = str(setting, "key");
+      if (!key || !LIST_SETTINGS.has(key)) continue;
+      const value = obj(setting, "value");
+      if (!this.stringList(value)) {
+        this.report(
+          "bad-setting",
+          nodePos(value ?? setting),
+          `'${key}' must be a flat list of strings, e.g. ["Read"].`,
+        );
+      }
+    }
   }
 
   private findState(a: Node, name: string, from = 0): { state: Node; owner: Node } | undefined {
@@ -377,21 +485,22 @@ export class Checker {
     const parent = this.onCycle(a) ? undefined : this.parentOf(a);
 
     // Bash (decision 20) and tool narrowing (spec 4).
+    this.checkSettings(a);
     const own = this.tools(a);
-    for (const item of own?.items ?? []) {
+    for (const item of this.stringsIn(obj(own?.setting, "value"))) {
       if (BASH.test(this.toolName(item) ?? "")) {
         this.report("bash-forbidden", nodePos(item), `Class '${name}' lists Bash; no class may use Bash in V0.`);
       }
     }
-    if (own?.items && parent) {
-      let inherited: { setting: Node; items: Node[] | undefined } | undefined;
+    if (own?.names && parent) {
+      let inherited: { setting: Node; names: string[] | undefined } | undefined;
       for (const c of this.chain(parent)) {
         inherited = this.tools(c);
         if (inherited) break;
       }
-      if (inherited?.items) {
-        const allowed = new Set(inherited.items.map((i) => this.toolName(i)));
-        const extra = own.items.map((i) => this.toolName(i)).filter((t) => t !== undefined && !allowed.has(t));
+      if (inherited?.names) {
+        const allowed = new Set(inherited.names);
+        const extra = own.names.filter((t) => !allowed.has(t));
         if (extra.length > 0) {
           this.report(
             "tools-widened",
@@ -485,13 +594,7 @@ export class Checker {
 
     if (flag(a, "abstract")) return;
     // A concrete class implements every inherited abstract method and every interface method.
-    const table = new Map<string, Node>();
-    for (const c of [...this.chain(a)].reverse()) {
-      for (const m of this.members(c, "Method")) {
-        const mName = str(m, "name");
-        if (mName) table.set(mName, m);
-      }
-    }
+    const table = this.methodTable(a);
     const abstract = [...table].filter(([, m]) => flag(m, "abstract")).map(([n]) => n);
     if (abstract.length > 0) {
       this.report(
@@ -534,6 +637,7 @@ export class Checker {
   private checkProgram(p: Node): void {
     const scope = new Scope();
     for (const prm of this.params(p)) scope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
+    const binds = new Map<Node, Node>();
     for (const b of arr(p, "binds")) {
       const iface = this.resolveOrReport(ref(b, "iface"), "interface", "Interface");
       const clsRef = ref(b, "cls");
@@ -545,6 +649,7 @@ export class Checker {
           `Class '${clsRef.text}' does not implement interface '${str(iface, "name")}', so it cannot be bound to it.`,
         );
       }
+      if (iface && cls) binds.set(iface, cls);
     }
     const fns = new Map<string, Node>();
     const fnList = arr(p, "fns");
@@ -557,9 +662,9 @@ export class Checker {
       const fnScope = new Scope(scope);
       for (const prm of this.params(f)) fnScope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
       this.checkTypeRef(obj(f, "result"));
-      this.block(obj(f, "body"), { scope: fnScope, fns });
+      this.block(obj(f, "body"), { scope: fnScope, fns, binds });
     }
-    this.stmts(arr(p, "body"), { scope: new Scope(scope), fns });
+    this.stmts(arr(p, "body"), { scope: new Scope(scope), fns, binds });
   }
 
   private block(b: Node | undefined, ctx: Ctx, extra?: (s: Scope) => void): void {
@@ -780,6 +885,15 @@ export class Checker {
     if (!cls) return UNKNOWN;
     if (is(cls, "Agent") && flag(cls, "abstract")) {
       this.report("abstract-new", nodePos(e), `Cannot create an object of abstract class '${str(cls, "name")}'.`);
+    }
+    // `new I(...)` constructs the class bound to I in this program (spec 4), so the same rule applies to it.
+    const bound = is(cls, "Interface") ? ctx.binds?.get(cls) : undefined;
+    if (bound && flag(bound, "abstract")) {
+      this.report(
+        "abstract-new",
+        nodePos(e),
+        `'new ${str(cls, "name")}' creates the bound class '${str(bound, "name")}', which is abstract.`,
+      );
     }
     return { k: "decl", decl: cls };
   }
