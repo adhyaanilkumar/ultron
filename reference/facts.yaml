@@ -1,0 +1,23 @@
+# Dated facts injected into agents and the runtime (design rule: agents guess otherwise).
+# Update `date:` whenever any value changes. Loaded by src/facts.ts (loadFacts).
+date: 2026-11-24
+
+# Model aliases used in Vision `model:` fields -> current Claude model ids.
+# Source: Anthropic model table (claude-api skill, cached 2026-11-03).
+models:
+  opus: claude-opus-5-5
+  sonnet: claude-sonnet-5-5
+  haiku: claude-haiku-5-5
+
+# USD -> INR for printing cost estimates. Estimate only; ultron runs on the
+# Max plan, so usage is not billed per call. Recheck before relying on it.
+inr:
+  usd_rate: 85
+  estimate: true
+  as_of: 2026-11-24
+
+# Escalation target (CLAUDE.md "Jira").
+jira:
+  site: adhyasworkspace-45421657.atlassian.net
+  project: ESC
+  epic: ESC-1

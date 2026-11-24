@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 **Vision** (`.vis`) is a **programming language for agents** and **ultron** is its runtime and CLI (`ultron run app.vis`), like JavaScript and Node.js. Vision applies object-oriented programming's ideas to LLM agents. A pipeline (like the AI-Native SDLC) is no longer hard-coded. It is a **program** written in Vision, so stages can be composed, swapped, and orchestrated any way. It runs as a thin layer on Claude Code and the Claude Agent SDK. It is not a new model runtime.
 
-Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrapped (archived as git tag `v0-archive`). The language is still **V0**: new work lives in `sdlc/v0/` (the old `intent.md` there gets replaced), and escalations go under ESC-1 `ultron V0`. No code exists yet, so add build, lint, and test commands here once T01 lands. The method is Anthropic's *AI-Native SDLC Playbook* (the PDF in the repo root). Until ultron can run itself, run the SDLC below by hand in Claude Code.
+Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrapped (archived as git tag `v0-archive`). The language is still **V0**: new work lives in `sdlc/v0/` (the old `intent.md` there gets replaced), and escalations go under ESC-1 `ultron V0`. Commands are under "Commands" below (T01). The method is Anthropic's *AI-Native SDLC Playbook* (the PDF in the repo root). Until ultron can run itself, run the SDLC below by hand in Claude Code.
 
 ## The language model
 | OOP | ultron | Enforced by |
@@ -57,6 +57,15 @@ Site `adhyasworkspace-45421657.atlassian.net`, project **ESC** (kanban, no sprin
 
 ## Talking to the owner
 Within 280 characters unless the content needs more. Explain new terms in one line.
+
+## Commands
+npm (not pnpm), ESM, Node 20+. Run `npm install` once.
+| Command | Does | Success line |
+|---|---|---|
+| `npm run build` | `tsc` to `dist/` (T02 adds `langium generate` first, once `src/language/vision.langium` exists) | exits 0, no output after `> tsc -p tsconfig.json` |
+| `npm run lint` | `biome check .` + `tsc --noEmit` (tsconfig.check.json) + `scripts/lint-chars.mjs` (BOM, invisible, bidi, U+2028/9, control chars, literal `\u` escapes) | `lint-chars: N files clean` |
+| `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
+Write special characters as `String.fromCodePoint(0x...)`, never as `\u` escape text; lint-chars rejects it (L14, L15).
 
 ## Verifying your work
 Run build, lint, and test before reporting anything done, and paste the result lines. Never skip, weaken, or delete a failing test.

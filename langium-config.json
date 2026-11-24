@@ -1,0 +1,11 @@
+{
+  "projectName": "Vision",
+  "languages": [
+    {
+      "id": "vision",
+      "grammar": "src/language/vision.langium",
+      "fileExtensions": [".vis"]
+    }
+  ],
+  "out": "src/language/generated"
+}

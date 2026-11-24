@@ -32,6 +32,12 @@ Reads: `sdlc/v0/tasks.md` T01, `sdlc/v0/spec.md` §5.6, §6, §8; `docs/design-r
 3. Scaffold config, `lint-chars.mjs`, `facts.yaml`, `facts.ts` until green.
 4. CLAUDE.md Commands section, lessons.md. Run install/build/lint/test; commit.
 
+## Changes made during build
+- Added `scripts/lint-chars.d.mts` (types for the `.mjs` script, so tests type-check under strict).
+- lint-chars also scans `reference/`.
+- `biome.json` excludes `**/*.md` (Biome 2.6 formats Markdown by default and flagged the SDLC docs) and `.claude/`.
+- `.gitattributes` also marks `*.pdf binary`; `.gitignore` also ignores `*.log`.
+
 ## Langium
 No grammar exists until T02. `langium-config.json` and the dev deps are in place, but `npm run build` runs only `tsc` for now. T02 adds `src/language/vision.langium` and changes `build` to `langium generate && tsc`. (Documented here and in CLAUDE.md.)
 
