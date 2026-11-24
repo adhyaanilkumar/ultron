@@ -162,3 +162,107 @@ program P(d: Decision) {
     expect(codes(ds)).toEqual(["type-mismatch"]);
   });
 });
+
+describe("checker unit, round 2", () => {
+  it.each(["Bash", "bash", " BASH ", "Bash(npm test)", "Bash(*)", "bash:*"])(
+    "tool %j is bash-forbidden",
+    async (tool) => {
+      const ds = await run(`agent A {
+  model: "sonnet"
+  tools: ["Read", ${JSON.stringify(tool)}]
+}
+`);
+      expect(codes(ds)).toEqual(["bash-forbidden"]);
+    },
+  );
+
+  it("a tool merely starting with the letters bash is allowed", async () => {
+    const ds = await run(`agent A {
+  model: "sonnet"
+  tools: ["Bashful"]
+}
+`);
+    expect(ds).toEqual([]);
+  });
+
+  it("override with no parent or interface method is override-without-parent at the method name", async () => {
+    const ds = await run(`agent A {
+  model: "sonnet"
+  override go() -> text """Go."""
+}
+`);
+    expect(ds.map((d) => [d.code, d.line, d.column])).toEqual([["override-without-parent", 3, 12]]);
+  });
+
+  it("override of an interface method is allowed", async () => {
+    const ds = await run(`interface I {
+  go() -> text
+}
+agent A implements I {
+  model: "sonnet"
+  override go() -> text """Go."""
+}
+`);
+    expect(ds).toEqual([]);
+  });
+
+  it("bind I to C where C does not implement I is bind-not-implemented at C", async () => {
+    const ds = await run(`interface I {
+  go() -> text
+}
+agent C {
+  model: "sonnet"
+}
+program P() {
+  bind I to C
+}
+`);
+    expect(ds.map((d) => [d.code, d.line, d.column])).toEqual([["bind-not-implemented", 8, 13]]);
+  });
+
+  it("bind I to C where an ancestor implements I is clean", async () => {
+    const ds = await run(`interface I {
+  go() -> text
+}
+agent B implements I {
+  model: "sonnet"
+  go() -> text """Go."""
+}
+agent C extends B {
+}
+program P() {
+  bind I to C
+}
+`);
+    expect(ds).toEqual([]);
+  });
+
+  it("a cycle is reported once, and a class extending into a cycle is not itself a cycle", async () => {
+    const ds = await run(`agent A extends B {
+  model: "sonnet"
+}
+agent B extends A {
+}
+agent D extends A {
+}
+`);
+    expect(ds.filter((d) => d.code === "inheritance-cycle").map((d) => [d.line, d.column])).toEqual([[1, 17]]);
+  });
+
+  it("a 2000-class chain checks in well under 2 s", async () => {
+    let src = `agent C0 {
+  model: "sonnet"
+  tools: ["Read"]
+}
+`;
+    for (let i = 1; i < 2000; i++)
+      src += `agent C${i} extends C${i - 1} {
+  tools: ["Read"]
+}
+`;
+    const t = Date.now();
+    const ds = await run(src);
+    expect(ds).toEqual([]);
+    expect(Date.now() - t).toBeLessThan(2000);
+  });
+});
