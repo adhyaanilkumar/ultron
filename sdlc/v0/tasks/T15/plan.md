@@ -31,3 +31,6 @@ Reads: `sdlc/v0/tasks.md` T15; `sdlc/v0/spec.md` §4 rows "try … escalate", "E
 
 ## MCPs used
 - None needed: ESC issue types and transitions were already recorded by the tester (lessons.md #6, read-only Atlassian MCP). No Jira writes.
+
+## Changes made during build
+- Round 2 (tester 46db51f: Node's invalid-header `TypeError` and a 401 body both echoed `Basic <base64>` into the thrown error). `jira.ts` now: trims `JIRA_EMAIL`/`JIRA_API_TOKEN` and refuses values with inner whitespace or control characters (error names the variable, not the value); builds `secretForms` (raw + trimmed token, `email:token`, their Base64) and `redact`s them from every thrown error (one outer catch rethrows a redacted `Error`, no `cause`), every log line, and the input before the doc is written (so the doc and the Jira description are clean too). New `tests/unit/escalation-redact.test.ts`.

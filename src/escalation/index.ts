@@ -1,6 +1,6 @@
 export { setEscalationIssue, writeEscalationDoc } from "./doc.js";
 export { FileEscalator } from "./file.js";
-export { JiraEscalator, type JiraEscalatorOptions } from "./jira.js";
+export { JiraEscalator, type JiraEscalatorOptions, redact, secretForms } from "./jira.js";
 export {
   ERROR_KINDS,
   type ErrorKind,
