@@ -162,7 +162,7 @@ describe("IR compiler unit", () => {
   );
 
   it("a nested relative state path is fine", () => {
-    const r = compiled(`agent S {\n  private state a: markdown at "logs/day 1/a.md"\n}\n`);
+    const r = compiled(`agent S {\n  private state a: markdown at "logs/day-1/a.md"\n}\n`);
     expect(r.diagnostics).toEqual([]);
   });
 

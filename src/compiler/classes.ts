@@ -1,6 +1,7 @@
 // AST agents to ClassIR with inheritance resolved (spec 4): class chain, prompt chain (parent first), tools
 // (the child's list wins, else inherited), skills/mcps/hooks union (parent first, no duplicates), state merge,
 // constructors and the method table (vtable). Rule checks (narrowing, retyping, completeness) are T03's job.
+import { GrammarUtils } from "langium";
 import type {
   Agent,
   Constructor,
@@ -153,6 +154,7 @@ export class ClassCompiler {
     for (const m of agent.members) {
       if (m.$type === "StateDecl" && !ir.state.some((s) => s.name === m.name)) ir.state.push(this.state(m, name));
     }
+    this.checkStateFiles(ir.state, name);
 
     const ctors = agent.members.filter((m): m is Constructor => m.$type === "Constructor");
     if (ctors.length > 0) ir.constructors = ctors.map((c) => this.ctor(c, name));
@@ -210,22 +212,56 @@ export class ClassCompiler {
     return out;
   }
 
+  /**
+   * Two fields of one class (inherited ones included) must not share a file, or have one's file be a folder
+   * on the other's path, compared case-insensitively (Windows). A clash between two inherited fields was
+   * already reported on the parent, so only fields declared in `owner` are reported.
+   */
+  private checkStateFiles(state: StateIR[], owner: string): void {
+    const taken: { key: string; field: StateIR }[] = [];
+    for (const field of state) {
+      const key = `${field.access}/${field.path.toLowerCase()}`;
+      const hit = taken.find((t) => t.key === key || t.key.startsWith(`${key}/`) || key.startsWith(`${t.key}/`));
+      if (hit && field.declaredIn === owner) {
+        const where = `${owner}.${field.name}`;
+        this.diags.error(
+          "state-path-clash",
+          `${where}: its file ${field.access}/${field.path} clashes with ${hit.field.declaredIn}.${hit.field.name} (${hit.field.access}/${hit.field.path}); paths are compared ignoring case.`,
+          where,
+        );
+      }
+      taken.push({ key, field });
+    }
+  }
+
   private state(decl: StateDecl, owner: string): StateIR {
     const where = `${owner}.${decl.name}`;
     const t = decl.type;
     const md = !t.list && (t.prim === "markdown" || t.prim === "text" || this.docs.has(t.named?.$refText ?? ""));
+    const fallback = `${decl.name}${md ? ".md" : ".json"}`;
     const ir: StateIR = {
       name: decl.name,
       access: decl.access as StateIR["access"],
-      path: `${decl.name}${md ? ".md" : ".json"}`,
+      path: fallback,
       declaredIn: owner,
       type: typeText(t),
       schema: schemaOf(t, this.module, this.diags, where),
     };
     if (decl.path !== undefined) {
-      const problem = statePathProblem(decl.path);
-      if (problem) this.diags.error("bad-state-path", `${where}: at "${decl.path}" ${problem}.`, where);
+      // The parser turns an escape such as backslash-u-0001 into plain letters, so the source text is checked too.
+      const raw = GrammarUtils.findNodeForProperty(decl.$cstNode, "path")?.text;
+      const escaped = raw?.includes("\\") === true;
+      const problem = escaped
+        ? "has an escape sequence (a backslash); write the path plainly"
+        : statePathProblem(decl.path);
+      if (problem) this.diags.error("bad-state-path", `${where}: at ${JSON.stringify(decl.path)} ${problem}.`, where);
       else ir.path = decl.path;
+    }
+    if (decl.path === undefined || ir.path === fallback) {
+      const problem = statePathProblem(fallback);
+      if (problem) {
+        this.diags.error("bad-state-path", `${where}: its file ${fallback} ${problem}; give it an \`at\` path.`, where);
+      }
     }
     const init = decl.init ? valueJson(decl.init, owner, this.diags) : undefined;
     if (typeof init === "string" || typeof init === "number" || typeof init === "boolean") ir.init = init;
@@ -272,16 +308,26 @@ export class ClassCompiler {
 }
 
 /**
- * Why a state `at` path is unsafe, or undefined when it is a plain relative path inside the access dir:
- * "/"-separated, non-empty segments, no "." or "..", no absolute or drive path, no backslash, no colon.
+ * One path segment: ASCII letters, digits, `_` and `-`, in dot-separated runs. An allowlist, so no
+ * whitespace, `%`, `\`, `:`, control characters, leading or trailing dots (Windows strips those), `.` or `..`.
+ * Every match also matches a segment of T04's REF_PATTERN, so a vis:// ref can always name the file.
+ */
+const SAFE_SEGMENT = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
+
+/** Windows device names: `NUL`, `con.md` and `Aux.tar.gz` all open the device, not a file. */
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
+
+/**
+ * Why a state file path is unsafe, or undefined when it is a relative path inside the access dir made of
+ * SAFE_SEGMENTs joined by "/", none of them a Windows device name.
  */
 export function statePathProblem(path: string): string | undefined {
   if (path.length === 0) return "is empty";
-  if (path.includes("\\")) return "must use / as the separator, not \\";
-  if (path.includes(":")) return "must not name a drive or contain ':'";
-  if (path.startsWith("/")) return "must be relative to the instance's access dir, not absolute";
-  if (path.split("/").some((seg) => seg === "" || seg === "." || seg === "..")) {
-    return "must not contain empty, '.' or '..' segments";
+  for (const seg of path.split("/")) {
+    if (!SAFE_SEGMENT.test(seg)) {
+      return `has the segment ${JSON.stringify(seg)}; segments may use only A-Z, a-z, 0-9, '_', '-' and inner dots`;
+    }
+    if (DEVICE.test(seg.split(".")[0] ?? "")) return `has the segment "${seg}", a Windows device name`;
   }
   return undefined;
 }

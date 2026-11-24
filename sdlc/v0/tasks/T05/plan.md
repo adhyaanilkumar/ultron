@@ -56,3 +56,9 @@ None planned (A2A card shape taken from the tester's helper notes, checked 2026-
 | State `at` climbing out or absolute | `statePathProblem`: refuses empty, `\`, `:` (drives), leading `/`, empty / `.` / `..` segments; `bad-state-path` error and the default path is used |
 | Child IR aliased parent objects | `build` works on a `structuredClone` of the parent IR |
 | Empty default package | `root` option (above); empty only with a warning |
+
+## Round 3 (tester's round-2 verification, c56a187)
+| Finding | Fix |
+|---|---|
+| Windows-unsafe or unaddressable `at` paths (trailing dot/space, device names, `%`, spaces, control chars) | Allowlist: every segment matches `^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$` (a subset of T04's REF_PATTERN segment) and its part before the first dot is not `CON`, `PRN`, `AUX`, `NUL`, `COM1-9`, `LPT1-9` (any case). The default `<name>.md/.json` path obeys the same rule. The `at` source text may not contain a backslash, because the parser turns escapes like `\u0001` into plain letters. |
+| Two state fields mapping to one file | After the class's state list is built (inherited fields first), `state-path-clash` when two fields in the same access dir have the same path ignoring case, or one's file is a folder on the other's path. Reported only for fields declared in the class itself, so a parent's clash is reported once, on the parent. |
