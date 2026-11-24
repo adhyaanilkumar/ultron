@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { couldMatchUnder, globToRegExp, staticPrefix } from "../../src/guard/glob.js";
+import { couldMatchUnder, globMayClimb, globToRegExp, staticPrefix } from "../../src/guard/glob.js";
 
 describe("globToRegExp", () => {
   const m = (g: string, s: string) => globToRegExp(g, false).test(s);
@@ -48,5 +48,34 @@ describe("couldMatchUnder", () => {
     expect(couldMatchUnder("tests/acceptance/**", "src", false)).toBe(false);
     expect(couldMatchUnder("tests/acceptance/**", "tests/unit", false)).toBe(false);
     expect(couldMatchUnder("**/secret.md", "src", false)).toBe(true);
+  });
+});
+
+describe("globMayClimb", () => {
+  it("catches `..` in every form a glob engine could expand it from", () => {
+    for (const g of [
+      "../x/*",
+      "{..,x}/y/*",
+      "{x,{y,..}}/*",
+      "{.,x}{.,x}/*",
+      "[.][.]/*",
+      ".[.]/*",
+      "?./*",
+      "@(..|x)/*",
+      "+(.)/*",
+      "a/{..}/b",
+    ]) {
+      expect(globMayClimb(g), g).toBe(true);
+    }
+  });
+
+  it("allows ordinary patterns", () => {
+    for (const g of ["**/*.ts", "*.{ts,tsx}", "src/**/*.test.ts", "*.md", "[a-z]*.md", "{src,docs}/**", ".hidden/*"]) {
+      expect(globMayClimb(g), g).toBe(false);
+    }
+  });
+
+  it("fails closed on huge brace expansions", () => {
+    expect(globMayClimb("{a,b,c,d}{a,b,c,d}{a,b,c,d}{a,b,c,d}{a,b,c,d}")).toBe(true);
   });
 });

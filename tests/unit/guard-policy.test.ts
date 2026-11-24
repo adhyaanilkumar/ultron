@@ -99,3 +99,12 @@ describe("guard policy edges", () => {
     expect(seen[0]?.path?.endsWith("x.md")).toBe(true);
   });
 });
+
+describe("Glob climb forms", () => {
+  it("brace, class and extglob forms of `..` are denied", async () => {
+    for (const pattern of ["{..,x}/{..,x}/Other/o1/private/*", "[.][.]/*", "@(..|x)/*"]) {
+      expect(await run(ctx(), "Glob", { pattern }), pattern).toBe(true);
+    }
+    expect(await run(ctx(), "Glob", { pattern: "**/*.{md,txt}" })).toBe(false);
+  });
+});
