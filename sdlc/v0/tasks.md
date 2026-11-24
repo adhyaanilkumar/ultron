@@ -40,7 +40,7 @@ Total ≈ 62.5 h over 8 waves, 20 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T16 | CLI | T11 | yes | 2 | |
 | T17 | SDLC as a Vision program (V0 proof) | T12, T13, T14, T15, T16 | no (the demo) | 5 | |
 | T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
-| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | |
+| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds, 2026-11-25) |
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
 
 ### T01 — Scaffold
