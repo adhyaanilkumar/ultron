@@ -268,3 +268,86 @@ agent D extends A {
     expect(Date.now() - t).toBeLessThan(2000);
   });
 });
+
+describe("checker unit, round 3", () => {
+  it.each([
+    ["tools", `"Bash"`, ["bad-setting", "bash-forbidden"]],
+    ["tools", `[["Bash"]]`, ["bad-setting", "bash-forbidden"]],
+    ["tools", `{ a: "Bash" }`, ["bad-setting", "bash-forbidden"]],
+    ["tools", `["Read", 3]`, ["bad-setting"]],
+    ["skills", `"x"`, ["bad-setting"]],
+    ["mcps", `[["x"]]`, ["bad-setting"]],
+    ["hooks", `{ a: "x" }`, ["bad-setting"]],
+  ])("%s: %s gives %j", async (key, value, expected) => {
+    const ds = await run(`agent A {\n  model: "sonnet"\n  ${key}: ${value}\n}\n`);
+    expect([...new Set(ds.map((d) => d.code))].sort()).toEqual(expected);
+  });
+
+  it("bad-setting points at the setting value", async () => {
+    const ds = await run(`agent A {\n  model: "sonnet"\n  skills: "x"\n}\n`);
+    expect(ds.map((d) => [d.code, d.line, d.column])).toEqual([["bad-setting", 3, 11]]);
+  });
+
+  it("flat string lists for tools, skills, mcps and hooks are clean", async () => {
+    const ds = await run(`agent A {
+  model: "sonnet"
+  tools: ["Read"]
+  skills: ["s"]
+  mcps: ["m"]
+  hooks: []
+}
+`);
+    expect(ds).toEqual([]);
+  });
+
+  it("new I() through a bind to an abstract class is abstract-new at `new`; new I() with a concrete bind is clean", async () => {
+    const bad = await run(`interface I {
+  a() -> text
+}
+abstract agent C implements I {
+  model: "sonnet"
+  abstract a() -> text
+}
+program Q() {
+  bind I to C
+  let x = new I()
+}
+`);
+    expect(bad.map((d) => [d.code, d.line, d.column])).toEqual([["abstract-new", 10, 11]]);
+    const ok = await run(`interface I {
+  a() -> text
+}
+agent C implements I {
+  model: "sonnet"
+  a() -> text """a"""
+}
+program Q() {
+  bind I to C
+  fn f() -> I {
+    return new I()
+  }
+  return f()
+}
+`);
+    expect(ok).toEqual([]);
+  });
+
+  it("the bind applies inside the program's fns too", async () => {
+    const ds = await run(`interface I {
+  a() -> text
+}
+abstract agent C implements I {
+  model: "sonnet"
+  abstract a() -> text
+}
+program Q() {
+  bind I to C
+  fn f() -> I {
+    return new I()
+  }
+  return f()
+}
+`);
+    expect(ds.map((d) => d.code)).toEqual(["abstract-new"]);
+  });
+});
