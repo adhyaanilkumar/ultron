@@ -24,7 +24,7 @@ Total ≈ 65 h over 8 waves, 22 tasks (T18–T20 added 2026-11-25 from wave 2 te
 |---|---|---|---|---|---|
 | T01 | Scaffold | — | yes | 1.5 | |
 | T02 | Grammar + parser | T01 | yes | 4 | |
-| T03 | Checker | T02, T18 | yes | 4 | |
+| T03 | Checker | T02, T18 | yes | 4 | ESC-11 (failed 3 rounds, 2026-11-25) |
 | T04 | Datatypes → JSON Schema | T02 | yes | 3 | |
 | T05 | Class and program IR compiler | T04, T18 | yes | 4 | |
 | T06 | Drivers + Max-plan guard | T01 | yes | 3 | |
