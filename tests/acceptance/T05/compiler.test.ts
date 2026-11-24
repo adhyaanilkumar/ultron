@@ -365,7 +365,9 @@ describe("T05 writeBuild", () => {
       "StyleCritic/contract.json",
       "program.json",
     ];
-    const actual = listFiles(build).map((f) => relative(build, f).replaceAll("\\", "/"));
+    const actual = listFiles(build)
+      .map((f) => relative(build, f).replaceAll("\\", "/"))
+      .sort();
     expect(actual).toEqual(expected);
     expect([...written].map((f) => relative(build, f).replaceAll("\\", "/")).sort()).toEqual(expected);
     const style = JSON.parse(readFileSync(join(build, "StyleCritic.json"), "utf8"));

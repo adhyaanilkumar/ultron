@@ -127,19 +127,26 @@ export function errorsOf(result: CompileResult): CompileResult["diagnostics"] {
   return result.diagnostics.filter((d) => (d as { severity?: string }).severity !== "warning");
 }
 
-/** Finds the first node (depth-first) whose properties match `pred`. */
-export function find(node: unknown, pred: (n: Json) => boolean): Json | undefined {
+/**
+ * Finds the first node (depth-first) whose properties match `pred`. Never follows `$` keys or Langium
+ * cross-references (objects with `$refText`), and visits each object once: AST back-links form cycles.
+ */
+export function find(node: unknown, pred: (n: Json) => boolean, seen = new Set<object>()): Json | undefined {
+  if (!node || typeof node !== "object" || seen.has(node)) return undefined;
+  seen.add(node);
   if (Array.isArray(node)) {
     for (const item of node) {
-      const hit = find(item, pred);
+      const hit = find(item, pred, seen);
       if (hit) return hit;
     }
-  } else if (node && typeof node === "object") {
-    if (pred(node as Json)) return node as Json;
-    for (const value of Object.values(node)) {
-      const hit = find(value, pred);
-      if (hit) return hit;
-    }
+    return undefined;
+  }
+  if ("$refText" in node) return undefined;
+  if (pred(node as Json)) return node as Json;
+  for (const [key, value] of Object.entries(node)) {
+    if (key.startsWith("$")) continue;
+    const hit = find(value, pred, seen);
+    if (hit) return hit;
   }
   return undefined;
 }
