@@ -230,6 +230,32 @@ describe("T18 nesting limit: parentheses count", () => {
     const res = await parseText(prog("not a\na.run()\n".repeat(100)));
     expect(res.diagnostics, fmt(res.diagnostics).slice(0, 500)).toEqual([]);
   });
+  // Round 2 additions: `not` chains through `(` and `[`, split across lines, and the costliest levels.
+  const alt = (n: number) => Array.from({ length: n }, (_, i) => (i % 2 ? "not [" : "not (")).join("");
+  const close = (n: number) =>
+    Array.from({ length: n }, (_, i) => (i % 2 ? "]" : ")"))
+      .reverse()
+      .join("");
+  it("alternating `not (` / `not [` x31 (62 levels + program) parses", async () => {
+    const res = await parseText(prog(`let y = ${alt(31)}a${close(31)}`));
+    expect(res.diagnostics, fmt(res.diagnostics)).toEqual([]);
+  });
+  it("alternating `not (` / `not [` x33 gives one 'Nesting too deep' error", async () => {
+    const res = await parseText(prog(`let y = ${alt(33)}a${close(33)}`));
+    expect(res.diagnostics).toHaveLength(1);
+    expect(res.diagnostics[0]?.message).toMatch(/nesting too deep/i);
+  });
+  it("a `not` chain split across lines inside brackets still counts", async () => {
+    const ok = await parseText(prog(`let y = (${"not\n".repeat(40)}a)`));
+    expect(ok.diagnostics, fmt(ok.diagnostics)).toEqual([]);
+    const deep = await parseText(prog(`let y = (${"not\n".repeat(70)}a)`));
+    expect(deep.diagnostics).toHaveLength(1);
+    expect(deep.diagnostics[0]?.message).toMatch(/nesting too deep/i);
+  });
+  it("62 levels of `not -a.m(b: ` (uncounted not and minus per level) parse without an internal failure", async () => {
+    const res = await parseText(prog(`let y = ${"not -a.m(b: ".repeat(62)}x${")".repeat(62)}`));
+    expect(res.diagnostics, fmt(res.diagnostics)).toEqual([]);
+  });
 });
 
 describe("T18 malformed expressions give diagnostics and never throw", () => {
