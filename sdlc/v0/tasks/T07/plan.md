@@ -45,3 +45,9 @@ None. WebFetch (built-in) on code.claude.com for the hook shapes.
 - Search (Glob/Grep) in the workspace: denied if any deny glob could match the dir or below it; otherwise the dir itself must match a read/write glob (so `{read: ["docs/**"]}` denies a search of the workspace root: conservative).
 - Allow returns `{}` (no decision), so later hooks (T08) and `dontAsk` still apply.
 - Result: 45 T07 acceptance tests pass, 1 recorded skip (Windows file symlink needs Developer Mode, EPERM); the junction case covers realpath.
+
+## Round 2 (tester 49fc2ff: Glob brace alternation `{..,x}/...` climbed out of the cwd)
+- Cause: `targetOf()` only looked for a literal `..` segment after the static prefix.
+- Fix (`glob.ts` `globMayClimb`, used by `index.ts`): after the static prefix, expand `{a,b}` braces (nested; more than 256 expansions fails closed), then deny if any segment contains `..` or could match `..` as a glob engine reads it (`[.]` classes, `?`, `\` escapes; `\` read both as escape and as separator). Extglob syntax (`( ) |`) is denied outright. `*` is treated as never matching `.`/`..` entries (engines do not list them), so `*.{ts,tsx}` stays allowed.
+- The static prefix now also stops at `] } ( ) | ! @ +` (a shorter prefix only makes the check stricter). On posix, a `\` in the static prefix is denied (an escape there is not what `canonical()` sees).
+- Unit tests in `tests/unit/guard-glob.test.ts` and `guard-policy.test.ts` cover braces, nested braces, `{.,x}{.,x}`, `[.][.]`, `?.`, `@(..|x)`, `+(.)` and the expansion cap.

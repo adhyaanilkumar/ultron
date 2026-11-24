@@ -2,8 +2,8 @@
 // Hook shapes per code.claude.com/docs/en/agent-sdk/hooks (checked 2026-11-25). The SDK is not a dependency
 // yet (T06), so the shapes are typed here structurally; they stay assignable to the SDK's HookCallbackMatcher.
 import path from "node:path";
-import { staticPrefix } from "./glob.js";
-import { type Canon, canonical } from "./paths.js";
+import { globMayClimb, staticPrefix } from "./glob.js";
+import { type Canon, canonical, IS_WINDOWS } from "./paths.js";
 import { type Access, decide, normalizeWorkspace, type WorkspaceRule, type Zones } from "./policy.js";
 
 export type { WorkspaceRule } from "./policy.js";
@@ -106,7 +106,11 @@ function targetOf(tool: string, input: Record<string, unknown>, cwd: string): Ta
   if (typeof pattern !== "string" || pattern.length === 0) return "Glob call has no pattern (fail closed)";
   const prefix = staticPrefix(pattern);
   const rest = pattern.slice(prefix.length);
-  if (rest.split(/[\\/]+/).includes("..")) return "Glob pattern climbs with `..` after a wildcard";
+  // A literal `..` in the static prefix is resolved by canonical(); after it, any form a glob engine could
+  // expand to `..` (braces, classes, escapes, extglobs) is denied. On posix `\` is an escape, so an escaped
+  // static prefix is not what canonical() would see: deny that too.
+  if (globMayClimb(rest)) return "Glob pattern may climb with `..` (braces, classes, escapes or extglobs)";
+  if (!IS_WINDOWS && prefix.includes("\\")) return "Glob pattern uses `\\` escapes in its static prefix";
   const baseCanon = canonical(cwd, base);
   if (!baseCanon.ok) return { canon: baseCanon, access: "search" };
   return { canon: canonical(baseCanon.abs, prefix.length > 0 ? prefix : "."), access: "search" };
