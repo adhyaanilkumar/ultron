@@ -66,8 +66,8 @@ describe("parse: expressions", () => {
     expect(diagnostics).toEqual([]);
     const bin = ofType(ast, "Binary")[0];
     expect(bin?.op).toBe("!=");
-    expect((bin?.left as Node).$type).toBe("Call");
-    expect(((bin?.left as Node).receiver as Node).$type).toBe("Access");
+    expect((bin?.left as Node | undefined)?.$type).toBe("Call");
+    expect(((bin?.left as Node | undefined)?.receiver as Node | undefined)?.$type).toBe("Access");
   });
 
   it("a for collection is a member path, so `(max: n)` is never read as call args", async () => {
@@ -76,7 +76,7 @@ describe("parse: expressions", () => {
     expect(diagnostics).toEqual([]);
     const f = ofType(ast, "For")[0];
     expect(f?.max).toBe(2);
-    expect((f?.coll as Node).$type).toBe("Access");
+    expect((f?.coll as Node | undefined)?.$type).toBe("Access");
   });
 });
 
