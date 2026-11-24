@@ -1,0 +1,158 @@
+// Vision: the ultron agent language (spec 3.2). Departures from the sketch are listed in
+// sdlc/v0/tasks/T02/plan.md under "Grammar departures from spec 3.2".
+grammar Vision
+
+entry Module:
+    ('package' pkg=QualifiedName)?
+    imports+=Import*
+    decls+=Decl*;
+
+QualifiedName returns string: ID ('.' ID)*;
+
+// Soft keywords: keywords that may also name a parameter, field, method, variable or argument.
+Name returns string:
+    ID | 'doc' | 'type' | 'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri'
+    | 'state' | 'max' | 'rounds' | 'approval' | 'model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace'
+    | 'commands' | 'maxTurns' | 'budget' | 'prompt';
+
+Import: 'import' path=STRING;
+
+Decl: Enum | TypeDecl | DocDecl | Interface | Agent | Program;
+
+type Named = Enum | TypeDecl | DocDecl | Interface | Agent;
+
+Enum:
+    doc=DOC_COMMENT? 'enum' name=ID '{' values+=Name (',' values+=Name)* ','? '}';
+
+TypeDecl:
+    doc=DOC_COMMENT? 'type' name=ID '{' fields+=Field* '}';
+
+DocDecl:
+    doc=DOC_COMMENT? 'doc' name=ID '{' fields+=Field* ('body' ':' body=Primitive)? '}';
+
+Field:
+    doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef ('=' default=Literal)?;
+
+TypeRef:
+    (prim=Primitive
+    | 'ref' '<' target=[Named:ID] '>'
+    | 'blob' '<' mime=STRING '>'
+    | named=[Named:ID])
+    (list?='[' ']')?;
+
+Primitive returns string:
+    'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri';
+
+Interface:
+    doc=DOC_COMMENT? 'interface' name=ID
+    ('extends' supers+=[Interface:ID] (',' supers+=[Interface:ID])*)?
+    '{' methods+=MethodSig* '}';
+
+MethodSig:
+    doc=DOC_COMMENT? name=Name '(' (params+=Param (',' params+=Param)*)? ')' '->' result=TypeRef;
+
+Param:
+    doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef;
+
+Agent:
+    doc=DOC_COMMENT? (abstract?='abstract')? 'agent' name=ID
+    ('extends' parent=[Agent:ID])?
+    ('implements' ifaces+=[Interface:ID] (',' ifaces+=[Interface:ID])*)?
+    '{' members+=Member* '}';
+
+Member: Setting | StateDecl | Constructor | Method;
+
+Setting:
+    key=('model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace' | 'commands' | 'maxTurns' | 'budget' | 'prompt')
+    ':' value=Value;
+
+Value: Literal | ListLit | ObjectLit;
+
+StateDecl:
+    doc=DOC_COMMENT? access=('public' | 'protected' | 'private') 'state' name=Name ':' type=TypeRef
+    ('at' path=STRING)? ('=' init=Literal)?;
+
+Constructor:
+    doc=DOC_COMMENT? 'constructor' name=Name? '(' (params+=Param (',' params+=Param)*)? ')' body=PROMPT?;
+
+Method:
+    doc=DOC_COMMENT? (abstract?='abstract' | native?='native' | override?='override')?
+    name=Name '(' (params+=Param (',' params+=Param)*)? ')' '->' result=TypeRef
+    ('ensures' ensures+=Expr (',' ensures+=Expr)*)?
+    body=PROMPT?;
+
+Program:
+    doc=DOC_COMMENT? 'program' name=ID '(' (params+=Param (',' params+=Param)*)? ')'
+    '{' binds+=Bind* fns+=Fn* body+=Stmt* '}';
+
+Bind: 'bind' iface=[Interface:ID] 'to' cls=[Agent:ID];
+
+Fn:
+    'fn' name=Name '(' (params+=Param (',' params+=Param)*)? ')' ('->' result=TypeRef)? body=Block;
+
+Block: '{' {infer Block} stmts+=Stmt* '}';
+
+Stmt: Let | Assign | If | While | For | Match | Try | Raise | Return | ExprStmt;
+
+Let: 'let' name=Name (':' type=TypeRef)? '=' value=Expr;
+Assign: target=Name '=' value=Expr;
+If: 'if' cond=Expr then=Block ('else' otherwise=(Block | If))?;
+While: 'while' cond=Expr body=Block;
+For:
+    (parallel?='parallel')? 'for' item=Name 'in' coll=Path
+    ('(' 'max' ':' max=INT ')')? body=Block;
+Match: 'match' subject=Expr '{' cases+=Case+ '}';
+Case: (value=Name | default?='_') '=>' body=Block;
+Try:
+    'try' ('(' 'rounds' ':' rounds=INT ')')? body=Block
+    'escalate' '(' err=Name ')' 'to' target=Expr handler=Block?;
+Raise: 'raise' kind=ID '(' message=Expr ')';
+Return: 'return' {infer Return} value=Expr?;
+ExprStmt: expr=Expr;
+
+// Expressions
+Expr: Compare;
+
+Compare infers Expr:
+    Postfix ({infer Binary.left=current} op=('==' | '!=') right=Postfix)?;
+
+Postfix infers Expr:
+    Primary (
+        {infer Call.receiver=current} '.' method=Name '(' args=NamedArgs? ')'
+        | {infer Access.receiver=current} '.' member=Name
+    )*;
+
+// A `for` collection is a variable or member path only, so `(max: n)` after it is never call args.
+Path infers Expr:
+    VarRef ({infer Access.receiver=current} '.' member=Name)*;
+
+Primary infers Expr:
+    New | Approval | Exec | FnCall | Literal | ObjectLit | ListLit | VarRef;
+
+New: 'new' cls=[Named:ID] ('.' factory=Name)? '(' args=NamedArgs? ')' ('as' id=STRING)?;
+Approval: 'await' 'approval' '(' subject=Expr (',' args=NamedArgs)? ')';
+Exec: 'exec' '(' args=NamedArgs ')';
+// Free function call: a program `fn` (named args) or a predicate such as exists(x) / valid(x) (positional).
+FnCall: fn=Name '(' (args=NamedArgs | positional+=Expr (',' positional+=Expr)*)? ')';
+NamedArgs: args+=NamedArg (',' args+=NamedArg)*;
+NamedArg: name=Name ':' value=Expr;
+VarRef: name=Name;
+
+Literal: StringLit | PromptLit | NumberLit | BoolLit;
+StringLit: value=STRING;
+PromptLit: value=PROMPT;
+NumberLit: value=(DECIMAL | INT);
+BoolLit: value?='true' | {infer BoolLit} 'false';
+ListLit: '[' {infer ListLit} (items+=Expr (',' items+=Expr)* ','?)? ']';
+ObjectLit: '{' {infer ObjectLit} (entries+=Entry (',' entries+=Entry)* ','?)? '}';
+Entry: name=Name ':' value=Expr;
+
+// Terminals: order matters (first match wins), so PROMPT precedes STRING and DOC_COMMENT precedes SL_COMMENT.
+hidden terminal WS: /\s+/;
+terminal PROMPT: /"""[\s\S]*?"""/;
+terminal DOC_COMMENT: /\/\/\/[^\n\r]*(\r?\n[ \t]*\/\/\/[^\n\r]*)*/;
+hidden terminal SL_COMMENT: /\/\/[^\n\r]*/;
+terminal ID: /[_a-zA-Z][\w]*/;
+terminal DECIMAL returns number: /[0-9]+\.[0-9]+/;
+terminal INT returns number: /[0-9]+/;
+terminal STRING: /"(\\.|[^"\\\r\n])*"/;

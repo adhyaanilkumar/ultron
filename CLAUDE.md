@@ -62,7 +62,7 @@ Within 280 characters unless the content needs more. Explain new terms in one li
 npm (not pnpm), ESM, Node 20+. Run `npm install` once.
 | Command | Does | Success line |
 |---|---|---|
-| `npm run build` | `tsc` to `dist/` (T02 adds `langium generate` first, once `src/language/vision.langium` exists) | exits 0, no output after `> tsc -p tsconfig.json` |
+| `npm run build` | `langium generate` (`src/language/vision.langium` to gitignored `src/language/generated/`), then `tsc` to `dist/` | exits 0; `Langium generator finished successfully`, no tsc output |
 | `npm run lint` | `biome check .` + `tsc --noEmit` (tsconfig.check.json) + `scripts/lint-chars.mjs` (BOM, invisible, bidi, U+2028/9, control chars, literal `\u` escapes) | `lint-chars: N files clean` |
 | `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
 Write special characters as `String.fromCodePoint(0x...)`, never as `\u` escape text; lint-chars rejects it (L14, L15).

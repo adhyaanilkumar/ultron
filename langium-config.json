@@ -7,5 +7,9 @@
       "fileExtensions": [".vis"]
     }
   ],
-  "out": "src/language/generated"
+  "out": "src/language/generated",
+  "importExtension": ".js",
+  "chevrotainParserConfig": {
+    "maxLookahead": 3
+  }
 }

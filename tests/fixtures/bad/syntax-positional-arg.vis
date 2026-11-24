@@ -1,0 +1,15 @@
+// expect-line: 13
+// expect-message: file|\)
+// All call arguments are named (spec 3.2); a positional argument is a syntax error.
+agent Summarizer {
+  model: "sonnet"
+  tools: ["Read"]
+  summarize(path: uri) -> text
+    """Read {{path}}."""
+}
+
+program Hello(file: uri) {
+  let s = new Summarizer()
+  let out = s.summarize(file)
+  return out
+}

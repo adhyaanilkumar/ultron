@@ -1,0 +1,39 @@
+interface Reviewer {
+  review(subject: ref<Doc>) -> Decision
+}
+
+abstract agent Critic implements Reviewer {
+  model: "sonnet"
+  tools: ["Read", "Glob", "Grep", "Write"]
+  prompt: """You review documents strictly and briefly."""
+  protected state findings: markdown at "findings.md"
+  abstract review(subject: ref<Doc>) -> Decision
+}
+
+agent StyleCritic extends Critic {
+  tools: ["Read", "Write"]                       // narrows the parent's tools: allowed
+  constructor(rules: text) """Load these style rules: {{rules}}"""
+  constructor fromFile(rulesFile: uri) """Read the style rules in {{rulesFile}}."""
+  override review(subject: ref<Doc>) -> Decision
+    ensures exists(findings)
+    """Check {{subject}} against the rules. Write findings, then decide."""
+}
+
+// A gate is just a class implementing Gate (std/core.vis), so an LLM reviewer can be one.
+agent CriticGate implements Gate {
+  model: "haiku"
+  tools: ["Read"]
+  approve(subject: ref<Doc>, ask: text) -> Decision """{{ask}} Review {{subject}}."""
+}
+
+program Review(doc: ref<Doc>) {
+  bind Reviewer to StyleCritic
+  let r: Reviewer = new Reviewer(rulesFile: "file:///rules.md")  // bind → StyleCritic; shape → fromFile
+  let d = r.review(subject: doc)                                  // interface dispatch
+  let g = new CriticGate()
+  let d2 = await approval(doc, by: g, ask: "Is this ready?")     // sugar for g.approve(...)
+  match d2.verdict {
+    approve => { return d2 }
+    _       => { raise Rejected(d2.comment) }
+  }
+}

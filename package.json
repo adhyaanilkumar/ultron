@@ -8,10 +8,11 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
+    "build": "langium generate && tsc -p tsconfig.json",
     "lint": "biome check . && tsc -p tsconfig.check.json && node scripts/lint-chars.mjs",
     "lint:chars": "node scripts/lint-chars.mjs",
-    "test": "vitest run"
+    "test": "vitest run",
+    "generate": "langium generate"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.331",

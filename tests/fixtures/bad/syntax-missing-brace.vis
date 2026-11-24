@@ -1,0 +1,7 @@
+// expect-line: 5
+// expect-message: type
+// The enum is never closed; the parser fails at the next declaration.
+enum Tone { plain, formal
+type Summary {
+  title: text
+}

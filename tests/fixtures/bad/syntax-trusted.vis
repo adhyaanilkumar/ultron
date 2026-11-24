@@ -1,0 +1,7 @@
+// expect-line: 4
+// expect-message: trusted
+// `trusted` is reserved for v0.1 (decision 20); it must not parse as a modifier.
+trusted agent Runner {
+  model: "sonnet"
+  tools: ["Read"]
+}

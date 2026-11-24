@@ -1,0 +1,7 @@
+// expect-line: 5
+// expect-message: ;
+// Statements need no `;`, and the language has no `;` token.
+program P(x: text) {
+  let y = x;
+  return y
+}
