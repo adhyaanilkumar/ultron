@@ -75,10 +75,11 @@ AST → `ClassIR`, `ProgramIR` (Zod); method tables (vtables) with inheritance r
 - `SdkDriver` passes options through unchanged (asserted on a stubbed `query`); no live call. *verify_with: vitest*
 
 ### T07 — Tool allowlist + path guard
-`PreToolUse` callbacks (§4, §4.2): no-matcher tool allowlist; path guard (resolve + realpath + case fold; public/protected/private with Java-like `protected` (subclass or same package reads); workspace modes; `.ultron/` and transcripts denied); denial counter → `GuardViolation`; journal hook for every decision.
+`PreToolUse` callbacks (§4, §4.2): no-matcher tool allowlist; path guard (resolve + realpath + case fold; public/protected/private with Java-like `protected` (subclass or same package reads); workspace modes incl. path-level `read`/`write`/`deny` globs where deny wins (spec decision 22); `.ultron/` and transcripts denied); denial counter → `GuardViolation`; journal hook for every decision.
 - Access-modifier and tool-allowlist rows of §6.2, incl. subclass and same-package protected reads and `..`/absolute/symlink escapes. *verify_with: vitest*
 - Paths with spaces (temp dirs like `…\Anil Kumar ML\…`) work. *verify_with: vitest*
 - Six denials in one call raise `GuardViolation`. *verify_with: vitest*
+- With `workspace: { write: ["**"], deny: ["tests/acceptance/**"] }`, Write/Edit to `tests/acceptance/T01/x.test.ts` is denied and to `src/x.ts` allowed. *verify_with: vitest*
 
 ### T08 — Doc validator hook
 `PreToolUse` on Write/Edit for state files: parse would-be content (Edit applied in memory), validate frontmatter/JSON with T04 schemas, deny with Ajv errors.
