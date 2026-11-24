@@ -35,30 +35,6 @@ export const MAX_NESTING = 64;
 
 const OPENERS = new Set(["{", "[", "("]);
 const CLOSERS = new Set(["}", "]", ")"]);
-/** Tokens that end the operand of every `not` open at their bracket level (operators below `not`, separators, statements). */
-const NOT_ENDS = new Set([
-  "and",
-  "or",
-  ",",
-  "=",
-  "=>",
-  ":",
-  "let",
-  "if",
-  "else",
-  "while",
-  "for",
-  "parallel",
-  "match",
-  "try",
-  "escalate",
-  "to",
-  "raise",
-  "return",
-  "ensures",
-  "bind",
-  "fn",
-]);
 const BOM = String.fromCodePoint(0xfeff);
 
 let services: VisionServices | undefined;
@@ -114,8 +90,7 @@ function nestingError(svc: VisionServices, text: string): ParseDiagnostic | unde
     const kind = token.tokenType.name;
     const level = chains.length - 1;
     if (OPENERS.has(kind)) {
-      // A `{` starts a block or an object: the `not`s before it are no longer on the parser's stack
-      // in a way that grows with the block's contents, so they end here. `(` and `[` keep them.
+      // `not (` and `not [` keep the run open (the operand nests); `{` (block or object) ends it.
       if (kind === "{") endNots(level);
       chains.push(0);
       nots.push(0);
@@ -130,7 +105,8 @@ function nestingError(svc: VisionServices, text: string): ParseDiagnostic | unde
     } else if (kind === "not") {
       nots[level] = (nots[level] ?? 0) + 1;
       openNots += 1;
-    } else if (NOT_ENDS.has(kind)) {
+    } else {
+      // Any other token ends the run: only a contiguous chain `not not (not ...` nests in the parser.
       endNots(level);
     }
     prev = kind;
