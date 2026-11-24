@@ -63,76 +63,194 @@ A Vision program declares agent classes, typed data, interfaces and a `program` 
 | `package` | Optional first line `package name` (default: the file's directory). Used by `protected` (Java-like) |
 | `program` | Entry point with params, `bind`s, `fn`s and statements |
 
-### 3.2 Grammar sketch (Langium style, trimmed)
+### 3.2 Grammar (Langium; synced with `src/language/vision.langium`, T18)
+The block below is the real grammar, minus its file header. `src/language/vision.langium` is the source of truth; the T18 acceptance test checks that both define the same rules.
 ```langium
 grammar Vision
-entry Module: ('package' pkg=QualifiedName)? imports+=Import* decls+=Decl*;
+
+entry Module:
+    ('package' pkg=QualifiedName)?
+    imports+=Import*
+    decls+=Decl*;
+
 QualifiedName returns string: ID ('.' ID)*;
+
+// Soft keywords: keywords that may also name a parameter, field, method, variable or argument.
+Name returns string:
+    ID | 'doc' | 'type' | 'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri'
+    | 'state' | 'max' | 'rounds' | 'approval' | 'model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace'
+    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to';
+
 Import: 'import' path=STRING;
+
 Decl: Enum | TypeDecl | DocDecl | Interface | Agent | Program;
 
-Enum:      'enum' name=ID '{' values+=ID (',' values+=ID)* ','? '}';
-TypeDecl:  'type' name=ID '{' fields+=Field* '}';
-DocDecl:   'doc'  name=ID '{' fields+=Field* ('body' ':' body=Primitive)? '}';
-Field:     DOC_COMMENT? name=ID (optional?='?')? ':' type=TypeRef ('=' default=Literal)?;
-TypeRef:   (prim=Primitive | named=[Named:ID] | 'ref' '<' target=[Named:ID] '>'
-            | 'blob' '<' mime=STRING '>') (list?='[' ']')?;
-Primitive returns string: 'text' | 'markdown' | 'code' | 'number' | 'bool'
-                        | 'signal' | 'embedding' | 'uri';
+type Named = Enum | TypeDecl | DocDecl | Interface | Agent;
 
-Interface: 'interface' name=ID ('extends' supers+=[Interface:ID] (',' supers+=[Interface:ID])*)?
-           '{' methods+=MethodSig* '}';
-MethodSig: DOC_COMMENT? name=ID '(' (params+=Param (',' params+=Param)*)? ')' '->' result=TypeRef;
-Param:     DOC_COMMENT? name=ID (optional?='?')? ':' type=TypeRef;
+Enum:
+    doc=DOC_COMMENT? 'enum' name=ID '{' values+=Name (',' values+=Name)* ','? '}';
 
-Agent:  (abstract?='abstract')? 'agent' name=ID
-        ('extends' parent=[Agent:ID])?
-        ('implements' ifaces+=[Interface:ID] (',' ifaces+=[Interface:ID])*)?
-        '{' members+=Member* '}';
+TypeDecl:
+    doc=DOC_COMMENT? 'type' name=ID '{' fields+=Field* '}';
+
+DocDecl:
+    doc=DOC_COMMENT? 'doc' name=ID '{' fields+=Field* ('body' ':' body=Primitive)? '}';
+
+Field:
+    doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef ('=' default=Literal)?;
+
+TypeRef:
+    (prim=Primitive
+    | 'ref' '<' target=[Named:ID] '>'
+    | 'blob' '<' mime=STRING '>'
+    | named=[Named:ID])
+    (list?='[' ']')?;
+
+Primitive returns string:
+    'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri';
+
+Interface:
+    doc=DOC_COMMENT? 'interface' name=ID
+    ('extends' supers+=[Interface:ID] (',' supers+=[Interface:ID])*)?
+    '{' methods+=MethodSig* '}';
+
+MethodSig:
+    doc=DOC_COMMENT? name=Name '(' (params+=Param (',' params+=Param)*)? ')' '->' result=TypeRef;
+
+Param:
+    doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef;
+
+Agent:
+    doc=DOC_COMMENT? (abstract?='abstract')? 'agent' name=ID
+    ('extends' parent=[Agent:ID])?
+    ('implements' ifaces+=[Interface:ID] (',' ifaces+=[Interface:ID])*)?
+    '{' members+=Member* '}';
+
 Member: Setting | StateDecl | Constructor | Method;
-Setting: key=('model'|'tools'|'skills'|'mcps'|'hooks'|'workspace'|'commands'
-              |'maxTurns'|'budget'|'prompt') ':' value=Value;
-StateDecl: access=('public'|'protected'|'private') 'state' name=ID ':' type=TypeRef
-           ('at' path=STRING)? ('=' init=Literal)?;
-Constructor: 'constructor' name=ID? '(' (params+=Param (',' params+=Param)*)? ')' body=PROMPT?;
-Method: (abstract?='abstract' | native?='native' | override?='override')?
-        name=ID '(' (params+=Param (',' params+=Param)*)? ')' '->' result=TypeRef
-        ('ensures' ensures+=Expr (',' ensures+=Expr)*)? body=PROMPT?;
 
-Program: 'program' name=ID '(' (params+=Param (',' params+=Param)*)? ')'
-         '{' binds+=Bind* fns+=Fn* body+=Stmt* '}';
+Setting:
+    key=('model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace' | 'commands' | 'maxTurns' | 'budget' | 'prompt')
+    ':' value=Value;
+
+Value: Literal | ListLit | ObjectLit;
+
+StateDecl:
+    doc=DOC_COMMENT? access=('public' | 'protected' | 'private') 'state' name=Name ':' type=TypeRef
+    ('at' path=STRING)? ('=' init=Literal)?;
+
+Constructor:
+    doc=DOC_COMMENT? 'constructor' name=Name? '(' (params+=Param (',' params+=Param)*)? ')' body=PROMPT?;
+
+Method:
+    doc=DOC_COMMENT? (abstract?='abstract' | native?='native' | override?='override')?
+    name=Name '(' (params+=Param (',' params+=Param)*)? ')' '->' result=TypeRef
+    ('ensures' ensures+=Expr (',' ensures+=Expr)*)?
+    body=PROMPT?;
+
+Program:
+    doc=DOC_COMMENT? 'program' name=ID '(' (params+=Param (',' params+=Param)*)? ')'
+    '{' binds+=Bind* fns+=Fn* body+=Stmt* '}';
+
 Bind: 'bind' iface=[Interface:ID] 'to' cls=[Agent:ID];
-Fn:   'fn' name=ID '(' (params+=Param (',' params+=Param)*)? ')' ('->' result=TypeRef)? body=Block;
-Block: '{' stmts+=Stmt* '}';
-Stmt: Let | Assign | If | While | For | Match | Try | Raise | Return | ExprStmt;
-Let:    'let' name=ID (':' type=TypeRef)? '=' value=Expr;
-Assign: target=[Var:ID] '=' value=Expr;
-If:     'if' cond=Expr then=Block ('else' else=(Block | If))?;
-While:  'while' cond=Expr body=Block;
-For:    (parallel?='parallel')? 'for' item=ID 'in' coll=Expr
-        ('(' 'max' ':' max=INT ')')? body=Block;
-Match:  'match' subject=Expr '{' cases+=Case+ '}';
-Case:   (value=ID | default?='_') '=>' body=Block;
-Try:    'try' ('(' 'rounds' ':' rounds=INT ')')? body=Block
-        'escalate' '(' err=ID ')' 'to' target=Expr handler=Block?;
-Raise:  'raise' kind=ID '(' message=Expr ')';
-Return: 'return' value=Expr?;
-Expr:   New | Approval | Exec | Call | Access | Compare | Literal | ObjectLit | ListLit | VarRef;
-New:      'new' cls=[Named:ID] ('.' factory=ID)? '(' args=NamedArgs? ')' ('as' id=STRING)?;
-Approval: 'await' 'approval' '(' subject=Expr (',' args=NamedArgs)? ')';
-Exec:     'exec' '(' args=NamedArgs ')';
-Call:     receiver=Expr '.' method=ID '(' args=NamedArgs? ')';
-NamedArgs: args+=NamedArg (',' args+=NamedArg)*;
-NamedArg:  name=ID ':' value=Expr;
 
-terminal PROMPT: /"""[\s\S]*?"""/;     // prompt body; {{name}} interpolates params and state
-terminal DOC_COMMENT: /\/\/\/[^\n]*/;
+Fn:
+    'fn' name=Name '(' (params+=Param (',' params+=Param)*)? ')' ('->' result=TypeRef)? body=Block;
+
+Block: '{' {infer Block} stmts+=Stmt* '}';
+
+Stmt: Let | Assign | If | While | For | Match | Try | Raise | Return | ExprStmt;
+
+Let: 'let' name=Name (':' type=TypeRef)? '=' value=Expr;
+Assign: target=Name '=' value=Expr;
+If: 'if' cond=Expr then=Block ('else' otherwise=(Block | If))?;
+While: 'while' cond=Expr body=Block;
+For:
+    (parallel?='parallel')? 'for' item=Name 'in' coll=Path
+    ('(' 'max' ':' max=INT ')')? body=Block;
+Match: 'match' subject=Expr '{' cases+=Case+ '}';
+Case: (value=Name | default?='_') '=>' body=Block;
+Try:
+    'try' ('(' 'rounds' ':' rounds=INT ')')? body=Block
+    'escalate' '(' err=Name ')' 'to' target=Expr handler=Block?;
+Raise: 'raise' kind=ID '(' message=Expr ')';
+Return: 'return' {infer Return} value=Expr?;
+ExprStmt: expr=Expr;
+
+// Expressions (decision 23). Precedence low to high: or, and, not, comparisons (one level), unary minus,
+// member/call. Binary operators loop, so they are left-associative. `and`, `or`, `not` are reserved words.
+// `Expr` inlines the head of every level and runs the operator loops from high to low precedence, so the
+// common path (no operator) is two rule calls deep: `Expr` then `Postfix`. Each nesting level of
+// `new X(a: new X(...))` costs the parser stack, and the nesting limit (parse.ts) must still fit.
+// The level rules below parse right operands only.
+Expr:
+    ({infer Unary} op='not' operand=Not | {infer Unary} op='-' operand=Postfix | Postfix)
+    ({infer Binary.left=current} op=CompareOp right=Neg)*
+    ({infer Binary.left=current} op='and' right=Not)*
+    ({infer Binary.left=current} op='or' right=And)*;
+
+And infers Expr:
+    Not ({infer Binary.left=current} op='and' right=Not)*;
+
+// `not` stacks (`not not a`); its operand is a comparison or another `not`.
+Not infers Expr:
+    {infer Unary} op='not' operand=Not | Compare;
+
+Compare infers Expr:
+    Neg ({infer Binary.left=current} op=CompareOp right=Neg)*;
+
+CompareOp returns string: '==' | '!=' | '<' | '<=' | '>' | '>=';
+
+// Unary minus does not stack: `--1` is an error, `-(-1)` is fine.
+Neg infers Expr:
+    {infer Unary} op='-' operand=Postfix | Postfix;
+
+// Primary alternatives are inlined (one rule call less per nesting level). `( Expr )` is transparent.
+Postfix infers Expr:
+    ('(' Expr ')' | New | Approval | Exec | FnCall | Literal | ObjectLit | ListLit | VarRef) (
+        {infer Call.receiver=current} '.' method=Name '(' args=NamedArgs? ')'
+        | {infer Access.receiver=current} '.' member=Name
+    )*;
+
+// A `for` collection is a variable or member path only, so `(max: n)` after it is never call args.
+Path infers Expr:
+    VarRef ({infer Access.receiver=current} '.' member=Name)*;
+
+New: 'new' cls=[Named:ID] ('.' factory=Name)? '(' args=NamedArgs? ')' ('as' id=STRING)?;
+Approval: 'await' 'approval' '(' subject=Expr (',' args=NamedArgs)? ')';
+Exec: 'exec' '(' args=NamedArgs ')';
+// Free function call: a program `fn` (named args) or a predicate such as exists(x) / valid(x) (positional).
+FnCall: fn=Name '(' (args=NamedArgs | positional+=Expr (',' positional+=Expr)*)? ')';
+NamedArgs: args+=NamedArg (',' args+=NamedArg)*;
+NamedArg: name=Name ':' value=Expr;
+VarRef: name=Name;
+
+Literal: StringLit | PromptLit | NumberLit | BoolLit;
+StringLit: value=STRING;
+PromptLit: value=PROMPT;
+NumberLit: value=(DECIMAL | INT);
+BoolLit: value?='true' | {infer BoolLit} 'false';
+ListLit: '[' {infer ListLit} (items+=Expr (',' items+=Expr)* ','?)? ']';
+ObjectLit: '{' {infer ObjectLit} (entries+=Entry (',' entries+=Entry)* ','?)? '}';
+Entry: name=Name ':' value=Expr;
+
+// Terminals: order matters (first match wins), so PROMPT precedes STRING and DOC_COMMENT precedes SL_COMMENT.
+hidden terminal WS: /\s+/;
+terminal PROMPT: /"""[\s\S]*?"""/;
+terminal DOC_COMMENT: /\/\/\/[^\n\r]*(\r?\n[ \t]*\/\/\/[^\n\r]*)*/;
+hidden terminal SL_COMMENT: /\/\/[^\n\r]*/;
+terminal ID: /[_a-zA-Z][\w]*/;
+terminal DECIMAL returns number: /[0-9]+\.[0-9]+/;
+terminal INT returns number: /[0-9]+/;
+terminal STRING: /"(\\.|[^"\\\r\n])*"/;
 ```
 Notes:
-- All call arguments are **named**. Named args make "shape" well defined for overload choice.
-- Statements need no `;`. Comments are `//`; `///` is a doc comment that becomes a schema `description`.
+- All receiver calls (`x.m(...)`) and `new`/`exec` arguments are **named**. Named args make "shape" well defined for overload choice. Free calls also take positional args, for predicates such as `exists(x)` / `valid(x)` (T03 allows positional args only there).
+- Statements need no `;`. Comments are `//`; `///` is a doc comment (consecutive lines form one) that becomes a schema `description`.
 - `Named` is any `enum`, `type`, `doc`, `interface` or `agent`. Agents and interfaces can be used as types (object handles).
 - `exec` exists only in `program` bodies (owner-written code), never inside agents.
+- **Expressions** (decision 23): precedence low to high is `or`, `and`, `not`, comparisons (`== != < <= > >=`, one level), unary minus, member/call. Binary operators are left-associative and build `Binary {op, left, right}`; `not` and `-` build `Unary {op, operand}`; `not` stacks, `-` does not (`--1` is an error; `-1` is `Unary` over `NumberLit 1`). Parentheses are transparent (no node). `and`, `or`, `not` are reserved and can never be names. `Expr` inlines the head of each level so plain operands cost two rule calls per nesting level.
+- **Nesting limit**: `parse()` never throws. Before parsing it rejects input nested deeper than 64 levels of `{ [ (`, `else if` links and runs of `not`, with one diagnostic.
+- **Departures from the first sketch** (T02, `sdlc/v0/tasks/T02/plan.md`): soft keywords via `Name` (`program Review(doc: ref<Doc>)`; `to` added for T04's `Edge { to: ... }`); free calls `FnCall`; `for` iterates a `Path` (so `xs (max: 3)` is never a call); variables are plain names (`VarRef`, `Assign.target`), resolved by the checker; the else branch is `If.otherwise`; no member assignment; `Call`/`Access` come from the `Postfix` loop; literals are typed nodes plus `ListLit`/`ObjectLit`; `DECIMAL` numbers; `doc=DOC_COMMENT?` on declarations; the parser is LL(3).
 
 ### 3.3 Datatypes (owner §6.4 mapped to V0)
 | Owner mapping | Vision type | JSON Schema / storage in V0 | Checked by |

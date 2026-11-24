@@ -9,7 +9,7 @@ const prog = (body: string) => `program P(a: bool, b: bool) {\n${body}\n}\n`;
 function letValue(src: string): Node {
   const { ast, diagnostics } = parseString(prog(`let y = ${src}`));
   expect(diagnostics).toEqual([]);
-  const program = (ast.decls as Node[])[0] as Node;
+  const program = (ast.decls as unknown as Node[])[0] as Node;
   const stmt = (program.body as Node[])[0] as Node;
   expect(stmt.$type).toBe("Let");
   return stmt.value as Node;
@@ -90,5 +90,20 @@ describe("`not` runs count toward the nesting limit", () => {
   it("parens and `not` add up", () => {
     const deep = `let y = ${"not (".repeat(40)}a${")".repeat(40)}`;
     expect(parseString(prog(deep)).diagnostics[0]?.message).toMatch(/Nesting too deep/);
+  });
+});
+
+describe("`to` is a soft keyword (T04: `Edge { to: ... }`)", () => {
+  it("a field and a param named `to` parse", () => {
+    const src = "type Edge {\n  from: text\n  to: text\n}\ninterface I {\n  go(to: text) -> text\n}\n";
+    expect(parseString(src).diagnostics).toEqual([]);
+  });
+  it("`bind Gate to HumanGate` still parses", () => {
+    const src =
+      "interface Gate {\n  ok(x: text) -> bool\n}\nagent HumanGate implements Gate {\n}\nprogram P(to: text) {\n  bind Gate to HumanGate\n  let y = to\n}\n";
+    const { ast, diagnostics } = parseString(src);
+    expect(diagnostics).toEqual([]);
+    const program = (ast.decls as unknown as Node[])[2] as Node;
+    expect((program.binds as Node[]).length).toBe(1);
   });
 });
