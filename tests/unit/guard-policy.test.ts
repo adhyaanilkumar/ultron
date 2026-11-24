@@ -108,3 +108,53 @@ describe("Glob climb forms", () => {
     expect(await run(ctx(), "Glob", { pattern: "**/*.{md,txt}" })).toBe(false);
   });
 });
+
+describe("Glob: every brace expansion is checked as its own pattern", () => {
+  const fwd = (p: string) => p.split(String.fromCodePoint(92)).join("/");
+  const sep = String.fromCodePoint(92);
+
+  it("an absolute branch to another object's dir or .ultron/ is denied, wherever the brace sits", async () => {
+    const otherPriv = fwd(join(other, "private"));
+    const ultron = fwd(join(root, ".ultron"));
+    for (const pattern of [
+      `{${otherPriv},x}/*.md`,
+      `{x,${otherPriv}}/*.md`,
+      `{x,{y,${otherPriv}}}/*.md`,
+      `{x,${ultron}}/**`,
+      `{private,${otherPriv}}/*.md`,
+    ]) {
+      expect(await run(ctx(), "Glob", { pattern }), pattern).toBe(true);
+    }
+  });
+
+  it("an absolute branch is denied even when Glob has a path", async () => {
+    expect(await run(ctx(), "Glob", { pattern: `{src,${fwd(join(other, "private"))}}/*`, path: ws })).toBe(true);
+  });
+
+  it("home dirs, drive letters, colons and separators after the first segment are denied", async () => {
+    for (const pattern of [
+      "~/x/*",
+      "{x,~}/*",
+      "{x,~root}/*",
+      "a/C:/x/*",
+      "{x,C:}/*",
+      "x/{,/}etc/*",
+      `x/{,${sep}}etc/*`,
+      `x${sep}${sep}y/*`,
+      "x//y/*",
+      "{x,//server/share}/*",
+    ]) {
+      expect(await run(ctx(), "Glob", { pattern }), pattern).toBe(true);
+    }
+  });
+
+  it("all-allowed expansions stay allowed", async () => {
+    expect(await run(ctx(), "Glob", { pattern: "{public,private}/*.md" })).toBe(false);
+    expect(await run(ctx(), "Glob", { pattern: "{src,src}/**/*.{ts,tsx}", path: ws })).toBe(false);
+    expect(await run(ctx(), "Glob", { pattern: `${fwd(join(me, "private"))}/*.md` })).toBe(false);
+  });
+
+  it("brace expansions over the cap are denied", async () => {
+    expect(await run(ctx(), "Glob", { pattern: "{a,b,c,d}{a,b,c,d}{a,b,c,d}{a,b,c,d}{a,b,c,d}/*" })).toBe(true);
+  });
+});
