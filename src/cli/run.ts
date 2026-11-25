@@ -4,12 +4,13 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { type Escalator, FileEscalator, JiraEscalator } from "../escalation/index.js";
+import { type Escalator, FileEscalator, JiraEscalator, resolveEscalationDoc } from "../escalation/index.js";
 import { loadFacts } from "../facts.js";
 import { WriteClaims } from "../guard/index.js";
 import { NativeRegistry, type ObjectRef, runCommand } from "../runtime/index.js";
 import { type AgentDriver, FakeDriver, type FakeStep, SdkDriver, SessionManager } from "../session/index.js";
 import { registerGates } from "../std/natives.js";
+import { registerWaveLog } from "../std/wavelog.js";
 import type { RunFlags } from "./args.js";
 import type { OutStream } from "./output.js";
 import type { Built } from "./project.js";
@@ -119,6 +120,19 @@ export function wire(o: WiringOptions): Wiring {
     input: o.stdin,
     output: o.stdout as unknown as NodeJS.WritableStream,
   });
+  registerWaveLog(natives);
+  // T27 (decision 51): `resolve(ids, note)` marks this run's escalations resolved in their docs. JiraEscalator
+  // leaves the Jira issue open in V0 (the owner closes it).
+  for (const cls of ["FileEscalator", "JiraEscalator"]) {
+    natives.register(cls, "resolve", (_self, args) => {
+      const ids = Array.isArray(args.ids) ? args.ids.map(String) : [];
+      for (const id of ids) {
+        resolveEscalationDoc(o.runDir, id, String(args.note));
+        log(`escalation ${id} resolved: ${String(args.note)}`);
+      }
+      return true;
+    });
+  }
   const escalators: Record<string, (target: ObjectRef) => Escalator> = {
     FileEscalator: () => new FileEscalator(),
     JiraEscalator: (target) =>

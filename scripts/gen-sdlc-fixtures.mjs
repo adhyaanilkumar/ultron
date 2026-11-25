@@ -1,4 +1,4 @@
-// T17: generates examples/sdlc/fixtures/{pass,fail,two-waves} (decision 49): each task writes only its own files, chosen by FakeDriver `when` on the task id. Usage: node scripts/gen-sdlc-fixtures.mjs <repo root>
+// T17: generates examples/sdlc/fixtures/{pass,fail,two-waves} (decision 49); T27 adds fail-then-fix: each task writes only its own files, chosen by FakeDriver `when` on the task id. Usage: node scripts/gen-sdlc-fixtures.mjs <repo root>
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -177,7 +177,10 @@ const write = (rel, content) => ({ tool: "Write", input: { file_path: rel, conte
 const forTask = (id, step) => ({ ...step, when: `"id":${q(id)}` });
 const empty = (n) => Array.from({ length: n }, () => []);
 
-function set(waves, { broken = false } = {}) {
+// `brokenCalls`: how many Developer.build calls (from the first) write the broken unslugify; later calls write the
+// working one. `broken: true` breaks every call. T27's fail-then-fix breaks calls 1-4: T1's one build and T2's
+// three rounds race for them, so T2's first try escalates and its re-run (call 5+) passes.
+function set(waves, { broken = false, brokenCalls = broken ? Number.POSITIVE_INFINITY : 0 } = {}) {
   const ids = waves.flat();
   const tasks = Object.values(TASKS).filter((t) => ids.includes(t.id));
   const n = 3 * ids.length;
@@ -185,11 +188,11 @@ function set(waves, { broken = false } = {}) {
     ...tasks.map((t) => forTask(t.id, write(`${TOY}/tests/acceptance/${t.file}.test.js`, TESTS[t.file]))),
     { structured: { summary: "Wrote a failing acceptance test for each criterion.", passed: false } },
   ];
-  const devCall = [
+  const devCall = (bad) => [
     ...tasks.map((t) =>
       forTask(
         t.id,
-        write(`${TOY}/src/${t.file}.js`, broken && t.file === "unslugify" ? CODE.unslugifyBroken : CODE[t.file]),
+        write(`${TOY}/src/${t.file}.js`, bad && t.file === "unslugify" ? CODE.unslugifyBroken : CODE[t.file]),
       ),
     ),
     { structured: { summary: "Implemented the plan; the task's tests pass.", passed: true } },
@@ -208,7 +211,7 @@ function set(waves, { broken = false } = {}) {
       write("public/plan.md", PLAN),
       { structured: "{{self}}/public/plan.md" },
     ]),
-    "Developer.build": Array.from({ length: n }, () => devCall),
+    "Developer.build": Array.from({ length: n }, (_, i) => devCall(i < brokenCalls)),
   };
 }
 
@@ -216,6 +219,7 @@ const sets = {
   pass: set([["T1", "T2"]]),
   fail: set([["T1", "T2"]], { broken: true }),
   "two-waves": set([["T1", "T2"], ["T3"]]),
+  "fail-then-fix": set([["T1", "T2"]], { brokenCalls: 4 }),
 };
 
 for (const [name, fx] of Object.entries(sets)) {

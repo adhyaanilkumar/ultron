@@ -23,8 +23,18 @@ async function cli(argv: string[], input: string) {
   const stdin = new PassThrough();
   stdin.end(input);
   const code = await main(argv, {
-    stdout: { write: (s: string) => ((out += s), true) },
-    stderr: { write: (s: string) => ((err += s), true) },
+    stdout: {
+      write: (s: string) => {
+        out += s;
+        return true;
+      },
+    },
+    stderr: {
+      write: (s: string) => {
+        err += s;
+        return true;
+      },
+    },
     stdin,
     cwd: root,
     env: {},

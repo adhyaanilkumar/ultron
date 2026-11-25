@@ -60,6 +60,9 @@ doc Escalation {
   links: text[]
   /// The Jira issue key, once filed.
   issue?: text
+  /// Set by the escalator's `resolve` when a later try of the same work passed (decision 51). A run whose
+  /// escalations are all resolved exits 0, not 3.
+  resolved?: text
 }
 
 /// A gate approves (or not) a subject document. `await approval(s, by: g, ask: q)` calls g.approve.
@@ -68,7 +71,9 @@ interface Gate {
 }
 
 /// Asks a person on the terminal: prints the subject and question, reads the verdict and comment on stdin,
-/// and writes a Decision doc. Quitting pauses the run (exit 75); `ultron resume` asks again.
+/// and writes a Decision doc. Quitting pauses the run (exit 75); `ultron resume` asks again. When the subject
+/// doc's frontmatter has `notes` (a text list, such as std/sdlc.vis `WaveReport`), each note is printed on its
+/// own line under the question (at most 50).
 agent HumanGate implements Gate {
   constructor(name?: text)
   native approve(subject: ref<Doc>, ask?: text) -> Decision
@@ -89,10 +94,14 @@ interface Escalator { }
 /// Only writes the Escalation doc (`.ultron/runs/<run>/escalations/E<n>.md`). For offline runs and tests.
 agent FileEscalator implements Escalator {
   constructor(project?: text, epic?: text)
+  /// Marks escalations `ids` (E1, E2, ...) of this run resolved: writes `resolved: <note>` into each doc (T27).
+  native resolve(ids: text[], note: text) -> bool
 }
 
 /// Writes the Escalation doc, then files a Jira issue under `epic` in `project` (defaults from
 /// reference/facts.yaml), logging in with JIRA_EMAIL and JIRA_API_TOKEN from the environment.
 agent JiraEscalator implements Escalator {
   constructor(project?: text, epic?: text)
+  /// Marks escalations `ids` of this run resolved in their docs. V0 leaves the Jira issues open for the owner.
+  native resolve(ids: text[], note: text) -> bool
 }

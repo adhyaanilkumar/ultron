@@ -7,7 +7,7 @@ The wave loop is written in Vision (`examples/sdlc/sdlc.vis`). Four things it ne
 1. **Which escalation a `try` filed.** The handler's `e` has only `kind`, `message` (and `raisedAs`). The gate must name `E<n>`, so `e` also gets the escalation's `id` and `path` (and `issue` once filed). Interpreter, 3 lines.
 2. **Collecting results across a `parallel for`.** Vision has no list append, no `+` and no counters, so a program cannot build "the wave's escalations" or "the still-escalated tasks". A std native class `WaveLog` (in `std/sdlc.vis`, natives in `src/std/wavelog.ts`) keeps one wave's record in its own `public/report.md` (a `WaveReport` doc). It is written by runtime code, never by an agent (facts are injected, L7).
 3. **Showing more than one line at a gate.** HumanGate prints only Subject, File and Question, and the `Gate.approve` signature is pinned by T14 (`subject`, `ask`). So HumanGate also prints the subject doc's frontmatter `notes` (a text list), one cleaned line each, under the question. Any doc type may opt in by declaring `notes: text[]`; today only `WaveReport` does.
-4. **A later pass closing an escalation.** Exit 3 means "finished with escalations"; after `changes` and a passing re-run the README pins exit 0. `FileEscalator` and `JiraEscalator` get a native `resolve(id: text, note: text) -> bool` that writes `resolved: <note>` into the Escalation doc's frontmatter (new optional field of `doc Escalation`). The run's exit code counts only escalations whose doc is not resolved; a missing or unreadable doc counts as open (never a silent pass). `JiraEscalator.resolve` only updates the doc; the Jira issue stays open for the owner (risk below). `resolve` is not added to `interface Escalator`, because several tests declare `agent X implements Escalator { }` and would stop compiling.
+4. **A later pass closing an escalation.** Exit 3 means "finished with escalations"; after `changes` and a passing re-run the README pins exit 0. `FileEscalator` and `JiraEscalator` get a native `resolve(ids: text[], note: text) -> bool` that writes `resolved: <note>` into the Escalation doc's frontmatter (new optional field of `doc Escalation`). The run's exit code counts only escalations whose doc is not resolved; a missing or unreadable doc counts as open (never a silent pass). `JiraEscalator.resolve` only updates the doc; the Jira issue stays open for the owner (risk below). `resolve` is not added to `interface Escalator`, because several tests declare `agent X implements Escalator { }` and would stop compiling.
 
 ## Files
 | File | Purpose |
@@ -20,7 +20,7 @@ The wave loop is written in Vision (`examples/sdlc/sdlc.vis`). Four things it ne
 | `src/runtime/interpreter.ts` | handler `e` gets `id`, `path`, `issue?` |
 | `src/runtime/journal.ts`, `src/cli/main.ts` | exit 3 only when `openEscalations` is not empty |
 | `src/cli/run.ts` | registers WaveLog and the escalator `resolve` natives (the latter need the run dir) |
-| `examples/sdlc/sdlc.vis` | per wave: `new WaveLog`, a `while` that runs the due tasks in `parallel for` (each a fresh `try (rounds: 3)` in `fn build`), resolves fixed escalations, asks the wave gate about `log.report()`; `changes` loops, `reject`/`sendBack` raise `Rejected`, `approve` goes on |
+| `examples/sdlc/sdlc.vis` | per wave: `new WaveLog`, a `while` that runs the due tasks in `parallel for` (each a fresh `try (rounds: 3)`), resolves fixed escalations with one `resolve(ids: log.fixed(), ..)` call, asks the wave gate about `log.report()`; `changes` loops, `reject`/`sendBack` raise `Rejected`, `approve` goes on |
 | `scripts/gen-sdlc-fixtures.mjs` | adds `fail-then-fix`: `Developer.build` calls 1-4 broken `unslugify`, 5-6 working; every key at least 5 calls |
 | `sdlc/v0/spec.md` | §3.6 matches the new `sdlc.vis`; §4 try/escalation rows, §5.5 exit 3 |
 | `tests/unit/t27-*.test.ts` | developer unit tests (TDD) |
@@ -30,6 +30,8 @@ The wave loop is written in Vision (`examples/sdlc/sdlc.vis`). Four things it ne
 - **Re-runs keep the task's iteration index.** The re-run loop iterates the whole wave again and skips tasks that are not due (`if log.due(...)`), so a task's objects always carry its wave index `[i]` (T17 pins that) and its planWork gate keeps the id `owner@[i]`.
 - **Question ids.** Wave gates still all have the id `owner@[]` (the sequential `for` adds no path entry). The journal replays one queue per iteration path in order, so resume re-asks the right question; a unit test resumes at the second wave gate of a 2-wave run to prove it. Making ids distinct would change T12/T13/T25/T17 pinned paths, so it is not done here (risk below).
 - **What a re-ask shows.** Every escalation of the wave with its status: `open` (the task's latest try), `retried` (a later try escalated again), `fixed` (a later try passed; its doc is resolved).
+
+- **Program shape (departure, round 0).** A first version had `fn build` and a `for` over the fixed ids; T02's acceptance test pins `sdlc.vis` to one fn (`gated`), two `for`s and one `while`, so the try stays inline and `resolve` takes the id list. The wave gate's `changes` loop is a second `while`, which T02 still counts as wrong (it pins T17's shape; decision 51 needs an unbounded loop and Vision has no other).
 
 ## Order
 1. Commit this plan.

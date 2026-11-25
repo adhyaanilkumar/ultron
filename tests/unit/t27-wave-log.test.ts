@@ -26,8 +26,28 @@ function project(): string {
   dirs.push(d);
   cpSync(join(REPO, "std"), join(d, "std"), { recursive: true });
   mkdirSync(join(d, "fx"));
+  // The TaskList the WaveLog programs below name (vis://Decomposer/d1/public/tasks.md); WaveLog copies its waves.
+  const tl = join(d, ".agents", "Decomposer", "d1", "public");
+  mkdirSync(tl, { recursive: true });
+  writeFileSync(join(tl, "tasks.md"), TASKLIST, "utf8");
   return d;
 }
+
+const TASKLIST = `---
+title: "Tasks"
+waves:
+  - tasks:
+      - id: T1
+        title: "one"
+        criteria: ["a"]
+        tests: ["tests/a.test.js"]
+      - id: T2
+        title: "two"
+        criteria: ["b"]
+        tests: ["tests/b.test.js"]
+---
+# Tasks
+`;
 
 function sink() {
   let text = "";
@@ -51,7 +71,11 @@ async function cli(root: string, argv: string[], input = "") {
 
 async function runVis(root: string, src: string, input = "") {
   writeFileSync(join(root, "p.vis"), src, "utf8");
-  return cli(root, ["run", "p.vis", "--driver", "fake", "--fixtures", "fx", "--bind", "Escalator=FileEscalator"], input);
+  return cli(
+    root,
+    ["run", "p.vis", "--driver", "fake", "--fixtures", "fx", "--bind", "Escalator=FileEscalator"],
+    input,
+  );
 }
 
 function resultOf(out: string): unknown {
@@ -153,7 +177,7 @@ program P() {
   }
   log.passed(task: "T2")
   let fixedAfter = log.fixed()
-  ${resolve ? `for x in fixedAfter { esc.resolve(id: x, note: "T2 passed later") }` : ""}
+  ${resolve ? `esc.resolve(ids: fixedAfter, note: "T2 passed later")` : ""}
   return { before: before, t1: t1, t2: t2, fixedBefore: fixedBefore, fixedAfter: fixedAfter, report: log.report(), mid: mid }
 }
 `;
@@ -168,6 +192,7 @@ describe("WaveLog (std/sdlc.vis): one wave's record for its gate", () => {
     expect(String(v.report)).toMatch(/^vis:\/\/WaveLog\/[^/]+\/public\/report\.md$/);
     expect(v.mid).toBe(v.report);
     const fm = frontmatter(refFile(root, String(v.report)));
+    expect((fm.waves as unknown[]).length).toBe(1);
     expect(fm).toMatchObject({
       tasks: "vis://Decomposer/d1/public/tasks.md",
       wave: ["T1", "T2"],

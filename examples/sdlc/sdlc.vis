@@ -75,25 +75,43 @@ program Sdlc(idea: text, repo: text) {
   let tasks   = gated(stage: splitter, out: splitter.split(), by: owner)
 
   for wave in tasks.waves {
-    parallel for t in wave.tasks (max: 3) {        // a wave's tasks run in parallel (§4.1)
-      try (rounds: 3) {
-        // The try sets `round` and `lastError` in its block: "" in round 1, then the previous round's error.
-        let tester = new Tester(task: t, repo: repo)
-        tester.writeTests()
-        let dev = new Developer(task: t, repo: repo)
-        gated(stage: dev, out: dev.planWork(), by: owner)
-        dev.build(lastError: lastError)
-        // Only this run counts (L10). The command is the program's; the task only narrows it to its own test
-        // files, and exec refuses any file outside the repo's tests/ folder.
-        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests,
-                     report: "node-test", timeout: "20m")
-        // A pass needs exit 0 and a TAP summary with at least one real test and no failure (decision 50).
-        if not r.passed { raise CommandFailed(r.log) }
-      } escalate (e) to jira
+    // The end-of-wave gate shows this wave's escalations (decision 51). `changes` re-runs each task whose latest
+    // try escalated, in a fresh try, and asks again; `approve` goes on to the next wave; `reject` (or sendBack,
+    // which has no stage to go back to inside a wave) ends the run with Rejected.
+    let log = new WaveLog(wave: wave, tasks: tasks)
+    let again = true
+    while again {
+      // The whole wave is looped every time, so each task keeps its index [i]; only due tasks run.
+      parallel for t in wave.tasks (max: 3) {      // a wave's tasks run in parallel (§4.1)
+        if log.due(task: t.id) {
+          // A fresh try with new Tester and Developer objects in every round. The log records how it ended.
+          try (rounds: 3) {
+            // The try sets `round` and `lastError` in its block: "" in round 1, then the previous round's error.
+            let tester = new Tester(task: t, repo: repo)
+            tester.writeTests()
+            let dev = new Developer(task: t, repo: repo)
+            gated(stage: dev, out: dev.planWork(), by: owner)
+            dev.build(lastError: lastError)
+            // Only this run counts (L10). The command is the program's; the task only narrows it to its own
+            // test files, and exec refuses any file outside the repo's tests/ folder.
+            let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests,
+                         report: "node-test", timeout: "20m")
+            // A pass needs exit 0 and a TAP summary with at least one real test and no failure (decision 50).
+            if not r.passed { raise CommandFailed(r.log) }
+            log.passed(task: t.id)
+          } escalate (e) to jira {
+            // `e` names the escalation the try filed, so the wave gate can list it (decision 51).
+            log.escalated(task: t.id, escalation: e.id, kind: e.kind, doc: e.path)
+          }
+        }
+      }
+      // Escalations whose task passed later are resolved, so the run can still exit 0.
+      jira.resolve(ids: log.fixed(), note: "a later try of its task passed")
+      // A gate's subject is a doc ref: the WaveReport carries the TaskList ref and this wave's escalations.
+      let w = await approval(log.report(), by: owner, ask: "Wave done. Continue?")
+      if w.verdict == reject or w.verdict == sendBack { raise Rejected(w.comment) }
+      again = w.verdict == changes
     }
-    // A gate's subject is a doc ref, so the wave gate asks about the TaskList.
-    let w = await approval(tasks, by: owner, ask: "Wave done. Continue?")
-    if w.verdict != approve { raise Rejected(w.comment) }
   }
   return tasks
 }

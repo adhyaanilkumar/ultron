@@ -4,7 +4,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { writeBuild } from "../compiler/index.js";
-import type { EscalationResult, Escalator } from "../escalation/index.js";
+import { type EscalationResult, type Escalator, isResolved } from "../escalation/index.js";
 import type { WriteClaims } from "../guard/index.js";
 import {
   type NativeRegistry,
@@ -295,11 +295,15 @@ async function resume(ctx: Ctx, runId: string, flags: RunFlags): Promise<number>
 
 function finished(ctx: Ctx, r: ResumeOutcome): number {
   const escalations = Array.isArray(r?.escalations) ? r.escalations : [];
+  // T27: a resolved escalation (a later try of its task passed) is listed but does not make the run exit 3.
+  let open = 0;
   for (const e of escalations) {
-    ctx.out.line(`escalation: ${e.id} ${e.path}${e.issueKey ? ` ${e.issueKey}` : ""}`);
+    const resolved = isResolved(e);
+    if (!resolved) open++;
+    ctx.out.line(`escalation: ${e.id} ${e.path}${e.issueKey ? ` ${e.issueKey}` : ""}${resolved ? " (resolved)" : ""}`);
   }
   ctx.out.line(resultLine(r?.value));
-  return escalations.length > 0 ? EXIT.escalated : EXIT.ok;
+  return open > 0 ? EXIT.escalated : EXIT.ok;
 }
 
 function failed(ctx: Ctx, runId: string, e: unknown): number {

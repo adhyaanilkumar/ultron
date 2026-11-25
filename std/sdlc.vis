@@ -59,6 +59,55 @@ type Review {
   passed: bool
 }
 
+/// One escalation raised in a wave, as its end-of-wave gate shows it (decision 51).
+type WaveEscalation {
+  /// The Escalation doc's id, such as E1.
+  id: text
+  /// The task whose try escalated, such as T2.
+  task: text
+  kind: ErrorKind
+  /// open: the task's latest try; retried: a later try of the task escalated again; fixed: a later try passed.
+  status: text
+  /// The Escalation doc's path.
+  doc?: text
+}
+
+/// The end-of-wave gate's subject (decision 51): the TaskList plus the escalations raised in this wave. Written
+/// only by `WaveLog` (runtime code), never by an agent.
+doc WaveReport {
+  tasks: ref<TaskList>
+  /// A copy of the TaskList's waves, so the report carries the whole plan next to this wave's escalations.
+  waves: Wave[]
+  /// The ids of this wave's tasks.
+  wave: text[]
+  /// Tasks whose latest try passed.
+  passed: text[]
+  /// Tasks whose latest try escalated: `changes` at the gate re-runs them.
+  escalated: text[]
+  escalations: WaveEscalation[]
+  /// One line per escalation; HumanGate prints them under its question.
+  notes: text[]
+  body: markdown
+}
+
+/// Keeps one wave's record for its end-of-wave gate (decision 51). Vision has no list append, so a program
+/// cannot collect what a `parallel for` did; this class does, in its own `public/report.md`. Native methods
+/// (src/std/wavelog.ts): no session, no agent writes the report.
+agent WaveLog {
+  public state record: WaveReport at "report.md"
+  constructor(wave: Wave, tasks: ref<TaskList>)
+  /// True while the task has not passed: never tried yet, or its latest try escalated.
+  native due(task: text) -> bool
+  /// The task's latest try passed: its escalations become fixed.
+  native passed(task: text) -> bool
+  /// The task's latest try escalated as `escalation` (the handler's `e.id`).
+  native escalated(task: text, escalation: text, kind: ErrorKind, doc?: text) -> bool
+  /// The ids of fixed escalations (the program resolves them with its escalator).
+  native fixed() -> text[]
+  /// This wave's report, the gate's subject.
+  native report() -> ref<WaveReport>
+}
+
 /// A stage whose output a gate can send back with a comment.
 interface Revisable {
   revise(comment: text) -> ref<Doc>
