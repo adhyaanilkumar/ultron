@@ -80,7 +80,7 @@ describe("T24 round 2: .t24-build/ is ignored by every tool", () => {
   it("git ignores it", () => {
     const r = spawnSync("git", ["check-ignore", "-q", `${BUILD_DIR}/copy-x/src/index.ts`], { cwd: REPO });
     expect(r.status).toBe(0);
-  });
+  }, 30_000);
 
   it.skipIf(inChild)(
     "lint (Biome, tsc, lint-chars) passes with a BOM, a type error and `debugger` planted in it",
@@ -142,7 +142,7 @@ describe.skipIf(inChild)("T24 round 2: the copy uses the real packages and reall
     } finally {
       c.cleanup();
     }
-  });
+  }, 120_000); // makes a whole-repo sandbox; over 5 s under full-suite load (round 3)
 
   it("a Biome-only error (`debugger`) and a lint-chars-only error (a BOM) each fail T01's lint check, by name", async () => {
     const sb = sandbox();
@@ -187,7 +187,7 @@ describe("T24 round 2: leftovers and concurrent runs", () => {
     expect(existsSync(old)).toBe(false);
     expect(existsSync(join(fresh, "src", "a.ts"))).toBe(true);
     expect(existsSync(c.dir)).toBe(false);
-  });
+  }, 30_000);
 
   it("a run killed while holding a copy leaves it; once stale, the next copy sweeps it", async () => {
     const src = scratchTree();

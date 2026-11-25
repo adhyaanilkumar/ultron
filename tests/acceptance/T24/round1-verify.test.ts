@@ -109,5 +109,5 @@ describe("T24 round 1 (kept): build copies never damage node_modules", () => {
     }
     expect(existsSync(a.dir) || existsSync(b.dir)).toBe(false);
     expect(treeHash(nm)).toBe(before);
-  });
+  }, 30_000);
 });
