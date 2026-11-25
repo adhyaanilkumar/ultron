@@ -40,8 +40,9 @@ export const BUILD_CHECKS: ReadonlyArray<{ file: string; title: string }> = [
 /** The commit T24 started from; T01/T02 assertions are compared against it. */
 export const BASE_COMMIT = "560b45f";
 
-/** Directories never snapshotted or copied: dependencies and git's own store. */
-const SKIP = new Set(["node_modules", ".git"]);
+/** Directories never snapshotted or copied: dependencies, git's own store, and .t24-build/ (the in-repo temp folder
+ * for build copies the owner allowed on 2026-11-25; round2-verify checks it is left empty). */
+const SKIP = new Set(["node_modules", ".git", ".t24-build"]);
 
 // ------------------------------------------------------------------ snapshots
 
