@@ -81,9 +81,18 @@ export function hasCommands(ir: ClassIR): boolean {
   return ir.commands !== undefined && Object.keys(ir.commands).length > 0;
 }
 
-/** The tools the session may use without asking: class tools minus shell tools, plus `mcp__ultron__run`. */
+/** Tool name of a tool entry or permission rule: `Bash(rm:*)` -> `Bash`. */
+export function toolBaseName(t: string): string {
+  const i = t.indexOf("(");
+  return (i >= 0 ? t.slice(0, i) : t).trim();
+}
+
+/**
+ * The tools the session may use without asking: class tools minus shell tools (by name before any rule
+ * parentheses, so `Bash(*)` is dropped too), plus `mcp__ultron__run`.
+ */
 export function allowedToolsOf(ir: ClassIR): string[] {
-  const out = ir.tools.filter((t) => !SHELL.has(t));
+  const out = ir.tools.filter((t) => !SHELL.has(toolBaseName(t)));
   if (hasCommands(ir)) out.push(ULTRON_RUN_TOOL);
   return [...new Set(out)];
 }

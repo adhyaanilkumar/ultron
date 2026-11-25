@@ -1,6 +1,6 @@
 // T10 round 2 developer unit tests: SdkDriver usage-limit and progress mapping, progress as watchdog activity,
 // command timeout, shell rule forms in allowedTools, per-session cost deltas. Offline only.
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AgentDriver,
   allowedToolsOf,
@@ -28,6 +28,10 @@ const MIN = 60_000;
 let w: World;
 let prog: Program;
 
+// The ultron MCP server loads the SDK lazily; a dynamic import cannot finish under fake timers, so load it first.
+beforeAll(async () => {
+  await import("@anthropic-ai/claude-agent-sdk");
+});
 beforeEach(() => {
   vi.stubEnv("ANTHROPIC_API_KEY", "");
   vi.stubEnv("ANTHROPIC_AUTH_TOKEN", "");

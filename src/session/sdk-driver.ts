@@ -33,24 +33,49 @@ export class SdkDriver implements AgentDriver {
     prepareFailClosedHooks(req.options);
     const query = this.query ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     let last: Record<string, unknown> | undefined;
+    let limited = false;
     const stream = query({ prompt: req.prompt, options: req.options as Parameters<QueryFn>[0]["options"] });
     for await (const msg of stream as AsyncIterable<unknown>) {
-      if (typeof msg === "object" && msg !== null && (msg as Record<string, unknown>).type === "result") {
-        last = msg as Record<string, unknown>;
+      if (typeof msg !== "object" || msg === null) continue;
+      const m = msg as Record<string, unknown>;
+      if (m.type === "result") {
+        last = m;
+        continue;
       }
+      if (isRejectedRateLimit(m)) limited = true;
+      // T10 round 2: every other message is progress, so the session manager's stall watchdog sees activity.
+      yield { type: "progress", sdkType: typeof m.type === "string" ? m.type : "unknown" };
     }
     if (!last) throw new Error(`SdkDriver: query() for "${req.key}" ended without a result message`);
-    yield { type: "result", result: mapResult(last) };
+    const result = mapResult(last);
+    if (limited && result.subtype !== "success") result.usageLimit = true;
+    yield { type: "result", result };
   }
 }
 
-/** Maps an SDK `SDKResultMessage` to a SessionResult, reading fields defensively. */
+/** SDK 0.3.331 `SDKRateLimitEvent`: `rate_limit_info.status === "rejected"` is the plan's usage limit. */
+function isRejectedRateLimit(m: Record<string, unknown>): boolean {
+  if (m.type !== "rate_limit_event") return false;
+  const info = m.rate_limit_info;
+  return typeof info === "object" && info !== null && (info as Record<string, unknown>).status === "rejected";
+}
+
+/** The CLI's own plan-limit text on an API-error turn (e.g. "Claude AI usage limit reached|<reset>"). */
+const PLAN_LIMIT_TEXT = /^Claude AI usage limit reached/i;
+
+/**
+ * Maps an SDK `SDKResultMessage` to a SessionResult, reading fields defensively. SDK 0.3.331: a turn that
+ * ended on an API error is `subtype: "success"` with `is_error: true` and the error text in `result`; that
+ * maps to `error_during_execution` (never a success).
+ */
 export function mapResult(msg: Record<string, unknown>): SessionResult {
   const raw = msg.subtype;
   const known = (RESULT_SUBTYPES as readonly unknown[]).includes(raw);
-  const subtype = known ? (raw as SessionResult["subtype"]) : "error_during_execution";
+  const apiError = raw === "success" && msg.is_error === true;
+  const subtype = known && !apiError ? (raw as SessionResult["subtype"]) : "error_during_execution";
   const errors = Array.isArray(msg.errors) ? msg.errors.map(String) : [];
   if (!known) errors.push(`unknown SDK result subtype: ${String(raw)}`);
+  if (apiError) errors.push(typeof msg.result === "string" && msg.result !== "" ? msg.result : "API error");
   const r: SessionResult = {
     sessionId: typeof msg.session_id === "string" ? msg.session_id : "",
     subtype,
@@ -59,5 +84,6 @@ export function mapResult(msg: Record<string, unknown>): SessionResult {
     turns: typeof msg.num_turns === "number" ? msg.num_turns : 0,
   };
   if (subtype === "success" && msg.structured_output !== undefined) r.structured = msg.structured_output;
+  if (apiError && typeof msg.result === "string" && PLAN_LIMIT_TEXT.test(msg.result.trim())) r.usageLimit = true;
   return r;
 }

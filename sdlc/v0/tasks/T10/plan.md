@@ -17,15 +17,17 @@ Every hook callback is wrapped: it records denials per tool-use id (all hooks, s
 
 State files for the doc validator: `<objectDir>/<access>/<path>`; type in `schemas.docs` → `doc`, in `schemas.types` → `json`; `markdown`/`text` etc. not validated. `ensures exists(x)` = file exists; `valid(x)` = exists and parses/validates the same way (plain types: exists).
 
-Errors: `SessionError extends Error { kind: ErrorKind }`. `error_max_turns`→`MaxTurns`, `error_max_budget_usd`→`Budget`, `error_during_execution`→`ApiError` (or `UsageLimit`, see Decisions), `error_max_structured_output_retries`→`ContractViolation`; more than 5 denials in one `call` → `GuardViolation`; empty session id or a stream without a result → `ApiError`; any other driver throw → `ApiError` (cause kept). `PlanAuthError` passes through unchanged.
+Errors: `SessionError extends Error { kind: ErrorKind }`. A result the driver flags `usageLimit` → `UsageLimit` (checked first, never repaired); `error_max_turns`→`MaxTurns`, `error_max_budget_usd`→`Budget`, `error_during_execution`→`ApiError`, `error_max_structured_output_retries`→`ContractViolation`; more than 5 denials in one `call` → `GuardViolation`; empty session id or a stream without a result → `ApiError`; any other driver throw → `ApiError` (cause kept). `PlanAuthError` passes through unchanged.
 
 ## Decisions (for owner review)
 - **classHash**: `src/runtime/classhash.ts` is the shared file copied byte for byte (orchestrator); `src/session/index.ts` re-exports it. The latest shared copy (with `Object.create(null)`) fails `biome check` (method chain on line 22 must be broken over three lines), so this branch has the biome-formatted copy: the only difference is that line. The shared file should take the same formatting so T09's copy matches.
-- **Usage-limit detection**: smallest design that fits §5.3 without changing T06 types: a non-success result whose error text matches `usage limit` / `rate limit` / `rate_limit` (case-insensitive) maps to `UsageLimit` instead of `ApiError`. Reason: `SessionResult` only carries `subtype` + `errors`; the SDK's `rate_limit_event` / `SDKAssistantMessageError 'rate_limit'` never reach the manager through `SdkDriver`. Follow-up (T12 or later): let `SdkDriver` surface rate-limit messages as an explicit signal.
-- **Stall watchdog activity signal**: `SdkDriver` yields only the final result, so driver events alone would make any SDK call longer than 10 min look stalled. The manager also counts every hook callback (PreToolUse/PostToolUse, i.e. every tool call) and every `mcp__ultron__run` call (while it runs) as activity. This needs no T06 change and works for both drivers. Known gap: a single model turn with no tool call for 10 min still counts as a stall. Follow-up: have `SdkDriver` yield a progress event per SDK message (needs a `DriverEvent` variant, a T06 type change).
+- **Usage-limit detection (revised round 2)**: error text in the manager never decides `UsageLimit` (round 1's `/rate[ _-]?limit/` heuristic turned a third-party HTTP 429 into a pause). `SdkDriver` (T06, smallest change) now sets `SessionResult.usageLimit = true` when the stream had a `rate_limit_event` with `rate_limit_info.status === "rejected"` (SDK 0.3.331 `SDKRateLimitInfo`, the plan's own limit) and the turn did not succeed, or when an API-error result (`subtype: "success"`, `is_error: true`) carries the CLI's `Claude AI usage limit reached` text. `mapResult` maps `success` + `is_error: true` to `error_during_execution` with the result text in `errors`, so it is never treated as output and never repaired. The manager raises `UsageLimit` on the flag after one request.
+- **Stall watchdog activity signal (revised round 2)**: `SdkDriver` (T06, smallest change) yields `{type: "progress", sdkType}` for every non-result SDK message (assistant, stream, system, ...); `DriverEvent` gained that variant and `SessionResult` gained optional `usageLimit`. Every driver event re-arms the 10 min timer, so a long streaming turn with no tool call is not a stall. Hook calls still count as activity too. All T06 tests stay green (they count only `result`/`tool_use` events).
 - **Stall resume target**: the session id from `c.sessionId`, else the `session_id` seen in a hook input during the stalled request. With neither (a brand-new session that stalled before any tool call), the call raises `Stalled` at once (nothing to resume). The resume prompt is the spec text plus the original task prompt.
 - **Abandoning a wedged driver**: on a stall the manager aborts `options.abortController` and stops waiting on the iterator (calls `return()` without awaiting), so a driver that ignores the abort is left behind.
-- **Command cwd**: `mcp__ultron__run` runs commands with `cwd` = `workspaceRoot`. A missing `runCommand` or an undeclared name returns an MCP error result (`isError: true`); a non-zero exit code is reported in the text, not as an error (agent results are advisory, §5.4).
+- **Command cwd and timeout (round 2)**: `mcp__ultron__run` runs commands with `cwd` = `workspaceRoot`. Spec §5.4 says "enforce the timeout" but gives no default, so a command gets `COMMAND_TIMEOUT_MS` = 20 min (the spec's own `exec(..., timeout: "20m")` example). On timeout the agent gets an MCP error result `CommandFailed: command ... timed out` and the watchdog's busy hold is released, so a wedged session still ends as `Stalled` (resume once, then raise). The call is not failed with `CommandFailed` directly: agent-run commands are advisory (§5.4), the agent may react to the failure. Killing the process is the `runCommand` runner's job (T11 exec). A missing `runCommand` or an undeclared name returns an MCP error result; a non-zero exit code is reported in the text.
+- **Shell rule forms (round 2)**: `allowedTools` filters by the tool name before any rule parentheses (`Bash(*)`, ` Bash (ls:*)`, `PowerShell(x)` are dropped); `disallowedTools` always lists the shell tools.
+- **Cost (round 2)**: SDK `total_cost_usd` is a running total per session (cumulative across resumes). The manager keeps the last total per session id and adds only the increase; an unseen session (first call, `--rebind`'s new session) counts in full, and a lower total (a cleared session) counts in full. A resumed session's first result in a new run counts in full, since the saved total is unknown (overestimate, never under).
 - **Class `mcps:`**: not wired in V0 T10 (the IR has only names, no server configs); listed under Risks.
 
 ## Files
@@ -35,7 +37,9 @@ Errors: `SessionError extends Error { kind: ErrorKind }`. `error_max_turns`→`M
 | `src/session/errors.ts` | `SessionError`, subtype → ErrorKind mapping |
 | `src/session/contracts.ts` | Ajv cache, prompt rendering, state-file map, `ensures` checks |
 | `src/session/options.ts` | SDK options builder (tools lists, system prompt, hooks wiring) |
-| `src/session/ultron-mcp.ts` | in-process `ultron` MCP server with the `run` tool |
+| `src/session/ultron-mcp.ts` | in-process `ultron` MCP server with the `run` tool (20 min timeout) |
+| `src/session/sdk-driver.ts`, `src/session/types.ts` | round 2: progress events, `is_error` and usage-limit mapping (T06 files, smallest change) |
+| `tests/unit/session/manager-r2.test.ts` | round 2 developer unit tests |
 | `src/session/manager.ts` | `SessionManager`: call loop, repairs, heartbeat, watchdog, cost |
 | `src/session/index.ts` | exports |
 | `tests/unit/session/manager.test.ts` | developer unit tests (written first) |
@@ -47,7 +51,7 @@ Errors: `SessionError extends Error { kind: ErrorKind }`. `error_max_turns`→`M
 4. `npm run build`, `npm run lint`, `npm test`; commit.
 
 ## Risks
-- Usage-limit and stall detection on the real SDK rely on the heuristics above; no live test (no network, no spend).
+- Usage-limit and progress detection follow SDK 0.3.331 types; no live test (no network, no spend). The plan-limit text match is a fallback for the `rate_limit_event`.
 - Abandoned driver iterators may keep a wedged SDK process alive until it exits; aborting is best effort.
 - `allowedTools` + `dontAsk` + `disallowedTools` semantics are from SDK 0.3.331 docs; recheck on SDK upgrades.
 - Class `mcps:` are not passed to the SDK yet.

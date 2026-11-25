@@ -15,13 +15,10 @@ export class SessionError extends Error {
 }
 
 /**
- * Plan decision: SessionResult carries no explicit rate-limit signal, so a non-success result whose error
- * text names a usage or rate limit is a UsageLimit (exit 75, resumable later) rather than an ApiError.
+ * Maps a non-success SDK result subtype to its ErrorKind. Round 2: error text never decides `UsageLimit`
+ * (a third-party HTTP 429 is an ApiError); only the driver's `usageLimit` flag does, checked by the caller.
  */
-const USAGE_LIMIT = /usage limit|rate[ _-]?limit/i;
-
-/** Maps a non-success SDK result subtype to its ErrorKind. */
-export function kindOfSubtype(subtype: Exclude<ResultSubtype, "success">, errors: string[]): ErrorKind {
+export function kindOfSubtype(subtype: Exclude<ResultSubtype, "success">): ErrorKind {
   switch (subtype) {
     case "error_max_turns":
       return "MaxTurns";
@@ -30,6 +27,6 @@ export function kindOfSubtype(subtype: Exclude<ResultSubtype, "success">, errors
     case "error_max_structured_output_retries":
       return "ContractViolation";
     default:
-      return errors.some((e) => USAGE_LIMIT.test(e)) ? "UsageLimit" : "ApiError";
+      return "ApiError";
   }
 }

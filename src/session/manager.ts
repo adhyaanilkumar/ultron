@@ -66,6 +66,8 @@ export class SessionManager implements SessionRunner {
   private readonly facts: Facts;
   private readonly validator = new Validator();
   private spentUsd = 0;
+  /** Last `total_cost_usd` seen per session id: SDK totals are cumulative per session, so add only increases. */
+  private readonly sessionTotals = new Map<string, number>();
 
   constructor(opts: SessionManagerOptions) {
     this.opts = opts;
@@ -74,6 +76,21 @@ export class SessionManager implements SessionRunner {
 
   get costUsd(): number {
     return this.spentUsd;
+  }
+
+  /**
+   * Adds the increase of the session's running total. An unknown session counts in full (a `--rebind` gives a
+   * new session id); a lower total (a cleared session) also counts in full. No session id: count it as is.
+   */
+  private addCost(r: SessionResult): void {
+    const total = Number.isFinite(r.costUsd) && r.costUsd > 0 ? r.costUsd : 0;
+    if (!r.sessionId) {
+      this.spentUsd += total;
+      return;
+    }
+    const prev = this.sessionTotals.get(r.sessionId);
+    this.spentUsd += prev === undefined || total < prev ? total : total - prev;
+    this.sessionTotals.set(r.sessionId, total);
   }
 
   /** Estimate only: the Max plan is not billed per call (spec section 5.3 Cost). */
@@ -272,7 +289,7 @@ export class SessionManager implements SessionRunner {
       assertPlanAuth({ allowApiKey: c.allowApiKey === true, env: options.env });
 
       const out = await this.drive(p.key, text, options, ac, act, () => violation);
-      if (!out.stalled) this.spentUsd += Number.isFinite(out.result.costUsd) ? out.result.costUsd : 0;
+      if (!out.stalled) this.addCost(out.result);
       if (violation) throw violation;
       if (out.stalled) {
         stalls++;
@@ -295,8 +312,12 @@ export class SessionManager implements SessionRunner {
           `${denials.size} tool calls denied in one call (limit ${MAX_DENIALS})`,
         );
       }
+      if (r.usageLimit === true) {
+        // Never repaired or retried: a usage-limited session is paused (exit 75) and resumed later.
+        throw new SessionError("UsageLimit", `${p.key} stopped at the plan's usage limit`, r.errors);
+      }
       if (r.subtype !== "success") {
-        throw new SessionError(kindOfSubtype(r.subtype, r.errors), `${p.key} ended with ${r.subtype}`, r.errors);
+        throw new SessionError(kindOfSubtype(r.subtype), `${p.key} ended with ${r.subtype}`, r.errors);
       }
       if (typeof r.sessionId !== "string" || r.sessionId === "") {
         throw new SessionError("ApiError", `${p.key} returned a result without a session id`);

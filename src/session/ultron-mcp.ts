@@ -20,7 +20,12 @@ export interface UltronServerOptions {
   runCommand?: RunCommand;
   /** Called with true when a command starts and false when it ends (the stall watchdog's activity signal). */
   onBusy?: (busy: boolean) => void;
+  /** Kills the wait after this long (default COMMAND_TIMEOUT_MS); the agent gets a CommandFailed error result. */
+  timeoutMs?: number;
 }
+
+/** Spec 5.4 names no default; 20 min matches the spec's own `exec(..., timeout: "20m")` example. */
+export const COMMAND_TIMEOUT_MS = 20 * 60_000;
 
 export const ULTRON_RUN_TOOL = "mcp__ultron__run";
 
@@ -38,14 +43,25 @@ export async function runDeclared(opts: UltronServerOptions, name: unknown): Pro
   }
   const command = opts.commands[name] as string;
   if (!opts.runCommand) return errorResult("ultron: no command runner is configured for this run");
+  const limit = opts.timeoutMs ?? COMMAND_TIMEOUT_MS;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<"timeout">((resolve) => {
+    timer = setTimeout(() => resolve("timeout"), limit);
+  });
   opts.onBusy?.(true);
   try {
-    const r = await opts.runCommand({ name, command, cwd: opts.cwd });
+    const run = opts.runCommand({ name, command, cwd: opts.cwd });
+    run.catch(() => {});
+    const r = await Promise.race([run, timeout]);
+    if (r === "timeout") {
+      return errorResult(`CommandFailed: command "${name}" timed out after ${Math.round(limit / 1000)} s`);
+    }
     const text = JSON.stringify({ exitCode: r.exitCode, log: r.log, durationMs: r.durationMs });
     return { content: [{ type: "text", text }] };
   } catch (e) {
     return errorResult(`ultron: command "${name}" could not run: ${(e as Error).message}`);
   } finally {
+    if (timer !== undefined) clearTimeout(timer);
     opts.onBusy?.(false);
   }
 }

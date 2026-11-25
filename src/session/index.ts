@@ -16,7 +16,7 @@ export {
   STALL_MS,
   STALL_PROMPT,
 } from "./manager.js";
-export { allowedToolsOf, disallowedToolsOf, KNOWN_TOOLS, SHELL_TOOLS } from "./options.js";
+export { allowedToolsOf, disallowedToolsOf, KNOWN_TOOLS, SHELL_TOOLS, toolBaseName } from "./options.js";
 export {
   type AssertPlanAuthOptions,
   assertPlanAuth,
@@ -44,5 +44,6 @@ export {
   type CommandResult,
   createUltronServer,
   type RunCommand,
+  runDeclared,
   ULTRON_RUN_TOOL,
 } from "./ultron-mcp.js";
