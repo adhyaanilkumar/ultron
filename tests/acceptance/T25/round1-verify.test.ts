@@ -9,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import type { ClassIR } from "../../../src/compiler/index.js";
 import { type EscalationInput, JiraEscalator } from "../../../src/escalation/index.js";
+import { descendantsOf, removeDir } from "../../support/processes.js";
 import { edit, expectAllowed, expectDenied, factory, run, write } from "../T08/helpers.js";
 import { type Program, program } from "../T10/helpers.js";
 import {
@@ -414,6 +415,11 @@ setInterval(() => {}, 1000);
     pids.push(...helpers);
     process.kill(cpid, "SIGKILL");
     expect(await waitUntil(() => helpers.every((h) => !isAlive(h)), 10_000), "helpers die with the runtime").toBe(true);
-    rmSync(dir, { recursive: true, force: true });
+    // Cleanup (T26): the command child (cwd = dir) outlives the hard-killed runtime as an orphan and holds the
+    // folder (EBUSY), so it is killed first; then a bounded-retry delete.
+    const orphans = await descendantsOf(cpid);
+    pids.push(...orphans);
+    killAll(orphans);
+    removeDir(dir);
   }, 60_000);
 });

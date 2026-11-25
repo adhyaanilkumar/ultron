@@ -3,10 +3,11 @@
 // Real processes on this machine (Windows: helpers-proof shows plain `taskkill /T` misses such a grandchild).
 // Out of scope: a parent that exited before the snapshot (T23 round1-verify keeps that advisory test).
 // Tester-written (round 0), red first. Developers never edit this folder.
-import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
+import { removeDir } from "../../support/processes.js";
 import { isAlive, killAll, waitUntil } from "../T23/helpers.js";
 import { exported, killOne, startTree } from "./helpers.js";
 
@@ -15,10 +16,12 @@ type KillTree = (pid: number, snapshot?: number[]) => Promise<void>;
 
 const temps: string[] = [];
 const leftovers: number[] = [];
+// Cleanup (T26): one taskkill per pid is slow on a busy machine, so only live leftovers are killed; temp dirs
+// are deleted with a bounded retry; the hook gets a timeout sized for load.
 afterAll(() => {
-  killAll(leftovers);
-  for (const t of temps) rmSync(t, { recursive: true, force: true });
-});
+  killAll(leftovers.filter(isAlive));
+  for (const t of temps) removeDir(t);
+}, 60_000);
 
 function cwd(): string {
   const d = realpathSync.native(mkdtempSync(join(tmpdir(), "ultron t25 ")));

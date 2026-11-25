@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import type { ClassIR } from "../../../src/compiler/index.js";
 import type { SessionCall, SessionResult, SessionRunner } from "../../../src/session/index.js";
+import { firstDefined, whenSpawned } from "../../support/processes.js";
 import { type Program, program } from "../T10/helpers.js";
 import { cleanTemps, codeOf, deadPid, liveProcess, loadObjectsModule, plantLock, tempDir } from "../T23/helpers.js";
 import { exported, osStartTime } from "./helpers.js";
@@ -120,8 +121,10 @@ describe("T25 locks: a reused pid does not hold a lock (decision 41)", () => {
   it("a live unrelated process: right start time holds the lock; a different start time is reclaimed", async () => {
     const live = liveProcess();
     stops.push(live.stop);
-    await new Promise((r) => setTimeout(r, 300));
-    const real = osStartTime(live.pid);
+    // T26: wait for the OS to confirm the spawn (a signal, not a fixed 300 ms sleep), then read the start time;
+    // a CIM query on a busy machine can come back empty, so it is read again until it answers (bounded, 15 s).
+    await whenSpawned(live.child);
+    const real = await firstDefined(() => osStartTime(live.pid), 15_000);
     expect(real).toBeDefined();
     const rootA = tempDir();
     plantLock(rootA, "Writer", "held", {
