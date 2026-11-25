@@ -1,6 +1,7 @@
 // T27 round 1 verification (tester): probes of the developer's stated risks (plan.md) beyond the round-0 suite.
-// 1. An unattended wave gate that always answers `changes` (AutoGate verdict: changes) must still end: the step
-//    limit (`--max-steps`, decision 40) stops it with exit 1 and LimitExceeded.
+// 1. An unattended wave gate that always answers `changes` (AutoGate verdict: changes) must still end. Round 1
+//    found only the step limit stopped it; decision 52 (round 2) supersedes that: the 4th `changes` of a wave
+//    raises Rejected (exit 1) naming the wave and the limit of 3, with no --max-steps needed.
 // 2. `JiraEscalator.resolve` exists and never reaches the network (fetch is trapped).
 // 3. Every wave gate shares the id `<gate>@[]`: a 2-wave run paused at wave 2's gate resumes at wave 2's gate
 //    (not wave 1's), and one paused at a re-ask (after `changes`) resumes at that re-ask.
@@ -57,9 +58,9 @@ function project(): Project {
 
 // ------------------------------------------------------------------ 1. AutoGate `changes` forever
 
-describe("T27 r1: a wave gate that always answers `changes` is stopped by the step limit", () => {
+describe("T27 r1 (updated for decision 52): a wave gate that always answers `changes` stops at the re-run limit", () => {
   it(
-    "AutoGate(verdict: changes) at the wave gate, --max-steps 3000: exit 1, LimitExceeded, well before the timeout",
+    "AutoGate(verdict: changes) at the wave gate, default limits: exit 1, Rejected naming wave 1 and the limit of 3",
     async () => {
       const p = project();
       const vis = join(p.root, ...SDLC_VIS.split("/"));
@@ -89,14 +90,15 @@ describe("T27 r1: a wave gate that always answers `changes` is stopped by the st
           "Gate=AutoGate",
           "--bind",
           "Escalator=FileEscalator",
-          "--max-steps",
-          "3000",
         ],
         { cwd: p.root, env: p.env(), timeoutMs: 120_000 },
       );
       expect(r.timedOut, `${r.stdout}\n${r.stderr}`).toBe(false);
       expect(r.code, `${r.stdout}\n${r.stderr}`).toBe(1);
-      expect(r.stderr).toMatch(/LimitExceeded/);
+      expect(r.stderr).toMatch(/\bRejected\b/);
+      expect(r.stderr).not.toMatch(/LimitExceeded/);
+      expect(r.stderr).toMatch(/Wave 1\b/);
+      expect(r.stderr).toMatch(/re-run limit of 3/);
       expect(hasResultLine(r.stdout)).toBe(false);
       // Nothing was re-run: both tasks passed, so every extra loop only asked again.
       expect(objectsForTask(p.root, "Developer", "T1")).toBe(1);
