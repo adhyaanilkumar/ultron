@@ -1,0 +1,5 @@
+// expect: unknown-name @bogus
+program P(n: number) {
+  let a = n
+  return bogus
+}

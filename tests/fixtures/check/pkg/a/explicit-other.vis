@@ -1,0 +1,9 @@
+// expect: access-denied @o.notes
+// Same directory, but an explicit package line moves this file out of the directory's package.
+package elsewhere
+import "owner.vis"
+
+program P() {
+  let o = new Owner()
+  return o.notes
+}

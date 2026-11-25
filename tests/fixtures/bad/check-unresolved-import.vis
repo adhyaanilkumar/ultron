@@ -1,0 +1,4 @@
+// expect: unresolved-import @import
+import "no/such/file.vis"
+
+enum E { a, b }

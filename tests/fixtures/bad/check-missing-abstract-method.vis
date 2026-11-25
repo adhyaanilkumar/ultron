@@ -1,0 +1,10 @@
+// expect: missing-abstract-method @Concrete
+abstract agent Base {
+  model: "sonnet"
+  abstract go() -> text
+  abstract halt() -> text
+}
+
+agent Concrete extends Base {
+  override go() -> text """Go."""
+}

@@ -1,0 +1,6 @@
+// expect: bash-forbidden @"Bash"
+abstract agent Shell {
+  model: "sonnet"
+  tools: ["Read", "Bash"]
+  abstract run() -> text
+}

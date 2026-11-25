@@ -1,0 +1,9 @@
+// expect: signature-mismatch @go#2
+agent Base {
+  model: "sonnet"
+  go(n: number) -> text """Go {{n}}."""
+}
+
+agent Child extends Base {
+  override go(n: text) -> text """Go {{n}}."""
+}

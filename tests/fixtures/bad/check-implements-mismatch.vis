@@ -1,0 +1,9 @@
+// expect: signature-mismatch @start#2
+interface Job {
+  start(n: number) -> text
+}
+
+agent Worker implements Job {
+  model: "sonnet"
+  start(n: number) -> number """Start {{n}}."""
+}

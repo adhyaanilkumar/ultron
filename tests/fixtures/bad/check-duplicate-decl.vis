@@ -1,0 +1,8 @@
+// expect: duplicate-name @Item#2
+type Item {
+  id: text
+}
+
+type Item {
+  name: text
+}

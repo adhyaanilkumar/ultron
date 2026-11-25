@@ -1,0 +1,5 @@
+// expect: unknown-type @Fooo
+agent A {
+  model: "sonnet"
+  m(x: Fooo) -> text """Use {{x}}."""
+}

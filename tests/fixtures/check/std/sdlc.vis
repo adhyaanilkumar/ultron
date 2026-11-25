@@ -1,0 +1,66 @@
+// Test stub of std/sdlc.vis (T03 tester). It carries only what examples/sdlc/sdlc.vis uses, with the shapes of
+// the real std/sdlc.vis (T17, and T27's WaveLog for the end-of-wave gate, decisions 51 and 52).
+doc Intent {
+  problem: markdown
+}
+
+doc Spec {
+  title: text
+}
+
+type Task {
+  id: text
+  title: text
+  tests: text[]
+}
+
+type Wave {
+  tasks: Task[]
+}
+
+doc TaskList {
+  waves: Wave[]
+}
+
+doc Plan {
+  files: text[]
+}
+
+type Review {
+  summary: text
+  passed: bool
+}
+
+type WaveEscalation {
+  id: text
+  task: text
+  kind: ErrorKind
+  status: text
+  doc?: text
+}
+
+doc WaveReport {
+  tasks: ref<TaskList>
+  waves: Wave[]
+  wave: text[]
+  passed: text[]
+  escalated: text[]
+  escalations: WaveEscalation[]
+  notes: text[]
+  body: markdown
+}
+
+agent WaveLog {
+  public state record: WaveReport at "report.md"
+  constructor(wave: Wave, tasks: ref<TaskList>)
+  native due(task: text) -> bool
+  native passed(task: text) -> bool
+  native escalated(task: text, escalation: text, kind: ErrorKind, doc?: text) -> bool
+  native fixed() -> text[]
+  native report() -> ref<WaveReport>
+  native limit(max: number) -> text
+}
+
+interface Revisable {
+  revise(comment: text) -> ref<Doc>
+}
