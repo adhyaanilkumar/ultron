@@ -158,7 +158,14 @@ describe("round 4: the check reads one effective child env", () => {
   };
 
   it("PLAN_AUTH_VARS is the one list of names", () => {
-    expect(PLAN_AUTH_VARS).toEqual([KEY, TOKEN]);
+    expect(PLAN_AUTH_VARS).toEqual([
+      KEY,
+      TOKEN,
+      "CLAUDE_CODE_USE_BEDROCK",
+      "CLAUDE_CODE_USE_VERTEX",
+      "CLAUDE_CODE_USE_FOUNDRY",
+      "ANTHROPIC_PROFILE",
+    ]);
   });
 
   it("win32: inherited keys in options.env are refused, in any case", () => {
