@@ -23,11 +23,15 @@ import {
   SdkDriver,
   type SessionRequest,
 } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 
 const KEY = "ANTHROPIC_API_KEY";
 let savedKey: string | undefined;
 let hadKey = false;
 const tempDirs: string[] = [];
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   hadKey = Object.hasOwn(process.env, KEY);

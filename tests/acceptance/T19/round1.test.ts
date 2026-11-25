@@ -1,6 +1,7 @@
 // T19 acceptance, round 1 (tester): probes of the ANTHROPIC_AUTH_TOKEN check.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { assertPlanAuth, FakeDriver, PlanAuthError, withPlanGuard } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
 const KEY = "ANTHROPIC_API_KEY";
@@ -8,6 +9,9 @@ const SECRET = "tok-T19-r1-secret";
 const KEYVAL = "sk-ant-T19-r1-key";
 const VARS = [TOKEN, KEY, TOKEN.toLowerCase(), KEY.toLowerCase()];
 const saved = new Map<string, { had: boolean; value: string | undefined }>();
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   for (const v of VARS) saved.set(v, { had: Object.hasOwn(process.env, v), value: process.env[v] });

@@ -5,12 +5,16 @@ import { spawnSync } from "node:child_process";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as barrel from "../../../src/session/index.js";
 import { assertPlanAuth, FakeDriver, PlanAuthError, SdkDriver, withPlanGuard } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
 const KEY = "ANTHROPIC_API_KEY";
 const SECRET = "tok-T19-r3-secret";
 const win = process.platform === "win32";
 const saved = new Map<string, { had: boolean; value: string | undefined }>();
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   for (const v of [TOKEN, KEY]) {

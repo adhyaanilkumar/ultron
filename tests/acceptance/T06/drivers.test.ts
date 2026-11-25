@@ -66,6 +66,7 @@ import {
   type SessionRunner,
   withPlanGuard,
 } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 
 // Compile-time only: SessionRunner must be exported for T09.
 const sessionRunnerTypeCheck: SessionRunner | undefined = undefined;
@@ -82,6 +83,9 @@ const ERROR_SUBTYPES = [
 let savedKey: string | undefined;
 let hadKey = false;
 const tempDirs: string[] = [];
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   hadKey = Object.hasOwn(process.env, KEY);

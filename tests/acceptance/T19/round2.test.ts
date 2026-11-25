@@ -9,6 +9,7 @@ import {
   SdkDriver,
   withPlanGuard,
 } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
 const KEY = "ANTHROPIC_API_KEY";
@@ -16,6 +17,9 @@ const SECRET = "tok-T19-r2-secret";
 const VARS = [TOKEN, KEY];
 const saved = new Map<string, { had: boolean; value: string | undefined }>();
 const win = process.platform === "win32";
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   for (const v of VARS) saved.set(v, { had: Object.hasOwn(process.env, v), value: process.env[v] });

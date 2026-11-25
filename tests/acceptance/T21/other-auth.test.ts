@@ -39,6 +39,7 @@ import {
   withPlanGuard,
 } from "../../../src/session/index.js";
 import { assertPlanAuthOn } from "../../../src/session/plan-guard.js";
+import { isolateSettings } from "../settings-isolation.js";
 import { finish, loadCli, makeProject, type Project, RecordingDriver, sink } from "../T16/helpers.js";
 import { helloSource, SUMMARY } from "../T16/sources.js";
 
@@ -62,6 +63,9 @@ function temp(label: string): string {
   tempDirs.push(d);
   return d;
 }
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   for (const v of TOUCHED) {

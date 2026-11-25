@@ -16,6 +16,7 @@ import {
   type SessionRequest,
   withPlanGuard,
 } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 import { finish, loadCli, makeProject, type Project, RecordingDriver, sink } from "../T16/helpers.js";
 import { helloSource, SUMMARY } from "../T16/sources.js";
 
@@ -27,6 +28,9 @@ const VARS = [TOKEN, KEY, OAUTH] as const;
 const win = process.platform === "win32";
 const saved = new Map<string, { had: boolean; value: string | undefined }>();
 let proj: Project | undefined;
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   for (const v of VARS) {

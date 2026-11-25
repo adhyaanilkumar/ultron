@@ -16,6 +16,7 @@ import {
   type SessionRequest,
   withPlanGuard,
 } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
 const KEY = "ANTHROPIC_API_KEY";
@@ -34,6 +35,9 @@ function itWin(name: string, fn: () => void, timeout?: number): void {
   );
 }
 const saved = new Map<string, { had: boolean; value: string | undefined }>();
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   for (const v of VARS) {

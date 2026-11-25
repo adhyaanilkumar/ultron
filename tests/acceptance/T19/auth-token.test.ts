@@ -16,6 +16,7 @@ import {
   type SessionRequest,
   withPlanGuard,
 } from "../../../src/session/index.js";
+import { isolateSettings } from "../settings-isolation.js";
 
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
 const KEY = "ANTHROPIC_API_KEY";
@@ -27,6 +28,9 @@ const original = new Map<string, { had: boolean; value: string | undefined }>(
   VARS.map((v) => [v, { had: Object.hasOwn(process.env, v), value: process.env[v] }]),
 );
 const tempDirs: string[] = [];
+
+// Never read the owner's real ~/.claude or the repo's .claude/ (the guard reads settings since T21).
+isolateSettings();
 
 beforeEach(() => {
   for (const v of VARS) {
