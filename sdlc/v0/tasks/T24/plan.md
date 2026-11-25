@@ -26,6 +26,10 @@ Tests that only read (git checks, package.json, CLAUDE.md, "after a build, git s
 | `tests/acceptance/T01/scaffold.test.ts` | criterion 1 describe: `root` shadowed by a build copy |
 | `tests/acceptance/T02/build.test.ts` | build test: `root` shadowed by a build copy |
 | `tests/unit/build-copy.test.ts` (new) | junction safety and copy contents |
+| `vitest.config.ts` | `testTimeout: 30_000` (departure, see below) |
+
+## Departure from the plan (2026-11-25)
+With the race gone, every full run still failed one test: the tester's `helpers-proof.test.ts` "copies the whole working tree byte for byte ..." has no explicit timeout and took over 5 s (Vitest's default) under full-suite load (it also failed this way before T24). Developers never edit `tests/acceptance/T24/`, so the global `testTimeout` is raised to 30 s in `vitest.config.ts`, which the contract allows. No assertion changes. The tester should give that test its own timeout.
 
 ## Order
 1. Commit this plan.
@@ -35,7 +39,7 @@ Tests that only read (git checks, package.json, CLAUDE.md, "after a build, git s
 ## Risks
 - Paths with spaces: if `tmpdir()` is ever a long path with spaces, npm/langium/tsc/biome handle it (T24-tester-1 builds in such a path).
 - A killed run leaves a temp copy with a junction; the next run's sweep removes it safely.
-- Full-suite time: before about 37 s (with race failures).
+- Full-suite time: before about 37 s (with race failures); after about 38-40 s, all green.
 
 ## Proof
 T24 acceptance tests green; full `npm test` green 4 times in a row.

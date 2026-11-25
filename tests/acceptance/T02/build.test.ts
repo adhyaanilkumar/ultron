@@ -8,12 +8,22 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type BuildCopy, makeBuildCopy } from "../../support/build-copy.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
+const repoRoot = root;
 const git = (...args: string[]) => spawnSync("git", args, { cwd: root, encoding: "utf8" });
 
 describe("T02 criterion 3: generated code is gitignored and produced by npm run build", () => {
+  // T24: the build runs in a temp copy of the working tree, never in the repo, because other test files import
+  // dist/ and src/language/generated/ while this runs.
+  let copy: BuildCopy | undefined;
+  beforeAll(() => {
+    copy = makeBuildCopy(repoRoot);
+  }, 60_000);
+  afterAll(() => copy?.cleanup());
+
   it("the grammar file exists and is tracked by git", () => {
     expect(existsSync(join(root, "src/language/vision.langium"))).toBe(true);
     expect(git("ls-files", "--error-unmatch", "src/language/vision.langium").status).toBe(0);
@@ -44,6 +54,7 @@ describe("T02 criterion 3: generated code is gitignored and produced by npm run 
   });
 
   it("npm run build exits 0 and produces the generated files and dist/language/parse.js", () => {
+    const root = copy?.dir ?? "";
     const res = spawnSync("npm run build", { cwd: root, encoding: "utf8", shell: true, timeout: 180_000 });
     expect(res.status, res.stdout + res.stderr).toBe(0);
     for (const f of ["ast.ts", "grammar.ts", "module.ts"]) {
