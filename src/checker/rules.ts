@@ -396,11 +396,35 @@ export class Checker {
     }
   }
 
-  /** The `tools:` setting of a class and its names (undefined names when the value is not a flat string list). */
-  private tools(a: Node): { setting: Node; names: string[] | undefined } | undefined {
-    const setting = this.members(a, "Setting").find((s) => str(s, "key") === "tools");
-    if (!setting) return undefined;
-    return { setting, names: this.stringList(obj(setting, "value")) };
+  /**
+   * Every `tools:` setting of a class, in source order, with its names (undefined names when the value is not
+   * a flat string list). A class should have at most one (`duplicate-setting`), but every rule about tools
+   * reads all of them, so no line escapes the checks whichever one a later stage keeps (ESC-11).
+   */
+  private tools(a: Node): { setting: Node; names: string[] | undefined }[] {
+    return this.members(a, "Setting")
+      .filter((s) => str(s, "key") === "tools")
+      .map((setting) => ({ setting, names: this.stringList(obj(setting, "value")) }));
+  }
+
+  /**
+   * The tools a child of `a` may use: those of the nearest class up the chain that has a `tools:` setting.
+   * If that class wrote `tools:` more than once, only the tools every flat list allows (the strictest
+   * reading). Undefined when no class up the chain sets tools, or none of the nearest one's lists is flat.
+   */
+  private allowedTools(a: Node): Set<string> | undefined {
+    for (const c of this.chain(a)) {
+      const all = this.tools(c);
+      if (all.length === 0) continue;
+      let allowed: Set<string> | undefined;
+      for (const { names } of all) {
+        if (!names) continue;
+        const prev: Set<string> | undefined = allowed;
+        allowed = prev ? new Set(names.filter((n) => prev.has(n))) : new Set(names);
+      }
+      return allowed;
+    }
+    return undefined;
   }
 
   /** The strings of a flat list of string literals, else undefined. */
@@ -436,9 +460,26 @@ export class Checker {
     return out;
   }
 
-  /** `tools`, `skills`, `mcps`, `hooks` must each be a flat list of strings. */
+  /**
+   * Every setting is single-valued: a key written again in the same class body is `duplicate-setting` at the
+   * later key. `tools`, `skills`, `mcps`, `hooks` must each be a flat list of strings (every occurrence).
+   */
   private checkSettings(a: Node): void {
-    for (const setting of this.members(a, "Setting")) {
+    const settings = this.members(a, "Setting");
+    const seen = new Set<string>();
+    for (const setting of settings) {
+      const key = str(setting, "key");
+      if (!key) continue;
+      if (seen.has(key)) {
+        this.report(
+          "duplicate-setting",
+          propPos(setting, "key"),
+          `Class '${str(a, "name") ?? "?"}' sets '${key}' more than once; a setting may be written once per class.`,
+        );
+      }
+      seen.add(key);
+    }
+    for (const setting of settings) {
       const key = str(setting, "key");
       if (!key || !LIST_SETTINGS.has(key)) continue;
       const value = obj(setting, "value");
@@ -486,28 +527,21 @@ export class Checker {
 
     // Bash (decision 20) and tool narrowing (spec 4).
     this.checkSettings(a);
-    const own = this.tools(a);
-    for (const item of this.stringsIn(obj(own?.setting, "value"))) {
-      if (BASH.test(this.toolName(item) ?? "")) {
-        this.report("bash-forbidden", nodePos(item), `Class '${name}' lists Bash; no class may use Bash in V0.`);
-      }
-    }
-    if (own?.names && parent) {
-      let inherited: { setting: Node; names: string[] | undefined } | undefined;
-      for (const c of this.chain(parent)) {
-        inherited = this.tools(c);
-        if (inherited) break;
-      }
-      if (inherited?.names) {
-        const allowed = new Set(inherited.names);
-        const extra = own.names.filter((t) => !allowed.has(t));
-        if (extra.length > 0) {
-          this.report(
-            "tools-widened",
-            propPos(own.setting, "key"),
-            `Class '${name}' widens its parent's tools with ${extra.join(", ")}; a child may only narrow tools.`,
-          );
+    const allowed = parent ? this.allowedTools(parent) : undefined;
+    for (const own of this.tools(a)) {
+      for (const item of this.stringsIn(obj(own.setting, "value"))) {
+        if (BASH.test(this.toolName(item) ?? "")) {
+          this.report("bash-forbidden", nodePos(item), `Class '${name}' lists Bash; no class may use Bash in V0.`);
         }
+      }
+      if (!own.names || !allowed) continue;
+      const extra = own.names.filter((t) => !allowed.has(t));
+      if (extra.length > 0) {
+        this.report(
+          "tools-widened",
+          propPos(own.setting, "key"),
+          `Class '${name}' widens its parent's tools with ${extra.join(", ")}; a child may only narrow tools.`,
+        );
       }
     }
 
@@ -745,11 +779,14 @@ export class Checker {
     if (e) {
       const values = strs(e, "values");
       const covered = new Set<string>();
+      const prefix = `${str(e, "name")}.`;
       for (const c of cases) {
-        const v = str(c, "value");
-        if (v === undefined) continue;
+        const label = str(c, "value");
+        if (label === undefined) continue;
+        // A label may be qualified with the subject's enum (`Verdict.approve`, decision 38).
+        const v = label.startsWith(prefix) ? label.slice(prefix.length) : label;
         if (!values.includes(v)) {
-          this.report("unknown-name", propPos(c, "value"), `'${v}' is not a value of enum ${str(e, "name")}.`);
+          this.report("unknown-name", propPos(c, "value"), `'${label}' is not a value of enum ${str(e, "name")}.`);
         }
         covered.add(v);
       }
