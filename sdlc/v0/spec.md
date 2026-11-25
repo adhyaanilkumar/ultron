@@ -436,8 +436,10 @@ program Sdlc(idea: text, repo: text) {
         dev.build(lastError: lastError)
         // Only this run counts (L10). The command is the program's; the task only narrows it to its own test
         // files, and exec refuses any file outside the repo's tests/ folder.
-        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests, timeout: "20m")
-        if r.exitCode != 0 { raise CommandFailed(r.log) }
+        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests,
+                     report: "node-test", timeout: "20m")
+        // A pass needs exit 0 and a TAP summary with at least one real test and no failure (decision 50).
+        if not r.passed { raise CommandFailed(r.log) }
       } escalate (e) to jira
     }
     // A gate's subject is a doc ref, so the wave gate asks about the TaskList.
@@ -449,7 +451,7 @@ program Sdlc(idea: text, repo: text) {
 ```
 Run it: `ultron run examples/sdlc/sdlc.vis --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo`.
 Offline: `ultron run … --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator` (fixture sets `pass`, `fail`, `two-waves`).
-Loose ends of the first sketch, fixed in T17 (decisions 46-49): `lastError` is the one the `try` declares in each round; the wave gate's subject is the TaskList doc (a gate's subject is always a doc ref); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); the test command is the program's own `node --test`, and a task only narrows it to its own test files, which `exec` refuses outside the repo's `tests/` folder (`under`); an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.vis"` finds `<root>/std/sdlc.vis`. `ultron run` and `ultron resume` go through the T12 journal and one T13 write-claim table, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
+Loose ends of the first sketch, fixed in T17 (decisions 46-50; a test pass also needs a real TAP summary, decision 50): `lastError` is the one the `try` declares in each round; the wave gate's subject is the TaskList doc (a gate's subject is always a doc ref); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); the test command is the program's own `node --test`, and a task only narrows it to its own test files, which `exec` refuses outside the repo's `tests/` folder (`under`); an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.vis"` finds `<root>/std/sdlc.vis`. `ultron run` and `ultron resume` go through the T12 journal and one T13 write-claim table, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
 
 ---
 
@@ -543,7 +545,7 @@ ultron run ──▶ interpreter ──new/call──▶ objects ──▶ Sessi
 - Cost: sum `costUsd` per run; print it in INR using the rate in `facts.yaml` (estimate only; Max plan usage is not billed per call).
 
 ### 5.4 Runtime-owned commands (L5, L10, L15)
-`exec(cmd, cwd, timeout)` in programs (plus `under` and `files`, decision 49: `files` narrows the program's command to files inside `<cwd>/<under>`) and `mcp__ultron__run(name)` for agents both use one runner: spawn in one fixed shell, stream to `.ultron/runs/<run>/exec/<n>.log`, enforce the timeout, return `{exitCode, log: uri, durationMs}`. A test that fails then passes on an immediate rerun is recorded as flaky in the journal. Only the program's own `exec` result decides pass/fail; agent-reported results are advisory.
+`exec(cmd, cwd, timeout)` in programs (plus `under` and `files`, decision 49: `files` narrows the program's command to files inside `<cwd>/<under>`; and `report: "node-test"`, decision 50: the result's `passed` also needs a TAP summary with real tests and no failure) and `mcp__ultron__run(name)` for agents both use one runner: spawn in one fixed shell, stream to `.ultron/runs/<run>/exec/<n>.log`, enforce the timeout, return `{exitCode, log: uri, durationMs}`. A test that fails then passes on an immediate rerun is recorded as flaky in the journal. Only the program's own `exec` result decides pass/fail; agent-reported results are advisory.
 
 ### 5.5 CLI
 | Command | Does | Exit codes |
@@ -721,6 +723,7 @@ Total ≈ 22 h.
 47. A gate's subject is always a doc ref (the `Gate` contract). The §3.6 wave gate asks about the TaskList doc and raises `Rejected` unless the answer is `approve`. Consequences for the owner to decide: a `changes` (or `reject`/`sendBack`) answer on the wave gate ends the whole run with exit 1 (an uncaught `Rejected`, no revise loop and no escalation), and the gate sees only the TaskList, not the wave's escalations or results (dev choice, pending owner review, 2026-11-25). Task T17.
 48. `FakeDriver` fills `{{self}}` in `structured` values with the calling object's `vis://<Class>/<id>`, so a static fixture can return a doc ref of an object made in a loop (random id). Tool-step paths never hold placeholders (dev choice, pending owner review, 2026-11-25). Task T17.
 49. §3.6 repo and test rules (T17 round 2 replaces round 1's agent-chosen test command, which broke L10): `repo` is `text` (a path relative to the project root; `uri` needs a scheme and `--arg` gives text). The check command is the owner-written program's: `exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests)`. A task (written by the Decomposer, an agent) only narrows it to its own test files: `exec` appends `files` to the command and refuses any that is absolute, starts with `-`, holds whitespace or resolves outside `<cwd>/<under>` (realpath), and `files` needs `under`. `ultron run`/`resume` create one T13 `WriteClaims` for the SessionManager and the run, so each task writes only its own files; in the fixtures each call holds every task's steps marked `when: '"id":"T1"'`, which FakeDriver runs only in the session whose prompts name that task (calls of one key may reach any task). An import resolves relative to the importing file, else relative to the project root (dev choice, pending owner review, 2026-11-25). Task T17.
+50. A trusted test run needs more than exit 0: `exec(..., report: "node-test")` adds `--test-reporter=tap`, and the result's `passed` is true only when the run exits 0, the last TAP summary reports `# tests` and `# pass` above 0 and `# fail 0`, and no test file shows up as a top-level test of its own (what Node reports when a file ends before its tests, e.g. `process.exit(0)` in the code it loads). A missing or zero-test summary is a failure; §3.6 raises `CommandFailed` unless `r.passed`. Write claims survive `ultron resume`: each `new` or call journals the claim keys it took (`claims`), and replay claims them again at the same iteration path before the run goes live; loop ends still release them (dev choice, pending owner review, 2026-11-25). Task T17.
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.

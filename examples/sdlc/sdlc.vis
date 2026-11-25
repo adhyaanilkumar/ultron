@@ -85,8 +85,10 @@ program Sdlc(idea: text, repo: text) {
         dev.build(lastError: lastError)
         // Only this run counts (L10). The command is the program's; the task only narrows it to its own test
         // files, and exec refuses any file outside the repo's tests/ folder.
-        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests, timeout: "20m")
-        if r.exitCode != 0 { raise CommandFailed(r.log) }
+        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests,
+                     report: "node-test", timeout: "20m")
+        // A pass needs exit 0 and a TAP summary with at least one real test and no failure (decision 50).
+        if not r.passed { raise CommandFailed(r.log) }
       } escalate (e) to jira
     }
     // A gate's subject is a doc ref, so the wave gate asks about the TaskList.

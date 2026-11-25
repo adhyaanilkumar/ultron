@@ -2,7 +2,7 @@
 // runner (their `commands:` go through the SessionManager's `runCommand`, T10/T23). It uses T23's
 // `splitCommand`/`runCommand` (src/runtime/exec.ts), so program and agent commands split, resolve and spawn
 // the same way: never a shell for plain executables, metacharacters reach the process as plain args.
-import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
 import { canonical, isWithin } from "../guard/paths.js";
 import { runCommand, splitCommand } from "./exec.js";
@@ -13,6 +13,9 @@ export interface ExecResult {
   /** Absolute path of `<runDir>/exec/<n>.log`. */
   log: string;
   durationMs: number;
+  /** With `report: "node-test"` (decision 50): the verdict of nodeTestVerdict, and the summary's test count. */
+  passed?: boolean;
+  tests?: number;
 }
 
 export const DEFAULT_EXEC_TIMEOUT_MS = 20 * 60_000;
@@ -21,7 +24,7 @@ export const TIMEOUT_EXIT = 124;
 /** Exit code reported when the command could not start (missing binary, bad cwd). */
 export const SPAWN_FAILED_EXIT = 127;
 const MAX_TIMEOUT_MS = 24 * 3_600_000;
-const EXEC_ARGS = new Set(["cmd", "cwd", "timeout", "under", "files"]);
+const EXEC_ARGS = new Set(["cmd", "cwd", "timeout", "under", "files", "report"]);
 
 /** `500ms`, `30s`, `20m`, `1h`: a positive whole number and a unit. */
 export function parseTimeout(t: string): number {
@@ -41,6 +44,8 @@ export interface ExecRequest {
   argv: string[];
   cwd: string;
   timeoutMs: number;
+  /** Decision 50: judge the run by node --test's TAP summary too (ExecResult.passed). */
+  report?: "node-test";
 }
 
 /** Checks `exec`'s named args before anything spawns. A relative `cwd` resolves against `base`. */
@@ -49,7 +54,7 @@ export function execRequest(args: Record<string, unknown>, base: string): ExecRe
   for (const k of Object.keys(args)) {
     if (!EXEC_ARGS.has(k)) {
       throw programError(
-        `exec: unknown option ${JSON.stringify(k)}; exec takes only cmd, cwd, timeout, under and files.`,
+        `exec: unknown option ${JSON.stringify(k)}; exec takes only cmd, cwd, timeout, under, files and report.`,
       );
     }
   }
@@ -61,12 +66,60 @@ export function execRequest(args: Record<string, unknown>, base: string): ExecRe
   if (argv.length === 0 || (argv[0] ?? "").trim() === "") throw programError("exec: cmd is empty.");
   const dir = cwd === undefined || cwd === "" ? base : isAbsolute(cwd) ? cwd : resolve(base, cwd);
   const files = narrowFiles(args.under, args.files, dir);
-  return {
-    command: files.length === 0 ? cmd : [cmd, ...files].join(" "),
-    argv: [...argv, ...files],
+  const report = args.report;
+  if (report !== undefined && report !== "node-test") {
+    throw programError(`exec: report ${JSON.stringify(report)} is not known; the only report is "node-test".`);
+  }
+  // Decision 50: with report "node-test" the runner adds the TAP reporter, so the result can count real tests.
+  const extra = report === "node-test" ? [TAP_FLAG, ...files] : files;
+  const req: ExecRequest = {
+    command: extra.length === 0 ? cmd : [cmd, ...extra].join(" "),
+    argv: [...argv, ...extra],
     cwd: dir,
     timeoutMs: timeout === undefined ? DEFAULT_EXEC_TIMEOUT_MS : parseTimeout(timeout),
   };
+  if (report === "node-test") req.report = "node-test";
+  return req;
+}
+
+const TAP_FLAG = "--test-reporter=tap";
+
+export interface NodeTestVerdict {
+  /** Exit 0, a TAP summary with at least one test, no failure, and no test file that ended without its tests. */
+  passed: boolean;
+  /** `# tests N` of the summary (0 when there is none). */
+  tests: number;
+  /** Why it did not pass ("" when it did). */
+  why: string;
+}
+
+function lastCount(log: string, name: string): number | undefined {
+  const all = [...log.matchAll(new RegExp(`^# ${name} (\\d+)\\s*$`, "gm"))];
+  const m = all[all.length - 1];
+  return m ? Number(m[1]) : undefined;
+}
+
+/**
+ * Decision 50: a node --test run passes only when it exits 0 and its TAP summary reports at least one test and no
+ * failure. A test file that ended before reporting its tests (for example `process.exit(0)` in the code it loads)
+ * shows up as one top-level test named after the file: that is not a pass either.
+ */
+export function nodeTestVerdict(exitCode: number, log: string, cwd: string): NodeTestVerdict {
+  const tests = lastCount(log, "tests");
+  const pass = lastCount(log, "pass");
+  const fail = lastCount(log, "fail");
+  const no = (why: string): NodeTestVerdict => ({ passed: false, tests: tests ?? 0, why });
+  if (exitCode !== 0) return no(`node --test exited ${exitCode}`);
+  if (tests === undefined || pass === undefined || fail === undefined) return no("no node --test TAP summary");
+  if (tests === 0 || pass === 0) return no("node --test ran no tests");
+  if (fail > 0) return no(`${fail} test(s) failed`);
+  for (const m of log.matchAll(/^ok \d+ - (.+?)\s*$/gm)) {
+    const name = (m[1] as string).replace(/\\\\/g, "\\");
+    if (/\.[cm]?[jt]s$/.test(name) && existsSync(resolve(cwd, name))) {
+      return no(`test file ${name} ended without reporting its tests`);
+    }
+  }
+  return { passed: true, tests, why: "" };
 }
 
 /**
@@ -179,5 +232,12 @@ export async function spawnExec(req: ExecRequest, runDir: string): Promise<ExecR
         : ""
     }`,
   );
-  return { exitCode, log, durationMs: Date.now() - started };
+  const out: ExecResult = { exitCode, log, durationMs: Date.now() - started };
+  if (req.report === "node-test") {
+    const v = nodeTestVerdict(exitCode, body, req.cwd);
+    out.passed = v.passed;
+    out.tests = v.tests;
+    if (!v.passed) appendFileSync(log, `# not passed: ${v.why}\n`, "utf8");
+  }
+  return out;
 }
