@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
 import type { ClassIR, ExprIR, JsonSchema, MethodIR, StateIR } from "../compiler/index.js";
+import { parseRef } from "../compiler/schema.js";
 import { parseState } from "../guard/docparse.js";
 import type { StateFile } from "../guard/index.js";
 
@@ -146,8 +147,6 @@ function ensuresTarget(e: ExprIR): { fn: "exists" | "valid"; state: string } | u
   return undefined;
 }
 
-const REF = /^vis:\/\/([A-Za-z_][A-Za-z0-9_.]*)\/([A-Za-z0-9_-][A-Za-z0-9_.-]*)\/(public|protected|private)\/(.+)$/;
-
 /**
  * Spec section 4 Contract output row: a doc result is a `vis://` ref that must exist and validate.
  * The ref's dotted name ends in the class name; the file lives under `<projectRoot>/.agents/<Class>/<id>/`.
@@ -163,13 +162,8 @@ export function checkDocRef(
   if (typeof docName !== "string") return [];
   const schema = schemas.docs[docName];
   if (typeof value !== "string") return [];
-  const m = REF.exec(value);
-  if (!m) return [`output ref ${value} is not a vis:// ref`];
-  const cls = (m[1] ?? "").split(".").pop() ?? "";
-  const rest = m[4] ?? "";
-  if (rest.split("/").some((seg) => seg === ".." || seg === "." || seg === "")) {
-    return [`output ref ${value} has an unsafe path`];
-  }
-  const abs = join(projectRoot, ".agents", cls, m[2] ?? "", m[3] ?? "", ...rest.split("/"));
+  const ref = parseRef(value);
+  if (!ref) return [`output ref ${value} is not a safe vis://<Class>/<id>/<access>/<path> ref`];
+  const abs = join(projectRoot, ".agents", ref.className, ref.id, ref.access, ...ref.segments);
   return checkFile(abs, schema ? { kind: "doc", schema } : undefined, v, `output ref ${value}`);
 }

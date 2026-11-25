@@ -15,7 +15,8 @@ export type VisionKind = ErrorKind | FatalKind;
 export interface CallSite {
   className: string;
   method: string;
-  objectId: string;
+  /** Omitted when no object is involved (a raise with no object used in the round). */
+  objectId?: string;
 }
 
 export class VisionError extends Error {
@@ -23,6 +24,8 @@ export class VisionError extends Error {
   /** Error lines behind this failure (Ajv errors, SDK errors). */
   readonly errors: string[];
   call?: CallSite;
+  /** What the failing step tried, for the Escalation round (set by `raise`). */
+  did?: string;
   constructor(kind: VisionKind, message: string, errors: string[] = [], options?: { cause?: unknown }) {
     super(message, options);
     this.name = "VisionError";

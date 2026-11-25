@@ -25,7 +25,8 @@ export interface EscalationInput {
   /** `.ultron/runs/<run>`; docs go to `<runDir>/escalations/E<n>.md`. */
   runDir: string;
   className: string;
-  objectId: string;
+  /** Omitted when no object is involved (a program `raise` outside any object call). */
+  objectId?: string;
   method: string;
   kind: ErrorKind;
   rounds: EscalationRound[];

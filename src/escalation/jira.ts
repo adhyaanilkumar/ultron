@@ -140,10 +140,11 @@ export class JiraEscalator implements Escalator {
         project: { key: project },
         parent: { key: epic },
         issuetype: { name: input.kind === "Rejected" ? "Story" : "Bug" },
-        summary: `[ultron] ${input.className}.${input.method} (${input.objectId}) escalated: ${input.kind}`.slice(
-          0,
-          250,
-        ),
+        summary:
+          `[ultron] ${input.className}.${input.method} (${input.objectId ?? "program"}) escalated: ${input.kind}`.slice(
+            0,
+            250,
+          ),
         description: adfCodeBlock(readFileSync(doc.path, "utf8")),
       },
     })) as { key?: unknown };

@@ -2,10 +2,12 @@
 // the `--bind` override, interface dispatch through the class method table, `try (rounds) … escalate`, `raise`
 // and program-level `exec`. There is no checker in V0 (T03, ESC-11), so every operation fails closed at run
 // time with a VisionError naming the problem. Design: sdlc/v0/tasks/T11/plan.md. No git, Bash or network here.
-import { readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
 import type { ClassIR, ExprIR, FnIR, ProgramIR, StmtIR } from "../compiler/index.js";
-import type { EscalationInput, EscalationResult, EscalationRound, Escalator } from "../escalation/index.js";
+import { parseRef } from "../compiler/schema.js";
+import type { ErrorKind, EscalationInput, EscalationResult, EscalationRound, Escalator } from "../escalation/index.js";
 import { parseState } from "../guard/docparse.js";
 import { kindOfSubtype, type SessionCall, type SessionResult, type SessionRunner } from "../session/index.js";
 import { errorsText, isValid } from "./ajv.js";
@@ -137,6 +139,17 @@ export function asVision(e: unknown, call?: CallSite): VisionError {
   return ve;
 }
 
+/** What a failed round tried: the raise, the method call, or the block. */
+function didText(e: VisionError): string {
+  if (e.did) return e.did;
+  const c = e.call;
+  if (c && c.method !== "raise") {
+    const what = c.method === "init" ? `constructed ${c.className}` : `called ${c.className}.${c.method}`;
+    return `${what}${c.objectId !== undefined ? ` on ${c.objectId}` : ""}, which failed with ${errorText(e)}`;
+  }
+  return `ran the try block, which failed with ${errorText(e)}`;
+}
+
 /** True when an expression tree holds an `exec` (exec belongs to program code only). */
 function holdsExec(exprs: unknown): boolean {
   const stack: unknown[] = [exprs];
@@ -151,8 +164,8 @@ function holdsExec(exprs: unknown): boolean {
   return false;
 }
 
-const DOC_REF = /^vis:\/\/([A-Za-z_][A-Za-z0-9_]*)\/([^/]+)\/(public|protected|private)\/(.+)$/;
-const SEGMENT = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
+/** Kinds a program may raise itself; any other name (incl. runtime-only kinds like UsageLimit) is `Raised`. */
+const USER_KINDS = new Set(["Rejected", "CommandFailed", "Raised"]);
 
 class Interpreter {
   readonly escalations: EscalationResult[] = [];
@@ -162,6 +175,8 @@ class Interpreter {
   private readonly maxDepth: number;
   private readonly enumValues = new Set<string>();
   private readonly fns = new Map<string, FnIR>();
+  /** The object whose method ran last in the current try round (the object a `raise` is about). */
+  private lastObject: ObjectRef | undefined;
 
   constructor(
     private readonly o: RunProgramOptions,
@@ -250,8 +265,18 @@ class Interpreter {
       case "raise": {
         const msg = await this.expr(s.message, scope);
         const text = typeof msg === "string" ? msg : describe(msg);
-        if (isErrorKind(s.error)) throw new VisionError(s.error, text);
-        throw new VisionError("Raised", `${s.error}: ${text}`);
+        // A program may not fake a runtime-only kind (a UsageLimit would pause the run): those become Raised.
+        const err = USER_KINDS.has(s.error)
+          ? new VisionError(s.error as ErrorKind, text)
+          : new VisionError("Raised", `${s.error}: ${text}`);
+        const obj = this.lastObject;
+        err.call = {
+          className: obj?.class ?? this.o.program.name,
+          method: "raise",
+          ...(obj ? { objectId: obj.id } : {}),
+        };
+        err.did = `raise ${s.error}(${JSON.stringify(text.length > 200 ? `${text.slice(0, 200)}...` : text)})`;
+        throw err;
       }
       case "return":
         return { value: s.value ? await this.expr(s.value, scope) : undefined };
@@ -271,13 +296,14 @@ class Interpreter {
       const inner = new Scope(scope);
       inner.declare("round", round);
       inner.declare("lastError", last ? errorText(last) : "");
+      this.lastObject = undefined;
       try {
         return await this.block(s.body, inner);
       } catch (e) {
         const ve = asVision(e);
         if (!ve.catchable) throw ve;
         last = ve;
-        history.push({ round, did: `ran the try block (round ${round} of ${rounds})`, error: errorText(ve) });
+        history.push({ round, did: didText(ve), error: errorText(ve) });
         this.o.log?.(`try round ${round}/${rounds} failed: ${errorText(ve)}`);
       }
     }
@@ -295,7 +321,7 @@ class Interpreter {
     const input: EscalationInput = {
       runDir: this.o.runDir,
       className: err.call?.className ?? this.o.program.name,
-      objectId: err.call?.objectId ?? "",
+      ...(err.call?.objectId !== undefined ? { objectId: err.call.objectId } : {}),
       method: err.call?.method ?? "",
       kind: err.kind as EscalationInput["kind"],
       rounds: history,
@@ -437,16 +463,14 @@ class Interpreter {
 
   /** `vis://<Class>/<id>/<access>/<path>`: a field of the doc's YAML frontmatter (spec 3.3). */
   private docField(ref: string, name: string): unknown {
-    const m = DOC_REF.exec(ref);
-    const [cls, id, access, rest] = [m?.[1] ?? "", m?.[2] ?? "", m?.[3] ?? "", m?.[4] ?? ""];
-    const segs = rest.split("/");
-    if (!m || classNameProblem(cls) || idProblem(id) || segs.some((x) => !SEGMENT.test(x) || x.endsWith("."))) {
+    const r = parseRef(ref);
+    if (!r || classNameProblem(r.className) || idProblem(r.id)) {
       throw programError(
         `Cannot read '${name}': ${JSON.stringify(ref)} is not a safe vis://<Class>/<id>/<access>/<path> ref.`,
       );
     }
     const agents = join(resolve(this.o.root), ".agents");
-    const abs = join(agents, cls, id, access, ...segs);
+    const abs = join(agents, r.className, r.id, r.access, ...r.segments);
     let content: string;
     try {
       const real = realpathSync.native(abs);
@@ -493,7 +517,7 @@ class Interpreter {
         }
       },
     };
-    const site: CallSite = { className: ir.name, method: "init", objectId: e.id ?? "" };
+    const site: CallSite = { className: ir.name, method: "init", ...(e.id !== undefined ? { objectId: e.id } : {}) };
     try {
       const ref = await newObject({
         root: this.o.root,
@@ -527,6 +551,7 @@ class Interpreter {
     if (!m) throw programError(`${ir.name} has no method '${method}'.`);
     if (m.abstract) throw programError(`${ir.name}.${method} is abstract and has no implementation.`);
     const site: CallSite = { className: ir.name, method, objectId: ref.id };
+    this.lastObject = ref;
     const data = toData(args) as Record<string, unknown>;
     if (m.native) {
       if (!this.o.natives) throw programError(`${ir.name}.${method} is native, but this run has no native registry.`);
@@ -568,12 +593,21 @@ class Interpreter {
   /** Keeps `object.json.sessionId` current so a later run (T12 resume) resumes the same session. */
   private saveSession(ref: ObjectRef): void {
     const file = join(ref.dir, "object.json");
+    const tmp = join(ref.dir, `.object.json.${process.pid}-${randomBytes(4).toString("hex")}.tmp`);
     try {
+      // Merge only sessionId into the latest content, so other tasks' fields (T09, T23) are kept.
       const o: unknown = JSON.parse(readFileSync(file, "utf8"));
-      if (!isPlainObject(o)) return;
+      if (!isPlainObject(o)) throw new Error("object.json is not a JSON object");
       o.sessionId = ref.sessionId;
-      writeFileSync(file, `${JSON.stringify(o, null, 2)}\n`, "utf8");
+      writeFileSync(
+        tmp,
+        `${JSON.stringify(o, null, 2)}
+`,
+        { encoding: "utf8", flag: "wx" },
+      );
+      renameSync(tmp, file);
     } catch (e) {
+      rmSync(tmp, { force: true });
       this.o.log?.(`could not save the session id in ${file}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }

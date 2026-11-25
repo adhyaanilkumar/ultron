@@ -19,7 +19,7 @@ function renderBody(input: EscalationInput, id: string): string {
   const lines = [
     `# Escalation ${id}: ${input.className}.${input.method} (${input.kind})`,
     "",
-    `Object \`${input.objectId}\` of class \`${input.className}\` failed method \`${input.method}\` with \`${input.kind}\` after ${input.rounds.length} round(s).`,
+    `${input.objectId !== undefined ? `Object \`${input.objectId}\`` : "Program code"} of class \`${input.className}\` failed method \`${input.method}\` with \`${input.kind}\` after ${input.rounds.length} round(s).`,
     "",
     "## Rounds",
     "",
@@ -54,7 +54,7 @@ export async function writeEscalationDoc(input: EscalationInput): Promise<Escala
     const frontmatter = {
       id,
       class: input.className,
-      object: input.objectId,
+      ...(input.objectId !== undefined ? { object: input.objectId } : {}),
       method: input.method,
       kind: input.kind,
       rounds: input.rounds.map((r) => ({ round: r.round, did: r.did, error: r.error })),
