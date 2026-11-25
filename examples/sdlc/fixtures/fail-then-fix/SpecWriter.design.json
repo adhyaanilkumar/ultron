@@ -1,0 +1,14 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/spec.md",
+        "content": "---\ntitle: \"Spec: slugify() helper\"\nstatus: draft\ndecisions:\n  - \"2026-11-25: one helper per file under src/\"\n---\n# Spec\n\n`slugify(s)` lower-cases `s`, splits it on anything that is not a letter or digit and joins the words with\ndashes. `unslugify(s)` turns dashes back into spaces.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/spec.md"
+    }
+  ]
+]

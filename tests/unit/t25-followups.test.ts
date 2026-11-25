@@ -166,7 +166,8 @@ describe("T25 raisedAs (unit)", () => {
   try { raise CommandFailed("x") } escalate (e) to esc { k = e }
   return k
 }`);
-    expect(out.value).toEqual({ kind: "CommandFailed", message: "x" });
+    // T27: e also names the escalation it filed (id, path); still no raisedAs key.
+    expect(out.value).toEqual({ kind: "CommandFailed", message: "x", id: "E1", path: expect.any(String) });
   });
 
   it("the escalation body names the raised kind", async () => {

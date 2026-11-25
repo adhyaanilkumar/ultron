@@ -8,6 +8,13 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { BASE_COMMIT, guardCompare, guardRepo, REPO, REVIEWED_GROWTH, textsAt, tokensRepo } from "./helpers.js";
 
+/**
+ * Assertion changes reviewed by the acceptance-test owner, each with its reason. Anything else still fails.
+ * - T02's sdlc.vis count of `while` loops goes from 1 to 2: decision 51 (T27, owner 2026-11-25) adds the
+ *   end-of-wave `changes` loop next to gated()'s revise loop (T27 tester, round 1).
+ */
+const REVIEWED_ASSERTION_CHANGES = ['tests/acceptance/T02/parse.test.ts: expect(ofType(ast, "While")).toHaveLength(1)'];
+
 describe(`T26 criterion 2: acceptance assertions kept since ${BASE_COMMIT}`, () => {
   it("the guard has teeth on a real file: T11's 2.9 s budget loosened to 5 s is flagged", () => {
     const file = "tests/acceptance/T11/exec.test.ts";
@@ -26,7 +33,7 @@ describe(`T26 criterion 2: acceptance assertions kept since ${BASE_COMMIT}`, () 
     expect(r.asserts).toBeGreaterThan(3000);
     expect(r.removedFiles, "acceptance files removed or moved").toEqual([]);
     expect(r.removedTests, "tests removed, renamed or given a skip/todo/only/fails/skipIf/runIf").toEqual([]);
-    expect(r.removedAssertions, "assertions removed or changed").toEqual([]);
+    expect(r.removedAssertions, "assertions removed or changed").toEqual(REVIEWED_ASSERTION_CHANGES);
   });
 });
 

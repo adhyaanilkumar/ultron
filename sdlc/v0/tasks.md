@@ -41,7 +41,7 @@ Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T16 | CLI | T11 | yes | 2 | |
 | T17 | SDLC as a Vision program (V0 proof) | T12, T13, T14, T15, T16 | no (the demo) | 5 | |
 | T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
-| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds, 2026-11-25; owner reopened for a fresh round 4 in wave 9) |
+| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds; round 4 failed 2026-11-25 on `=` in env names; with the owner, branch `v0/T19r4-auth-token`) |
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
 | T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
