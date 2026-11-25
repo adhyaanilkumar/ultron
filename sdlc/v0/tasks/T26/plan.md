@@ -40,3 +40,9 @@ MCPs used: none.
 ## Proof
 - T26 default check (`npx vitest run tests/acceptance/T26`) green 3 of 3, and `npm test` green 3 of 3 under real load (the T17 agent busy); one `T26_STRESS=1` run if time allows.
 - T26 guard (a) and (c) green: no assertion, title, skip or retry change.
+
+## Round 2 (coordinator, 2026-11-25)
+- Merged `v0-lang` (T17, 2e4f95d). T17's process-heavy files (`tests/acceptance/T17/**`, unit `t17-round2`, `t17-round3`: CLI child runs, `node --test` in the toy repo) join the `process` group.
+- `process` runs 2 files at a time (`maxWorkers: 2`) instead of 1: 1 took 127-167 s; the tester measured about 66 s with 2, 3 of 3 green.
+- The T26 stability check leaves `npm test`: `npm test` = `vitest run --project process --project default`; new `npm run test:stress` = `vitest run --project load`, run before merging a wave (CLAUDE.md Commands). The fast guard (`guard.test.ts`, titles/assertions against c6e59d4, no new skip/todo/only/retry) stays in `npm test`.
+- Tester files that need the tester's change (not edited here): `tests/acceptance/T26/round1-verify.test.ts` asserts `process` has `fileParallelism: false` (now `maxWorkers: 2`); README's contract forbids excluding a file from `npm test` (the stability check now runs only in `test:stress`).

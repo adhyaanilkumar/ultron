@@ -14,7 +14,8 @@
     "build": "langium generate && tsc -p tsconfig.json",
     "lint": "biome check . && tsc -p tsconfig.check.json && node scripts/lint-chars.mjs",
     "lint:chars": "node scripts/lint-chars.mjs",
-    "test": "vitest run",
+    "test": "vitest run --project process --project default",
+    "test:stress": "vitest run --project load",
     "generate": "langium generate"
   },
   "dependencies": {

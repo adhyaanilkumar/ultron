@@ -64,7 +64,8 @@ npm (not pnpm), ESM, Node 20+. Run `npm install` once.
 |---|---|---|
 | `npm run build` | `langium generate` (`src/language/vision.langium` to gitignored `src/language/generated/`), then `tsc` to `dist/` | exits 0; `Langium generator finished successfully`, no tsc output |
 | `npm run lint` | `biome check .` + `tsc --noEmit` (tsconfig.check.json) + `scripts/lint-chars.mjs` (BOM, invisible, bidi, U+2028/9, control chars, literal `\u` escapes) | `lint-chars: N files clean` |
-| `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
+| `npm test` | `vitest run` (projects `process`, 2 files at a time, then `default`), offline | `Test Files  N passed (N)` |
+| `npm run test:stress` | T26 stability check: 3 child runs of the process-heavy files under CPU load. Run before merging a wave | `Tests  N passed (N)` |
 Write special characters as `String.fromCodePoint(0x...)`, never as `\u` escape text; lint-chars rejects it (L14, L15).
 
 ## Verifying your work
