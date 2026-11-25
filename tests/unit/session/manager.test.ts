@@ -107,8 +107,8 @@ describe("classHash", () => {
   });
 });
 
-describe("usage limit (plan Decisions)", () => {
-  it("an error result whose text names a usage limit maps to UsageLimit", async () => {
+describe("usage limit (plan Decisions, round 2)", () => {
+  it("usage-limit text alone in an error result is not the plan signal: ApiError", async () => {
     const dir = w.objectDir("Writer", "w1");
     const step = { error: "error_during_execution", message: "Claude AI usage limit reached|1700000000" } as FakeStep;
     const d = new FakeDriver({ fixtures: { "Writer.summarize": [[step]] } });
@@ -116,18 +116,22 @@ describe("usage limit (plan Decisions)", () => {
       .call(summarize(dir))
       .catch((x: unknown) => x);
     expect(e).toBeInstanceOf(SessionError);
-    expect((e as SessionError).kind).toBe("UsageLimit");
+    expect((e as SessionError).kind).toBe("ApiError");
     expect(d.requests).toHaveLength(1);
   });
 
-  it("other execution errors stay ApiError", async () => {
+  it("a result flagged usageLimit by the driver is UsageLimit after one request, even with subtype success", async () => {
     const dir = w.objectDir("Writer", "w1");
-    const step = { error: "error_during_execution", message: "socket hang up" } as FakeStep;
-    const d = new FakeDriver({ fixtures: { "Writer.summarize": [[step]] } });
+    const d = new Scripted([
+      async function* () {
+        yield resultEvent({ sessionId: "s1", subtype: "error_during_execution", usageLimit: true });
+      },
+    ]);
     const e = await manager(d)
       .call(summarize(dir))
       .catch((x: unknown) => x);
-    expect((e as SessionError).kind).toBe("ApiError");
+    expect((e as SessionError).kind).toBe("UsageLimit");
+    expect(d.requests).toHaveLength(1);
   });
 });
 
