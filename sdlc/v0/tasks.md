@@ -14,10 +14,10 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 3 | T04, T18, T19, T20 | T02, T06, T07 | 3 + 2.5 + 0.5 + 2.5 |
 | 4 | T03, T05, T08, T22 | T04, T18, T20 | 4 + 4 + 2 + 1.5 |
 | 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
-| 6 | T11, T14 | T09, T10 | 5 + 2 |
+| 6 | T11, T14, T23 | T09, T10 | 5 + 2 + 2 |
 | 7 | T12, T13, T16 | T11 | 4 + 3 + 2 |
 | 8 | T17 | T12–T16 | 5 |
-Total ≈ 65 h over 8 waves, 22 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
+Total ≈ 67 h over 8 waves, 23 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -44,6 +44,7 @@ Total ≈ 65 h over 8 waves, 22 tasks (T18–T20 added 2026-11-25 from wave 2 te
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
 | T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
+| T23 | Command runner, stale locks, cross-process cost | T09, T10 | yes | 2 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -164,3 +165,9 @@ Waits for the owner's ESC-10 fix on T19. Refuse when `CLAUDE_CODE_USE_BEDROCK`, 
 Any read or write grant allows Glob/Grep from a folder containing denied or ungranted paths; results go through T20's filter. Climb, absolute-path and brace checks stay.
 - `write: ["**"], deny: ["tests/acceptance/**"]`: Glob/Grep from the root is allowed and never lists or shows content from `tests/acceptance/`. *verify_with: vitest*
 - All T07 and T20 acceptance tests still pass, except T07 cases that decision 28 supersedes, which the tester updates and lists. *verify_with: vitest*
+
+### T23 — Command runner, stale locks, cross-process cost (from wave 5 review, 2026-11-25)
+Gaps left by T09/T10. (1) A default `runCommand` for `SessionManager` (no shell: argv spawn in the object dir) that kills the whole process tree when its `AbortSignal` fires (decision 30's 20-minute limit), on Windows too. T11 uses it for agent `commands:`. (2) A stale `.lock-<id>` folder under `.agents/<Class>/` (its process is gone) is reclaimed by `new`, never a live one. (3) `SessionManager` cost is right when a session resumes in a new process: persist each session's last `total_cost_usd` in `object.json` and add only the increase.
+- A timed-out command's process tree is gone after the abort (no orphan child). *verify_with: vitest*
+- A stale lock is reclaimed; a lock held by a live process still raises `exists`. *verify_with: vitest*
+- Resuming a session in a fresh `SessionManager` adds only the cost increase. *verify_with: vitest*
