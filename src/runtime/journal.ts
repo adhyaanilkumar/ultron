@@ -21,6 +21,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import type { ClassIR } from "../compiler/index.js";
 import type { EscalationResult } from "../escalation/index.js";
+import type { WriteClaims } from "../guard/index.js";
 import { questionId } from "../std/natives.js";
 import { isValid } from "./ajv.js";
 import { asVision, type Effect, type EffectHook, type RunProgramOptions, runProgram } from "./interpreter.js";
@@ -45,6 +46,7 @@ const FIELDS = new Set([
   "object",
   "inputHash",
   "question",
+  "claims",
   "output",
   "error",
   "at",
@@ -63,6 +65,8 @@ export interface JournalEntry {
   object?: string;
   inputHash?: string;
   question?: string;
+  /** T17: workspace files this effect claimed (write-claim keys, spec 4.1); resume claims them again. */
+  claims?: string[];
   output?: unknown;
   error?: { kind: string; message: string; errors: string[] };
   at: string;
@@ -71,6 +75,12 @@ export interface JournalEntry {
 /** startRun: T11's options without runDir (derived from runId). */
 export interface RunOptions extends Omit<RunProgramOptions, "runDir" | "effects" | "objectStamp"> {
   runId?: string;
+  /**
+   * T17: called once the new run dir exists (locked, with run.json and an empty journal.jsonl), before the program
+   * runs, so a caller can add its own files there (the CLI's cli.json). If it throws, the run is marked failed
+   * and startRun rejects with that error; nothing has run.
+   */
+  prepare?: (runDir: string) => void;
 }
 
 /** resumeRun: args come from run.json, never from the caller. */
@@ -203,6 +213,12 @@ function checkEntry(text: string, n: number): JournalEntry {
   if (typeof o.key !== "string" || o.key === "") throw corrupt(n, "key is not text");
   if (o.object !== undefined && typeof o.object !== "string") throw corrupt(n, "object is not text");
   if (o.question !== undefined && typeof o.question !== "string") throw corrupt(n, "question is not text");
+  if (
+    o.claims !== undefined &&
+    !(Array.isArray(o.claims) && o.claims.every((k) => typeof k === "string" && k !== ""))
+  ) {
+    throw corrupt(n, "claims is not a list of text");
+  }
   if (o.inputHash === undefined ? o.kind !== "fault" : typeof o.inputHash !== "string" || !HASH.test(o.inputHash)) {
     throw corrupt(n, "inputHash is missing or not sha256:<64 hex>");
   }
@@ -368,6 +384,8 @@ interface JournalContext {
   /** Seqs that replay skips (run.json `skip`). */
   skip: number[];
   runId: string;
+  /** T13 write claims of the run (T17: journaled per effect, claimed again on replay). */
+  claims?: WriteClaims | undefined;
   /** resumeRun: a live `new` may adopt an object this run made (`createdByRun`) whose line was lost. */
   adopt: boolean;
 }
@@ -424,6 +442,7 @@ class Journal implements EffectHook {
       this.append({ ...head, output: { class: adopted.class, id: adopted.id } });
       return adopted;
     }
+    const before = this.claimsBefore(e, iteration);
     let out: unknown;
     try {
       out = await live();
@@ -435,7 +454,11 @@ class Journal implements EffectHook {
       if (inChain(err, isRunError)) throw err;
       const ve = asVision(err);
       if (ve.kind === "UsageLimit") throw err;
-      const seq = this.append({ ...head, error: { kind: ve.kind, message: ve.message, errors: [...ve.errors] } });
+      const seq = this.append({
+        ...head,
+        ...this.claimsAfter(iteration, before),
+        error: { kind: ve.kind, message: ve.message, errors: [...ve.errors] },
+      });
       if (typeof err === "object" && err !== null) this.journaled.set(err, seq);
       this.journaled.set(ve, seq);
       throw err;
@@ -446,9 +469,22 @@ class Journal implements EffectHook {
         : out === undefined
           ? null
           : out;
-    this.append({ ...head, output });
+    this.append({ ...head, ...this.claimsAfter(iteration, before), output });
     if (e.kind === "escalate") this.escalations.push(out as EscalationResult);
     return out;
+  }
+
+  /** Keys the effect's iteration holds before a live `new` or call (only those can write workspace files). */
+  private claimsBefore(e: Effect, iteration: number[]): Set<string> | undefined {
+    if (!this.c.claims || iteration.length === 0 || (e.kind !== "call" && e.kind !== "new")) return undefined;
+    return new Set(this.c.claims.heldBy(iteration));
+  }
+
+  /** The keys the effect claimed (held now, not before), for its journal line. Effects in one path never overlap. */
+  private claimsAfter(iteration: number[], before: Set<string> | undefined): { claims?: string[] } {
+    if (!before || !this.c.claims) return {};
+    const added = this.c.claims.heldBy(iteration).filter((k) => !before.has(k));
+    return added.length > 0 ? { claims: added } : {};
   }
 
   /** A fatal error outside any effect (decision 36): history only. */
@@ -476,6 +512,7 @@ class Journal implements EffectHook {
   }
 
   private replay(rec: JournalEntry, e: Effect, question: string | undefined, hash: string): unknown {
+    this.reclaim(rec);
     const what = (k: string, key: string, obj?: string) => `${k} ${key}${obj !== undefined ? ` on ${obj}` : ""}`;
     if (rec.kind !== e.kind || rec.key !== e.key || rec.object !== e.object || rec.question !== question) {
       this.refuse(
@@ -543,6 +580,12 @@ class Journal implements EffectHook {
     return value;
   }
 
+  /** A replayed effect holds its recorded claims again, at its iteration path, before the run goes live (T17). */
+  private reclaim(rec: JournalEntry): void {
+    if (!this.c.claims || !rec.claims || rec.iteration.length === 0) return;
+    for (const key of rec.claims) this.c.claims.claim(key, rec.iteration);
+  }
+
   /** `new` on replay creates nothing: the object must exist with that class; its current sessionId is used. */
   private replayNew(out: unknown, key: string, bad: (why: string) => never): ObjectRef {
     if (!isPlainObject(out) || typeof out.class !== "string" || typeof out.id !== "string") {
@@ -571,6 +614,7 @@ class Journal implements EffectHook {
     object?: string | undefined;
     inputHash?: string;
     question?: string | undefined;
+    claims?: string[];
     output?: unknown;
     error?: JournalEntry["error"];
   }): number {
@@ -589,6 +633,7 @@ class Journal implements EffectHook {
     if (f.object !== undefined) entry.object = f.object;
     if (f.inputHash !== undefined) entry.inputHash = f.inputHash;
     if (f.question !== undefined) entry.question = f.question;
+    if (f.claims !== undefined) entry.claims = [...f.claims];
     if (f.error) entry.error = f.error;
     else entry.output = f.output;
     entry.at = iso();
@@ -710,6 +755,7 @@ async function execute(x: Exec): Promise<RunOutcome> {
     skip: x.record.skip ?? [],
     runId: x.runId,
     adopt: !x.committed,
+    claims: x.o.claims,
   });
   let value: unknown;
   let failure: unknown;
@@ -779,7 +825,7 @@ export async function startRun(o: RunOptions): Promise<RunOutcome> {
   }
   const release = await lockRun(runDir, runId);
   try {
-    const { runId: _id, ...rest } = o;
+    const { runId: _id, prepare, ...rest } = o;
     const hash = programHash(o);
     const now = iso();
     const record: RunRecord = {
@@ -795,6 +841,14 @@ export async function startRun(o: RunOptions): Promise<RunOutcome> {
     writeRun(runDir, record);
     writeFileSync(join(runDir, "journal.jsonl"), "", { encoding: "utf8", flag: "wx" });
     const parsed: Parsed = { entries: [], validBytes: 0, size: 0 };
+    if (prepare !== undefined) {
+      try {
+        prepare(runDir);
+      } catch (e) {
+        writeRun(runDir, { ...record, status: "failed", exitCode: EXIT_FAILED, updatedAt: iso() });
+        throw e;
+      }
+    }
     // The caller's args go to the interpreter as given (it checks them); run.json keeps them for resume.
     return await execute({
       o: rest,

@@ -6,6 +6,7 @@ import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs"
 import { join } from "node:path";
 import { type Escalator, FileEscalator, JiraEscalator } from "../escalation/index.js";
 import { loadFacts } from "../facts.js";
+import { WriteClaims } from "../guard/index.js";
 import { NativeRegistry, type ObjectRef, runCommand } from "../runtime/index.js";
 import { type AgentDriver, FakeDriver, type FakeStep, SdkDriver, SessionManager } from "../session/index.js";
 import { registerGates } from "../std/natives.js";
@@ -65,6 +66,8 @@ export function createRunDir(root: string): { runId: string; runDir: string } {
 
 export interface Wiring {
   runner: SessionManager;
+  /** T13 write claims (spec 4.1): the same table goes to the SessionManager and to the run (T17 round 2). */
+  claims: WriteClaims;
   natives: NativeRegistry;
   escalators: Record<string, (target: ObjectRef) => Escalator>;
   log: (line: string) => void;
@@ -97,6 +100,7 @@ export function wire(o: WiringOptions): Wiring {
     o.flags.driver === "fake"
       ? new FakeDriver({ fixtures: o.fixtures ?? {} })
       : (o.sdkDriver ?? ((x) => new SdkDriver(x)))({ allowApiKey });
+  const claims = new WriteClaims();
   const runner = new SessionManager({
     driver,
     classes: o.built.classes,
@@ -105,6 +109,7 @@ export function wire(o: WiringOptions): Wiring {
     workspaceRoot: o.root,
     runCommand,
     log,
+    claims,
   });
   const natives = new NativeRegistry();
   registerGates(natives, {
@@ -116,9 +121,24 @@ export function wire(o: WiringOptions): Wiring {
   });
   const escalators: Record<string, (target: ObjectRef) => Escalator> = {
     FileEscalator: () => new FileEscalator(),
-    JiraEscalator: () => new JiraEscalator({ fetch: globalThis.fetch, env: o.env, facts: loadFacts(), log }),
+    JiraEscalator: (target) =>
+      new JiraEscalator({ fetch: globalThis.fetch, env: o.env, facts: loadFacts(), log, ...escalatorArgs(target) }),
   };
-  return { runner, natives, escalators, log };
+  return { runner, claims, natives, escalators, log };
+}
+
+/** `project`/`epic` from the escalator object's constructor args (std/core.vis); facts fill what is missing. */
+export function escalatorArgs(target: ObjectRef): { project?: string; epic?: string } {
+  try {
+    const o = JSON.parse(readFileSync(join(target.dir, "object.json"), "utf8")) as { args?: Record<string, unknown> };
+    const a = o.args ?? {};
+    return {
+      ...(typeof a.project === "string" && a.project !== "" ? { project: a.project } : {}),
+      ...(typeof a.epic === "string" && a.epic !== "" ? { epic: a.epic } : {}),
+    };
+  } catch {
+    return {};
+  }
 }
 
 export function limitsOf(flags: RunFlags): { maxSteps?: number; maxCallDepth?: number } {

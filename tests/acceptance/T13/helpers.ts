@@ -75,9 +75,16 @@ export async function loadInterpreter(): Promise<InterpreterApi> {
 
 export const CORE = readFileSync(join(REPO, "std", "core.vis"), "utf8");
 
-/** std/core.vis (Verdict, Decision, Doc, Gate, HumanGate, AutoGate) plus the T13 test classes. */
+/**
+ * `interface Escalator { }` for core.vis versions that lack it. Since T17, std/core.vis declares it (spec 5.1), and
+ * declaring it twice is a duplicate-interface compile error (decision 44), so it is added only when core lacks it,
+ * as T16's escalatingSource() does.
+ */
+const ESCALATOR = /^\s*interface\s+Escalator\b/m.test(CORE) ? "" : "interface Escalator { }";
+
+/** std/core.vis (Verdict, Decision, Doc, Gate, HumanGate, AutoGate, Escalator) plus the T13 test classes. */
 export const DECLS = `${CORE}
-interface Escalator { }
+${ESCALATOR}
 agent StubEsc implements Escalator { }
 agent Hold {
   native note(x: text) -> text

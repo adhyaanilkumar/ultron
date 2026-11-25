@@ -555,7 +555,12 @@ class Interpreter {
           const req = execRequest(args, resolve(this.o.workspaceRoot ?? this.o.root));
           const r = await spawnExec(req, this.o.runDir);
           this.o.log?.(`exec ${req.argv.join(" ")} -> exit ${r.exitCode} (${r.durationMs} ms), log ${r.log}`);
-          return { exitCode: r.exitCode, log: r.log, durationMs: r.durationMs };
+          return {
+            exitCode: r.exitCode,
+            log: r.log,
+            durationMs: r.durationMs,
+            ...(r.passed !== undefined ? { passed: r.passed, tests: r.tests } : {}),
+          };
         });
       }
       case "unary": {

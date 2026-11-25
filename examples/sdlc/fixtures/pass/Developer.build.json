@@ -1,0 +1,146 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/slugify.js",
+        "content": "/** \"Hello World!\" -> \"hello-world\": lower case, words joined with dashes, everything else dropped. */\nfunction slugify(s) {\n  return s\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n\nmodule.exports = { slugify };\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/unslugify.js",
+        "content": "/** \"hello-world\" -> \"hello world\". */\nfunction unslugify(s) {\n  return s.split(\"-\").join(\" \");\n}\n\nmodule.exports = { unslugify };\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Implemented the plan; the task's tests pass.",
+        "passed": true
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/slugify.js",
+        "content": "/** \"Hello World!\" -> \"hello-world\": lower case, words joined with dashes, everything else dropped. */\nfunction slugify(s) {\n  return s\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n\nmodule.exports = { slugify };\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/unslugify.js",
+        "content": "/** \"hello-world\" -> \"hello world\". */\nfunction unslugify(s) {\n  return s.split(\"-\").join(\" \");\n}\n\nmodule.exports = { unslugify };\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Implemented the plan; the task's tests pass.",
+        "passed": true
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/slugify.js",
+        "content": "/** \"Hello World!\" -> \"hello-world\": lower case, words joined with dashes, everything else dropped. */\nfunction slugify(s) {\n  return s\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n\nmodule.exports = { slugify };\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/unslugify.js",
+        "content": "/** \"hello-world\" -> \"hello world\". */\nfunction unslugify(s) {\n  return s.split(\"-\").join(\" \");\n}\n\nmodule.exports = { unslugify };\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Implemented the plan; the task's tests pass.",
+        "passed": true
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/slugify.js",
+        "content": "/** \"Hello World!\" -> \"hello-world\": lower case, words joined with dashes, everything else dropped. */\nfunction slugify(s) {\n  return s\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n\nmodule.exports = { slugify };\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/unslugify.js",
+        "content": "/** \"hello-world\" -> \"hello world\". */\nfunction unslugify(s) {\n  return s.split(\"-\").join(\" \");\n}\n\nmodule.exports = { unslugify };\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Implemented the plan; the task's tests pass.",
+        "passed": true
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/slugify.js",
+        "content": "/** \"Hello World!\" -> \"hello-world\": lower case, words joined with dashes, everything else dropped. */\nfunction slugify(s) {\n  return s\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n\nmodule.exports = { slugify };\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/unslugify.js",
+        "content": "/** \"hello-world\" -> \"hello world\". */\nfunction unslugify(s) {\n  return s.split(\"-\").join(\" \");\n}\n\nmodule.exports = { unslugify };\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Implemented the plan; the task's tests pass.",
+        "passed": true
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/slugify.js",
+        "content": "/** \"Hello World!\" -> \"hello-world\": lower case, words joined with dashes, everything else dropped. */\nfunction slugify(s) {\n  return s\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n\nmodule.exports = { slugify };\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/src/unslugify.js",
+        "content": "/** \"hello-world\" -> \"hello world\". */\nfunction unslugify(s) {\n  return s.split(\"-\").join(\" \");\n}\n\nmodule.exports = { unslugify };\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Implemented the plan; the task's tests pass.",
+        "passed": true
+      }
+    }
+  ]
+]
