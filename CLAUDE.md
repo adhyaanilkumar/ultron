@@ -14,7 +14,7 @@ Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrappe
 | Class | `agent` in a Vision `.vis` file (model, tools, skills, MCPs, hooks, state, constructors, methods). Compiled to `.ultron/build/` | compiler + tool allowlist |
 | Object | Instance dir `.agents/<Class>/<id>/` + an SDK session id. A method call resumes that session | runtime |
 | Constructor | Args validated against a schema, then dirs and template md files created, then an `init` skill | runtime (args) |
-| State | md/code files plus **agentic datatypes**: md files with a typed frontmatter (`Spec`, `Plan`, `TaskList`, `Escalation`, `Review`, `Decision`) | hooks validate on write |
+| State | md/code files plus **agentic datatypes**: md files with a typed frontmatter (`Spec`, `Plan`, `TaskList`, `Escalation`, `Review`); `Decision` is a plain `type` (decision 35) | hooks validate on write |
 | Enums | JSON Schema `enum` in args, outputs, and frontmatter | schema |
 | Access modifiers | `public/` `protected/` `private/` under each instance; a `PreToolUse` guard hook denies other classes. No Bash in V0 (Bash would bypass the guard); agents run declared `commands:` | hook |
 | Interface | **Agent Contract** `contract.json`: in-schema, out-schema, allowed tools, raised errors | schema + SDK `output_format` |
