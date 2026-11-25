@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeDriver } from "../../../src/session/fake-driver.js";
-import { assertPlanAuth, assertPlanAuthOn, PlanAuthError, withPlanGuard } from "../../../src/session/plan-guard.js";
+import {
+  assertPlanAuth,
+  assertPlanAuthOn,
+  PLAN_AUTH_VARS,
+  PlanAuthError,
+  withPlanGuard,
+} from "../../../src/session/plan-guard.js";
 import { SdkDriver } from "../../../src/session/sdk-driver.js";
 
 const KEY = "ANTHROPIC_API_KEY";
@@ -137,5 +143,78 @@ describe("platform cannot be overridden through a public entry point (round 3)",
     const sdk = new SdkDriver({ query: query as never, platform: other } as never);
     const got = await driverRefused(() => sdk.run({ key: "Hello.greet", prompt: "x", options: { env } }));
     expect(got).toBe(expected);
+  });
+});
+
+describe("round 4: the check reads one effective child env", () => {
+  const refusedOn = (platform: NodeJS.Platform, env: unknown): boolean => {
+    try {
+      assertPlanAuthOn(platform, { env });
+      return false;
+    } catch (e) {
+      if (e instanceof PlanAuthError) return true;
+      throw e;
+    }
+  };
+
+  it("PLAN_AUTH_VARS is the one list of names", () => {
+    expect(PLAN_AUTH_VARS).toEqual([KEY, TOKEN]);
+  });
+
+  it("win32: inherited keys in options.env are refused, in any case", () => {
+    for (const name of [TOKEN, "anthropic_auth_token", "Anthropic_Api_Key"]) {
+      expect(refusedOn("win32", Object.create({ [name]: "secret-v" })), name).toBe(true);
+    }
+  });
+
+  it("linux: an inherited exact name is refused; an inherited lowercase name is another variable", () => {
+    expect(refusedOn("linux", Object.create({ [TOKEN]: "secret-v" }))).toBe(true);
+    expect(refusedOn("linux", Object.create({ anthropic_auth_token: "secret-v" }))).toBe(false);
+  });
+
+  it("a blank name in options.env shadows the set one in process.env (the child gets the blank)", () => {
+    process.env[TOKEN] = "secret-v";
+    expect(refusedOn("linux", { [TOKEN]: "" })).toBe(false);
+    expect(refusedOn("win32", { anthropic_auth_token: " " })).toBe(false);
+    expect(refusedOn("linux", { anthropic_auth_token: "" })).toBe(true);
+    expect(refusedOn("linux", {})).toBe(true);
+  });
+
+  it("an inherited blank shadows too, and a set variant beside it still refuses", () => {
+    process.env[TOKEN] = "secret-v";
+    expect(refusedOn("win32", Object.create({ [TOKEN]: "" }))).toBe(false);
+    expect(refusedOn("win32", Object.assign(Object.create({ [TOKEN]: "" }), { anthropic_auth_token: "x" }))).toBe(true);
+  });
+
+  it("values convert like Node spawn: undefined dropped, null and numbers are text", () => {
+    expect(refusedOn("linux", { [TOKEN]: undefined })).toBe(false);
+    expect(refusedOn("linux", { [TOKEN]: null })).toBe(true);
+    expect(refusedOn("linux", { [TOKEN]: 7 })).toBe(true);
+  });
+
+  it("a value whose text conversion throws counts as set", () => {
+    const bad = {
+      toString() {
+        throw new Error("no");
+      },
+    };
+    expect(refusedOn("linux", { [TOKEN]: bad })).toBe(true);
+  });
+
+  it("withPlanGuard and SdkDriver send zero requests for an inherited token", async () => {
+    const env = Object.create({ [TOKEN]: "secret-v" });
+    const fake = new FakeDriver({ fixtures: { "Hello.greet": [[{ structured: { text: "hi" } }]] } });
+    const query = vi.fn();
+    for (const d of [withPlanGuard(fake), new SdkDriver({ query: query as never })]) {
+      let err: unknown;
+      try {
+        for await (const _ of d.run({ key: "Hello.greet", prompt: "x", options: { env } }));
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(PlanAuthError);
+    }
+    expect(fake.requests).toHaveLength(0);
+    expect(query).not.toHaveBeenCalled();
   });
 });
