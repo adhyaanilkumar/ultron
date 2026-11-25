@@ -17,6 +17,13 @@
 //     is set. Project settings come from `projectConfigRoot` when given, else cwd.
 // A guard may refuse more than the child loads (fail closed), never less. Probes that the round-1 code
 // misses are in the "bypass" describes; the rest pin behaviour that is already right.
+//
+// Round 2 (spec decision 53, owner 2026-11-26): the check fails closed on SDK options it cannot fully read
+// instead of copying the CLI's parsing. Probes that asserted the CLI's reading of an option (settingSources
+// entries split and trimmed, `settings` text read as a file path, projectConfigRoot, extraArgs, a blank
+// CLAUDE_CONFIG_DIR) now assert a refusal that names the option. Every round-1 bypass still ends refused.
+// Settings FILE contents (BOM, comments, duplicate keys, non-string helper) are not options, so those
+// probes are unchanged.
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -101,6 +108,17 @@ function expectHelperRefusal(error: unknown): void {
   expect((error as Error).message).toContain("--allow-api-key");
 }
 
+/** Round 2: a PlanAuthError naming --allow-api-key and at least one of `names` (the option, or the helper). */
+function expectRefusalNaming(error: unknown, names: string[]): void {
+  expect(error).toBeInstanceOf(PlanAuthError);
+  const msg = (error as Error).message;
+  expect(msg).toContain("--allow-api-key");
+  expect(
+    names.some((n) => msg.includes(n)),
+    `message should name one of ${json(names)}: ${msg}`,
+  ).toBe(true);
+}
+
 function stubQuery() {
   return vi.fn((_a: { prompt: unknown; options?: unknown }) =>
     (async function* () {
@@ -122,16 +140,17 @@ async function settle(driver: AgentDriver, r: SessionRequest): Promise<{ events:
 const req = (options: Record<string, unknown>): SessionRequest => ({ key: "Hello.greet", prompt: "p", options });
 const fake = () => new FakeDriver({ fixtures: { "Hello.greet": [[{ structured: { text: "hi" } }]] } });
 
-/** Both drivers must refuse the request before any SDK call. */
-async function expectDriversRefuse(options: Record<string, unknown>): Promise<void> {
+/** Both drivers must refuse the request before any SDK call, naming one of `names`. */
+async function expectDriversRefuse(options: Record<string, unknown>, names = ["apiKeyHelper"]): Promise<void> {
   const query = stubQuery();
   const sdk = await settle(new SdkDriver({ query: query as never }), req(options));
-  expectHelperRefusal(sdk.error);
+  expectRefusalNaming(sdk.error, names);
   expect(query).not.toHaveBeenCalled();
   const inner = fake();
   const guarded = await settle(withPlanGuard(inner), req(options));
-  expectHelperRefusal(guarded.error);
+  expectRefusalNaming(guarded.error, names);
   expect(guarded.events).toEqual([]);
+  expect(inner.requests).toHaveLength(0);
 }
 
 // ------------------------------------------------------------------ already right
@@ -181,11 +200,15 @@ describe("T21 round 1: file formats the CLI loads, and ones it does not", () => 
     expectHelperRefusal(check({ cwd: dir("c") }));
   });
 
-  it("a settings path that is a directory, or a .claude/settings.json that is a directory, proceeds", () => {
+  it("a .claude/settings.json that is a directory proceeds", () => {
     const c = dir("c");
     mkdirSync(join(c, ".claude", "settings.json"), { recursive: true });
-    expect(check({ cwd: c, settings: dir("flagdir") })).toBeUndefined();
     expect(check({ cwd: c })).toBeUndefined();
+  });
+
+  it("round 2 (decision 53): a `settings` path that is a directory cannot be resolved: refused naming settings", () => {
+    const c = dir("c");
+    expectRefusalNaming(check({ cwd: c, settings: dir("flagdir") }), ["settings"]);
   });
 
   it("a .claude dir reached through a junction or symlink is read: refused", () => {
@@ -235,20 +258,25 @@ describe("T21 round 1: CLAUDE_CONFIG_DIR and homes", () => {
 });
 
 describe("T21 round 1: settingSources shapes", () => {
-  it("unknown and duplicate entries: a listed source is still read", () => {
+  it("duplicate entries: a listed source is still read", () => {
     write(userFile(), json(HELPER));
-    expectHelperRefusal(check({ cwd: dir("c"), settingSources: ["user", "user", "bogus"] }));
+    expectHelperRefusal(check({ cwd: dir("c"), settingSources: ["user", "user"] }));
   });
 
-  it("only unknown entries (the CLI refuses to start): proceeds", () => {
+  it("round 2 (decision 53): an unknown entry beside a known one is refused naming settingSources", () => {
     write(userFile(), json(HELPER));
-    expect(check({ cwd: dir("c"), settingSources: ["bogus", "USER"] })).toBeUndefined();
+    expectRefusalNaming(check({ cwd: dir("c"), settingSources: ["user", "user", "bogus"] }), ["settingSources"]);
   });
 
-  it("a non-array settingSources counts as every source (fail closed): refused", () => {
+  it("round 2 (decision 53): only unknown entries are refused naming settingSources (no CLI mirroring)", () => {
+    write(userFile(), json(HELPER));
+    expectRefusalNaming(check({ cwd: dir("c"), settingSources: ["bogus", "USER"] }), ["settingSources"]);
+  });
+
+  it("a non-array settingSources is refused (fail closed: every source read, or the option refused)", () => {
     write(userFile(), json(HELPER));
     for (const s of ["user", "", null, { length: 0 }, 0]) {
-      expectHelperRefusal(check({ cwd: dir("c"), settingSources: s }));
+      expectRefusalNaming(check({ cwd: dir("c"), settingSources: s }), ["apiKeyHelper", "settingSources"]);
     }
   });
 });
@@ -278,85 +306,100 @@ describe("T21 round 1: env names for the four variables", () => {
   });
 });
 
-// ------------------------------------------------------------------ bypasses (round 1 misses these)
+// ------------------------------------------------------------------ bypasses (round 1 missed these)
+// Round 2: each must end refused. Where decision 53 makes the option itself the reason, the error must name
+// the option; reading the setting anyway and naming apiKeyHelper is only accepted where 53 is silent.
 
 describe("T21 round 1 bypass: a blank CLAUDE_CONFIG_DIR is the child's cwd, not the home", () => {
-  it("CLAUDE_CONFIG_DIR='' in options.env, helper in <cwd>/settings.json: refused", async () => {
+  it("CLAUDE_CONFIG_DIR='' in options.env, helper in <cwd>/settings.json: refused naming CLAUDE_CONFIG_DIR", async () => {
     const c = dir("c");
     write(join(c, "settings.json"), json(HELPER));
     process.env.CLAUDE_CONFIG_DIR = "";
-    expectHelperRefusal(check({ cwd: c, env: { CLAUDE_CONFIG_DIR: "" } }));
-    await expectDriversRefuse({ cwd: c, env: { CLAUDE_CONFIG_DIR: "" } });
+    expectRefusalNaming(check({ cwd: c, env: { CLAUDE_CONFIG_DIR: "" } }), ["CLAUDE_CONFIG_DIR"]);
+    await expectDriversRefuse({ cwd: c, env: { CLAUDE_CONFIG_DIR: "" } }, ["CLAUDE_CONFIG_DIR"]);
   });
 });
 
 describe("T21 round 1 bypass: settingSources entries the CLI splits on ',' and trims", () => {
   for (const sources of [["user,project"], [" user"], ["user "], ["project, user"]]) {
-    it(`settingSources ${json(sources)} loads the user file: refused`, async () => {
+    it(`settingSources ${json(sources)}: refused naming settingSources (decision 53)`, async () => {
       write(userFile(), json(HELPER));
-      expectHelperRefusal(check({ cwd: dir("c"), settingSources: sources }));
-      await expectDriversRefuse({ cwd: dir("c"), settingSources: sources });
+      expectRefusalNaming(check({ cwd: dir("c"), settingSources: sources }), ["settingSources"]);
+      await expectDriversRefuse({ cwd: dir("c"), settingSources: sources }, ["settingSources"]);
     });
   }
 });
 
 describe("T21 round 1 bypass: options.settings shapes the SDK turns into a file path or JSON", () => {
-  it("settings: 5 (number) becomes `--settings 5`, the file <cwd>/5: refused", async () => {
+  it("settings: 5 (number, not an object or string): refused naming settings", async () => {
     const c = dir("c");
     write(join(c, "5"), json(HELPER));
-    expectHelperRefusal(check({ cwd: c, settings: 5 }));
-    await expectDriversRefuse({ cwd: c, settings: 5 });
+    expectRefusalNaming(check({ cwd: c, settings: 5 }), ["settings"]);
+    await expectDriversRefuse({ cwd: c, settings: 5 }, ["settings"]);
   });
 
-  it("settings: true becomes `--settings true`, the file <cwd>/true: refused", async () => {
+  it("settings: true (boolean): refused naming settings", async () => {
     const c = dir("c");
     write(join(c, "true"), json(HELPER));
-    expectHelperRefusal(check({ cwd: c, settings: true }));
-    await expectDriversRefuse({ cwd: c, settings: true });
+    expectRefusalNaming(check({ cwd: c, settings: true }), ["settings"]);
+    await expectDriversRefuse({ cwd: c, settings: true }, ["settings"]);
   });
 
   it("an object whose toJSON() yields an apiKeyHelper (the SDK uses JSON.stringify): refused", async () => {
+    // A function-valued key is not plain JSON data; refusing the option or reading toJSON() both fail closed.
     const settings = { toJSON: () => ({ ...HELPER }) };
-    expectHelperRefusal(check({ cwd: dir("c"), settings }));
-    await expectDriversRefuse({ cwd: dir("c"), settings });
+    expectRefusalNaming(check({ cwd: dir("c"), settings }), ["apiKeyHelper", "settings"]);
+    await expectDriversRefuse({ cwd: dir("c"), settings }, ["apiKeyHelper", "settings"]);
   });
 
-  it("text starting with '{' but not ending with '}' is a file path to the CLI: refused", async () => {
+  it("text '{t21' (neither JSON nor, with no such file, a path): refused naming settings", async () => {
+    const c = dir("c");
+    expectRefusalNaming(check({ cwd: c, settings: "{t21" }), ["settings"]);
+    await expectDriversRefuse({ cwd: c, settings: "{t21" }, ["settings"]);
+  });
+
+  it("text '{t21' with a <cwd>/{t21 file holding a helper: still refused", async () => {
     const c = dir("c");
     write(join(c, "{t21"), json(HELPER));
-    expectHelperRefusal(check({ cwd: c, settings: "{t21" }));
-    await expectDriversRefuse({ cwd: c, settings: "{t21" });
+    expectRefusalNaming(check({ cwd: c, settings: "{t21" }), ["settings", "apiKeyHelper"]);
+    await expectDriversRefuse({ cwd: c, settings: "{t21" }, ["settings", "apiKeyHelper"]);
   });
 });
 
 describe("T21 round 1 bypass: SDK options that move or add settings sources", () => {
-  it("projectConfigRoot: project settings come from there, not cwd: refused", async () => {
+  it("projectConfigRoot: refused naming projectConfigRoot", async () => {
     const root = dir("root");
     write(join(root, ".claude", "settings.json"), json(HELPER));
-    await expectDriversRefuse({ cwd: dir("c"), projectConfigRoot: root });
+    expectRefusalNaming(check({ cwd: dir("c"), projectConfigRoot: root }), ["projectConfigRoot"]);
+    await expectDriversRefuse({ cwd: dir("c"), projectConfigRoot: root }, ["projectConfigRoot"]);
   });
 
-  it("extraArgs { settings } becomes `--settings`: refused", async () => {
-    await expectDriversRefuse({ cwd: dir("c"), extraArgs: { settings: json(HELPER) } });
+  it("extraArgs { settings }: refused naming extraArgs", async () => {
+    await expectDriversRefuse({ cwd: dir("c"), extraArgs: { settings: json(HELPER) } }, ["extraArgs"]);
   });
 
-  it("extraArgs { 'setting-sources': 'user' } overrides settingSources []: refused", async () => {
+  it("extraArgs { 'setting-sources': 'user' } beside settingSources []: refused naming extraArgs", async () => {
     write(userFile(), json(HELPER));
-    await expectDriversRefuse({ cwd: dir("c"), settingSources: [], extraArgs: { "setting-sources": "user" } });
+    await expectDriversRefuse({ cwd: dir("c"), settingSources: [], extraArgs: { "setting-sources": "user" } }, [
+      "extraArgs",
+    ]);
   });
 
-  it("extraArgs { 'project-config-root' }: refused", async () => {
+  it("extraArgs { 'project-config-root' }: refused naming extraArgs", async () => {
     const root = dir("root");
     write(join(root, ".claude", "settings.json"), json(HELPER));
-    await expectDriversRefuse({ cwd: dir("c"), extraArgs: { "project-config-root": root } });
+    await expectDriversRefuse({ cwd: dir("c"), extraArgs: { "project-config-root": root } }, ["extraArgs"]);
   });
 });
 
 describe("T21 round 1 bypass: CLAUDE_CODE_USE_COWORK_PLUGINS renames the user file", () => {
   it("set in options.env, helper in <config dir>/cowork_settings.json: refused", async () => {
+    // Decision 53 does not list this variable: reading cowork_settings.json or refusing the variable both
+    // fail closed, so either name is accepted.
     write(join(iso.home(), ".claude", "cowork_settings.json"), json(HELPER));
     const env = { CLAUDE_CONFIG_DIR: join(iso.home(), ".claude"), CLAUDE_CODE_USE_COWORK_PLUGINS: "1" };
-    expectHelperRefusal(check({ cwd: dir("c"), env }));
-    await expectDriversRefuse({ cwd: dir("c"), env });
+    const names = ["apiKeyHelper", "CLAUDE_CODE_USE_COWORK_PLUGINS"];
+    expectRefusalNaming(check({ cwd: dir("c"), env }), names);
+    await expectDriversRefuse({ cwd: dir("c"), env }, names);
   });
 });
