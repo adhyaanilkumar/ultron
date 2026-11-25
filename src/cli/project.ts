@@ -1,11 +1,12 @@
-// T16 source loading (spec 3.1, 5.2): `std/core.vis` is implicit, so the CLI parses core + the user's file as one
-// text and maps every diagnostic line back into the file it came from. Then T05 compiles it (root = the cwd) and
-// T03's checker, when given, runs on a module without parse errors.
+// T16 source loading (spec 3.1, 5.2): `std/core.vis` is implicit. It, every imported file and the user's file are
+// parsed as separate modules (own Langium documents, own lines), then T05 compiles the set (root = the cwd) and
+// T03's checker, when given, runs on the user's module when nothing failed to parse.
 import { readFileSync, statSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { type ClassIR, type CompileResult, compile, type ProgramIR } from "../compiler/index.js";
+import { type ClassIR, type CompileResult, compileModules, moduleSet, type ProgramIR } from "../compiler/index.js";
 import { compileSchemas, type JsonSchema } from "../compiler/schema.js";
+import { canonical, foldKey, isWithin } from "../guard/paths.js";
 import { type Module, parseString } from "../language/parse.js";
 import { UsageError } from "./args.js";
 
@@ -32,7 +33,7 @@ function core(): string {
   return coreText;
 }
 
-/** Lines that std/core.vis (plus the joining newline) takes before the user's file in the combined text. */
+/** Lines in std/core.vis. */
 export function coreLineCount(): number {
   return core().split("\n").length;
 }
@@ -71,48 +72,111 @@ function put<T>(rec: Record<string, T>, key: string, value: T): void {
   Object.defineProperty(rec, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
-/** Parses, compiles and (with `check`) checks `file`. Never writes anything. */
+interface Source {
+  file: string;
+  ast: Module;
+}
+
+/**
+ * Parses `file` and, depth first, every file it imports (`import "x.vis"`, relative to the importing file), each as
+ * its own module. Dependencies come before the files that import them; a file reached twice loads once. A cycle,
+ * a missing file or a path outside the project root is an error line naming the importing file.
+ */
+function loadSources(root: string, file: string, add: (severity: string, line: string) => void): Source[] | undefined {
+  const rootCanon = canonical(root, ".");
+  const done = new Map<string, Source>();
+  const stack: string[] = [];
+  const order: Source[] = [];
+  let failed = false;
+  const visit = (abs: string, text: string, key: string): Source => {
+    stack.push(key);
+    const parsed = parseString(text, abs);
+    for (const d of parsed.diagnostics) add(d.severity, `${abs}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
+    if (parsed.diagnostics.some((d) => d.severity === "error")) failed = true;
+    for (const imp of parsed.ast.imports ?? []) {
+      const c = canonical(dirname(abs), imp.path);
+      const where = `${abs}: error: import ${JSON.stringify(imp.path)}`;
+      if (!c.ok) {
+        add("error", `${where}: ${c.reason} [import-path]`);
+        failed = true;
+        continue;
+      }
+      if (!rootCanon.ok || !isWithin(c.key, rootCanon.key)) {
+        add("error", `${where} is outside the project root ${root} [import-outside-root]`);
+        failed = true;
+        continue;
+      }
+      if (stack.includes(c.key)) {
+        add("error", `${where} closes an import cycle [import-cycle]`);
+        failed = true;
+        continue;
+      }
+      if (done.has(c.key)) continue;
+      let next: string;
+      try {
+        if (!statSync(c.abs).isFile()) throw new Error("not a file");
+        next = readText(c.abs);
+      } catch {
+        add("error", `${where}: no such file ${c.abs} [import-missing]`);
+        failed = true;
+        continue;
+      }
+      visit(c.abs, next, c.key);
+    }
+    stack.pop();
+    const src = { file: abs, ast: parsed.ast as Module };
+    done.set(key, src);
+    order.push(src);
+    return src;
+  };
+  const main = canonical(root, file);
+  visit(file, readText(file), main.ok ? main.key : foldKey(file));
+  return failed ? undefined : order;
+}
+
+function readText(file: string): string {
+  return readFileSync(file, "utf8").replace(new RegExp(`^${BOM}`), "");
+}
+
+/**
+ * Parses, compiles and (with `check`) checks `file`. std/core.vis, every import and the file are separate modules
+ * (each its own document, so a `package` line stays first and every line is its own file's). Never writes anything.
+ */
 export async function loadProject(root: string, file: string, check?: CheckFn): Promise<Loaded> {
-  const text = readFileSync(file, "utf8").replace(new RegExp(`^${BOM}`), "");
   const errors: string[] = [];
   const warnings: string[] = [];
   const add = (severity: string, line: string) => (severity === "error" ? errors : warnings).push(line);
-  const at = (line: number | undefined, column: number | undefined) =>
-    line === undefined ? file : `${file}:${line}:${column ?? 1}`;
 
-  // 1. The user's file alone: parse diagnostics and T03's checker see the user's own lines.
-  const own = parseString(text, file);
-  for (const d of own.diagnostics) add(d.severity, `${at(d.line, d.column)}: ${d.severity}: ${d.message}`);
-  if (errors.length > 0) return { errors, warnings };
-
-  // 2. core + file as one module for the compiler (std/core.vis is implicit); lines mapped back just in case.
-  const offset = coreLineCount();
-  const { ast, diagnostics } = parseString(`${core()}\n${text}`, file);
-  for (const d of diagnostics) {
-    const where = d.line > offset ? at(d.line - offset, d.column) : `${CORE_PATH}:${d.line}:${d.column}`;
-    add(d.severity, `${where}: ${d.severity}: ${d.message}`);
+  const coreAst = parseString(core(), CORE_PATH);
+  for (const d of coreAst.diagnostics) {
+    add(d.severity, `${CORE_PATH}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
   }
-  if (errors.length > 0) return { errors, warnings };
+  const sources = loadSources(root, file, add);
+  if (!sources || errors.length > 0) return { errors, warnings };
+  const own = sources[sources.length - 1] as Source;
 
-  const result = compile(ast, { root });
+  const modules = [coreAst.ast as Module, ...sources.map((s) => s.ast)];
+  const result = compileModules(modules, { root });
   for (const d of result.diagnostics) {
     const about = d.name ? ` (${d.name})` : "";
     add(d.severity, `${file}: ${d.severity}: ${d.message}${about} [${d.code}]`);
   }
   if (check) {
     for (const d of check(own.ast, file)) {
-      add(d.severity, `${at(d.line, d.column)}: ${d.severity}: ${d.message} [${d.code}]`);
+      const at = d.line === undefined ? file : `${file}:${d.line}:${d.column ?? 1}`;
+      add(d.severity, `${at}: ${d.severity}: ${d.message} [${d.code}]`);
     }
   }
   if (errors.length > 0) return { errors, warnings };
 
+  const all = moduleSet(modules);
   const classes: Record<string, ClassIR> = {};
   for (const c of result.classes) put(classes, c.name, c);
   const enums: Record<string, string[]> = {};
-  for (const d of ast.decls) {
+  for (const d of all.decls) {
     if (d.$type === "Enum") put(enums, d.name, [...d.values]);
   }
-  const set = compileSchemas(ast);
+  const set = compileSchemas(all);
   const built: Built = { classes, enums, schemas: { docs: set.docs, types: set.types }, result };
   if (result.program) built.program = result.program;
   return { errors, warnings, built };

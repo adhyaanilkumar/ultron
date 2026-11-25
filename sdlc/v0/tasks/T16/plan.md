@@ -1,5 +1,5 @@
 # plan.md — T16 CLI
-Task: T16 (wave 7), round 1. Branch `v0/T16-cli` (worktree `C:\git\.ultron-work\v0-T16`), from `v0-lang` at 560b45f plus decision 40 (2b0ed3a) and the tester's commit 8cd2350. Author: Developer subagent, 2026-11-25.
+Task: T16 (wave 7), rounds 1-2. Branch `v0/T16-cli` (worktree `C:\git\.ultron-work\v0-T16`), from `v0-lang` at 560b45f plus decision 40 (2b0ed3a) and the tester's commit 8cd2350. Author: Developer subagent, 2026-11-25.
 Reads: `sdlc/v0/tasks.md` T16; `sdlc/v0/spec.md` §3.1, §5.3, §5.5, §5.6, decisions 1-41 (34, 37, 40); `sdlc/v0/lessons.md` (T16-tester-1); `tests/acceptance/integration-w6/README.md` (T16 note: pass T23's `runCommand`); `tests/acceptance/T16/README.md` (the API contract; never edited by the developer).
 
 ## Files
@@ -13,6 +13,7 @@ Reads: `sdlc/v0/tasks.md` T16; `sdlc/v0/spec.md` §3.1, §5.3, §5.5, §5.6, dec
 | `src/cli/exit.ts` | Exit codes `0 1 2 3 75`; `exitCodeOf(err)`: `UsageLimit` kind or a `GatePaused` anywhere in the `cause` chain is 75, anything else 1; `errorLine(err)` names the kind |
 | `src/cli/project.ts` | Loads a `.vis` file: resolves the path against the cwd (relative, absolute, `/` or `\`, spaces, lower-case drive), refuses a missing file or a directory (usage), parses the file alone (parse diagnostics, checker), then `std/core.vis` + the file as one text for the compiler, compiles (`root` = cwd), runs `deps.check` only when there are no parse errors, collects classes, enums and schemas |
 | `src/cli/run.ts` | `run` and `resume` wiring: fixtures dir (`<Class>.<method>.json` -> `FakeStep[][]`), driver choice, `SessionManager` with `runCommand` from `src/runtime/exec.ts`, `NativeRegistry` + `registerGates` on io.stdin/io.stdout, escalators by class name (`FileEscalator`, `JiraEscalator`), run id and run dir, `cli.json` (the source path) in the run dir so `resume` can rebuild the classes |
+| `src/compiler/index.ts` | Round 2: `moduleSet(modules)` and `compileModules(modules, options)`, the smallest multi-module entry: a view over every module's decls; the last (main) module gives the package line and the file. `compile` is unchanged |
 | `tests/unit/cli-*.test.ts` | Developer unit tests (TDD): args, output, exit mapping, project loading, a small in-process run |
 
 ## Design
@@ -41,3 +42,7 @@ Reads: `sdlc/v0/tasks.md` T16; `sdlc/v0/spec.md` §3.1, §5.3, §5.5, §5.6, dec
 
 ## MCPs used
 None.
+
+## Round 2 (tester `round1-verify.test.ts`, 3dc932a)
+- **Separate modules.** Round 1 joined `std/core.vis` and the user's file into one text, so a `package` first line (spec 3.1) landed mid-file and failed to parse. Now core, every imported file and the user's file are each parsed as their own Langium document (own lines, no offsets) and compiled together with `compileModules` (main module last, so its `package` line and file give the package; T05's root rule is unchanged). `import "x.vis"` resolves relative to the importing file, recursively and depth first (a diamond loads once). A cycle (`import-cycle`), a missing file (`import-missing`) and a path outside the project root (`import-outside-root`, checked with the guard's `canonical()` and `isWithin`) are errors (exit 2). `deps.check` still gets only the user's module.
+- **Escaped result line.** Round 1's plain-text filter dropped invisible, bidi and separator characters from the `result:` line, which changed the value. `resultLine` now writes every character `plain` would drop (C0, DEL, C1, bidi, invisible, U+2028/9, U+FFFD) as a JSON escape (backslash, `u`, 4 hex digits, built from char codes), so the line stays plain and `JSON.parse` returns exactly the program's value. The JSON 4-hex form is used instead of the brace form because the acceptance test parses the line as JSON.

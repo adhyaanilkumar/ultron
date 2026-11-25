@@ -10,7 +10,7 @@ import type { AgentDriver, FakeStep, SessionRunner } from "../session/index.js";
 import { type Command, parseArgv, type RunFlags, USAGE, UsageError } from "./args.js";
 import { EXIT, errorLine, exitCodeOf, gatePauseOf } from "./exit.js";
 import { loadFixtures } from "./fixtures.js";
-import { type OutStream, plainWriter } from "./output.js";
+import { type OutStream, plainWriter, resultLine } from "./output.js";
 import { type Built, type CheckFn, loadProject, resolveSource } from "./project.js";
 import { createRunDir, limitsOf, readRunRecord, runDirOf, wire, writeRunRecord } from "./run.js";
 
@@ -250,7 +250,7 @@ function finished(ctx: Ctx, r: ResumeOutcome): number {
   for (const e of escalations) {
     ctx.out.line(`escalation: ${e.id} ${e.path}${e.issueKey ? ` ${e.issueKey}` : ""}`);
   }
-  ctx.out.line(`result: ${JSON.stringify(r?.value === undefined ? null : r.value)}`);
+  ctx.out.line(resultLine(r?.value));
   return escalations.length > 0 ? EXIT.escalated : EXIT.ok;
 }
 

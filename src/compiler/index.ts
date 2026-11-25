@@ -55,6 +55,30 @@ export function compile(module: Module, options: CompileOptions = {}): CompileRe
   return result;
 }
 
+/**
+ * Several parsed modules (each its own Langium document) as one program: library modules first, the main module
+ * last. The view holds every module's decls; the main module gives the package line and the file (for the
+ * root rule), and its program is the one compiled. Each module keeps its own document, so diagnostic positions
+ * stay in their own files. T16 uses it for `std/core.vis` + imports + the user's file.
+ */
+export function moduleSet(modules: readonly Module[]): Module {
+  const main = modules[modules.length - 1];
+  if (!main) throw new Error("moduleSet needs at least one module");
+  if (modules.length === 1) return main;
+  return {
+    $type: "Module",
+    ...(main.pkg !== undefined ? { pkg: main.pkg } : {}),
+    imports: [],
+    decls: modules.flatMap((m) => m.decls),
+    $document: main.$document,
+  } as unknown as Module;
+}
+
+/** `compile` over `moduleSet(modules)`. */
+export function compileModules(modules: readonly Module[], options: CompileOptions = {}): CompileResult {
+  return compile(moduleSet(modules), options);
+}
+
 /** Spec 3.1: the `package` line, else the file's directory relative to `root`. Never silently empty. */
 function packageOf(module: Module, options: CompileOptions, diags: Diagnostics): string {
   if (module.pkg) return module.pkg;

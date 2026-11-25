@@ -24,3 +24,24 @@ export function plainWriter(stream: OutStream): OutStream & { line(text: string)
     },
   };
 }
+
+const BACKSLASH = String.fromCodePoint(0x5c);
+
+/** A JSON `\uXXXX` escape for one UTF-16 unit, built from code points (no escape text in this source). */
+function jsonEscape(unit: number): string {
+  return `${BACKSLASH}u${unit.toString(16).padStart(4, "0")}`;
+}
+
+/**
+ * `result: <json>` with every character that `plain` would drop written as a visible JSON escape instead, so the
+ * line is plain text and `JSON.parse` gives back exactly the program's value. Ordinary text stays as it is.
+ */
+export function resultLine(value: unknown): string {
+  const json = JSON.stringify(value === undefined ? null : value) ?? "null";
+  let out = "";
+  for (const ch of json) {
+    if (plain(ch) === ch) out += ch;
+    else for (let i = 0; i < ch.length; i++) out += jsonEscape(ch.charCodeAt(i));
+  }
+  return `result: ${out}`;
+}
