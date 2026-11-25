@@ -186,7 +186,7 @@ describe.runIf(WIN)("T23 r1: cmd.exe shims (Windows)", () => {
     expect(injected(cwd)).toEqual([]);
   }, 60_000);
 
-  it("advisory: a PATH shim that calls bare `node` runs a node.bat planted in the cwd (cmd.exe searches the cwd first; NoDefaultCurrentDirectoryInExePath is not set)", async () => {
+  it("a PATH shim that calls bare `node` never runs a node.bat planted in the cwd, even with the parent's NoDefaultCurrentDirectoryInExePath unset (round 2: flipped from advisory)", async () => {
     const cwd = tempDir();
     const bin = join(tempDir(), "bin");
     batFile(bin, "t23shim.cmd", "@node -e \"process.stdout.write('REAL-NODE')\"\r\n");
@@ -195,10 +195,11 @@ describe.runIf(WIN)("T23 r1: cmd.exe shims (Windows)", () => {
     // Claude Code sets this for its own shells; a user's terminal running `ultron run` usually does not.
     vi.stubEnv("NoDefaultCurrentDirectoryInExePath", undefined);
     const r = await attempt("t23shim", cwd);
-    expect(r.ok).toBe(true);
-    // Current behaviour, recorded: the planted node.bat wins. Fix: set NoDefaultCurrentDirectoryInExePath=1
-    // in the env of the cmd.exe child (and of every child).
-    if (r.ok) expect(r.log).toContain("HIJACKED");
+    expect(r.ok, JSON.stringify(r)).toBe(true);
+    if (r.ok) {
+      expect(r.log).toContain("REAL-NODE");
+      expect(r.log).not.toContain("HIJACKED");
+    }
   }, 30_000);
 });
 
