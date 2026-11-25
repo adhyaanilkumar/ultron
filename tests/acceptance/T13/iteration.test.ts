@@ -16,7 +16,6 @@ import {
   RecordingRunner,
   runOptions,
   session,
-  until,
   writeDoc,
   writeStep,
 } from "./helpers.js";
@@ -24,6 +23,50 @@ import { P } from "./programs.js";
 
 const h = new Harness();
 afterEach(() => h.cleanup());
+
+/**
+ * Model of a `parallel for` (cap capX over nx items) holding a `parallel for` (cap capY over ny items), both
+ * starting items in order: which "[i,j]" calls have started, and which are in flight, as calls end.
+ */
+function nestedModel(nx: number, ny: number, capX: number, capY: number) {
+  const started: string[] = [];
+  const ended = new Set<string>();
+  const active = new Map<number, { next: number; inflight: Set<number> }>();
+  let nextX = 0;
+  const fillY = (i: number) => {
+    const a = active.get(i);
+    if (!a) return;
+    while (a.inflight.size < capY && a.next < ny) {
+      a.inflight.add(a.next);
+      started.push(JSON.stringify([i, a.next]));
+      a.next++;
+    }
+  };
+  const fillX = () => {
+    while (active.size < capX && nextX < nx) {
+      const i = nextX++;
+      active.set(i, { next: 0, inflight: new Set() });
+      fillY(i);
+    }
+  };
+  fillX();
+  return {
+    started,
+    inflight: () => started.filter((p) => !ended.has(p)),
+    end(path: string) {
+      const [i, j] = JSON.parse(path) as [number, number];
+      ended.add(path);
+      const a = active.get(i);
+      if (!a) throw new Error(`model: ${path} is not active`);
+      a.inflight.delete(j);
+      fillY(i);
+      if (a.inflight.size === 0 && a.next >= ny) {
+        active.delete(i);
+        fillX();
+      }
+    },
+  };
+}
 
 const noPath = (v: unknown) => v === undefined || (Array.isArray(v) && v.length === 0);
 
@@ -45,6 +88,9 @@ describe("T13 iteration path: session calls", () => {
   });
 
   it("nested loops: paths are [i, j]; each loop applies its own cap (2 x 2 = 4 calls in flight)", async () => {
+    // Round 1 fix (developer's trace was right): releasing a call does not always start one. The model below
+    // says exactly which [i, j] calls must have started after each release, for an outer cap and an inner
+    // cap that both hold; the test waits on the runner's own start/end signals, never on a turn count.
     const api = await loadInterpreter();
     const world = h.newWorld();
     const runner = h.hold(new RecordingRunner(true));
@@ -53,26 +99,31 @@ describe("T13 iteration path: session calls", () => {
         runOptions(world, buildProgram(P.nestedCalls), runner, { args: { xs: ["a", "b", "c"], ys: ["p", "q", "r"] } }),
       ),
     );
-    await until(() => runner.calls.length >= 4, "4 calls in flight");
-    await flush(300);
-    expect(runner.calls.length).toBe(4);
-    let released = 0;
-    while (run.state() === "pending" && released < 9) {
-      runner.release(released++);
-      await until(
-        () => run.state() !== "pending" || runner.calls.length >= Math.min(9, released + 4),
-        "the next call to start",
-      );
+    const model = nestedModel(3, 3, 2, 2);
+    const startedPaths = () => runner.calls.map((c) => JSON.stringify(c.iteration)).sort();
+    const settle = async (what: string) => {
+      await runner.when(() => runner.calls.length >= model.started.length);
+      await flush(20);
+      expect(startedPaths(), what).toEqual([...model.started].sort());
       expect(runner.inFlight).toBeLessThanOrEqual(4);
+    };
+    await settle("the first four calls: [0,0] [0,1] [1,0] [1,1]");
+    expect(model.started).toHaveLength(4);
+    while (model.inflight().length > 0) {
+      const path = model.inflight()[0] as string;
+      const idx = runner.calls.findIndex((c) => JSON.stringify(c.iteration) === path);
+      expect(idx, `call ${path} has started`).toBeGreaterThanOrEqual(0);
+      runner.release(idx);
+      await runner.when(() => runner.ended.includes(idx));
+      model.end(path);
+      await settle(`after ${path} ended`);
     }
-    runner.releaseAll();
-    await until(() => run.state() !== "pending", "the run to end");
+    await run.promise.catch(() => {});
     expect(run.error()).toBeUndefined();
     expect(runner.high).toBe(4);
-    const paths = runner.calls.map((c) => JSON.stringify(c.iteration)).sort();
     const want: string[] = [];
     for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) want.push(JSON.stringify([i, j]));
-    expect(paths).toEqual(want.sort());
+    expect(startedPaths()).toEqual(want.sort());
     for (const c of runner.calls) {
       const it = c.iteration as number[];
       expect(c.args.x).toBe(["p", "q", "r"][it[1] as number]);
@@ -150,12 +201,12 @@ describe("T13 iteration path: native calls and gate question ids (decision 37)",
         }),
       ),
     );
-    await until(() => held.contexts.filter((c) => c.method === "approve").length === 3, "3 gate questions open");
+    await held.when(() => held.contexts.filter((c) => c.method === "approve").length === 3);
     for (const x of order) {
       held.release(x);
-      await until(() => held.gateIds.some((g) => g.ask === x), `gate ${x} answered`);
+      await held.when(() => held.gateIds.some((g) => g.ask === x));
     }
-    await until(() => run.state() !== "pending", "the run to end");
+    await run.promise.catch(() => {});
     expect(run.error()).toBeUndefined();
     expect(
       held.gateIds.map((g) => g.ask),

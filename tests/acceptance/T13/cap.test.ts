@@ -4,18 +4,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import {
-  buildProgram,
-  flush,
-  Harness,
-  Held,
-  loadInterpreter,
-  noRunner,
-  OK,
-  runOptions,
-  session,
-  until,
-} from "./helpers.js";
+import { buildProgram, flush, Harness, Held, loadInterpreter, noRunner, OK, runOptions, session } from "./helpers.js";
 import { P } from "./programs.js";
 
 const h = new Harness();
@@ -30,7 +19,7 @@ async function capCase(src: string, items: string[], cap: number): Promise<Held>
     api.runProgram(runOptions(world, buildProgram(src), noRunner, { natives: held.natives, args: { xs: items } })),
   );
   const first = Math.min(cap, items.length);
-  await until(() => held.started.length >= first, `${first} iterations in flight at once`);
+  await held.when(() => held.started.length >= first);
   await flush(200);
   expect(held.started.length, "no iteration may start beyond the cap").toBe(first);
   for (let k = 0; k < items.length; k++) {
@@ -38,12 +27,12 @@ async function capCase(src: string, items: string[], cap: number): Promise<Held>
     if (x === undefined) throw new Error(`iteration #${k} never started`);
     held.release(x);
     const want = Math.min(items.length, k + 1 + cap);
-    await until(() => held.started.length >= want && held.finished.includes(x), `iteration ${x} ends, next starts`);
+    await held.when(() => held.started.length >= want && held.finished.includes(x));
     await flush(50);
     expect(held.started.length, `after ${k + 1} releases`).toBe(want);
     expect(held.inFlight).toBeLessThanOrEqual(cap);
   }
-  await until(() => run.state() !== "pending", "the loop to end");
+  await run.promise.catch(() => {});
   expect(run.error()).toBeUndefined();
   expect(run.value()?.value).toBe("after");
   expect(held.high).toBe(first);
@@ -81,17 +70,17 @@ describe("T13 parallel for: concurrency cap", () => {
     const s = session(world, built, { "Doer.work": Array.from({ length: 5 }, () => [{ structured: { ...OK } }]) });
     h.hold(s.gated);
     const run = h.run(api.runProgram(runOptions(world, built, s.manager, { args: { max: 2 } })));
-    await until(() => s.gated.started.length >= 2, "2 sessions in flight");
+    await s.gated.when(() => s.gated.started.length >= 2);
     await flush(200);
     expect(s.gated.started.length).toBe(2);
     for (let k = 0; k < 5; k++) {
       s.gated.release(k);
       const want = Math.min(5, k + 3);
-      await until(() => s.gated.started.length >= want && s.gated.ended.length >= k + 1, `session #${k} ends`);
+      await s.gated.when(() => s.gated.started.length >= want && s.gated.ended.length >= k + 1);
       await flush(50);
       expect(s.gated.started.length).toBe(want);
     }
-    await until(() => run.state() !== "pending", "the run to end");
+    await run.promise.catch(() => {});
     expect(run.error()).toBeUndefined();
     expect(s.gated.high).toBe(2);
     expect(s.gated.ended).toHaveLength(5);
@@ -108,19 +97,19 @@ describe("T13 parallel for: concurrency cap", () => {
     const run = h.run(
       api.runProgram(runOptions(world, built, s.manager, { natives: held.natives, args: { xs: ["a", "b", "c"] } })),
     );
-    await until(() => held.started.length === 3, "all three iterations reach their first call at once");
+    await held.when(() => held.started.length === 3);
     held.releaseAll();
-    await until(() => s.gated.started.length >= 1, "the first session call");
+    await s.gated.when(() => s.gated.started.length >= 1);
     await flush(200);
     expect(s.gated.started.length, "the second call on the same object waits for the first").toBe(1);
     s.gated.release(0);
-    await until(() => s.gated.started.length >= 2, "the second session call");
+    await s.gated.when(() => s.gated.started.length >= 2);
     await flush(100);
     expect(s.gated.started.length).toBe(2);
     s.gated.release(1);
-    await until(() => s.gated.started.length >= 3, "the third session call");
+    await s.gated.when(() => s.gated.started.length >= 3);
     s.gated.release(2);
-    await until(() => run.state() !== "pending", "the run to end");
+    await run.promise.catch(() => {});
     expect(run.error()).toBeUndefined();
     expect(s.gated.high).toBe(1);
     const resumes = s.gated.started.map((r) => r.options.resume);

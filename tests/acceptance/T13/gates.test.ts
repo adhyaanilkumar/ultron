@@ -62,7 +62,7 @@ describe("T13 gates inside parallel for", () => {
       api.runProgram(runOptions(world, built, noRunner, { natives: held.natives, args: { xs, s: subject } })),
     );
     h.hold({ releaseAll: () => input.end() });
-    await until(() => held.started.length === 3, "all three iterations run up to their gate");
+    await held.when(() => held.started.length === 3);
     await until(() => output.text().includes("ask-alpha"), "the first question");
     await flush(100);
     expect(output.text()).not.toContain("ask-beta");
@@ -74,7 +74,7 @@ describe("T13 gates inside parallel for", () => {
     input.write("reject\ncomment two\n");
     await until(() => output.text().includes("ask-gamma"), "the third question");
     input.write("changes\ncomment three\n");
-    await until(() => run.state() !== "pending", "the run to end");
+    await run.promise.catch(() => {});
     expect(run.error()).toBeUndefined();
     expect(run.value()?.value).toBe("after");
     expect([...held.pairs].sort()).toEqual([

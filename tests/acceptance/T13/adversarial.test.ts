@@ -13,7 +13,6 @@ import {
   loadInterpreter,
   noRunner,
   runOptions,
-  until,
 } from "./helpers.js";
 import { P } from "./programs.js";
 
@@ -82,9 +81,9 @@ describe("T13 adversarial: max", () => {
     const run = h.run(
       api.runProgram(runOptions(world, buildProgram(src), noRunner, { natives: held.natives, args: { xs } })),
     );
-    await until(() => held.started.length === n, `${n} in flight`);
+    await held.when(() => held.started.length === n);
     held.releaseAll();
-    await until(() => run.state() !== "pending", "the loop to end", 5000);
+    await run.promise.catch(() => {});
     expect(run.value()?.value).toBe("after");
     expect(held.high).toBe(n);
   });
@@ -113,11 +112,11 @@ describe("T13 adversarial: collections", () => {
     const run = h.run(
       api.runProgram(runOptions(world, buildProgram(P.mutate), noRunner, { natives: held.natives, args: { xs } })),
     );
-    await until(() => held.started.length === 3, "a, b, c in flight (b and c already set xs = [z])");
+    await held.when(() => held.started.length === 3);
     xs.push("late");
     xs[1] = "changed";
     held.release("a");
-    await until(() => run.state() !== "pending", "the loop to end");
+    await run.promise.catch(() => {});
     await flush(20);
     expect(run.error()).toBeUndefined();
     expect([...held.started].sort()).toEqual(["a", "b", "c"]);
@@ -133,9 +132,9 @@ describe("T13 adversarial: collections", () => {
         runOptions(world, buildProgram(P.cap), noRunner, { natives: held.natives, args: { xs: ["a", "a"] } }),
       ),
     );
-    await until(() => held.started.length === 2, "both copies of a in flight");
+    await held.when(() => held.started.length === 2);
     held.releaseAll();
-    await until(() => run.state() !== "pending", "the loop to end");
+    await run.promise.catch(() => {});
     expect(held.marks).toEqual(["a", "a"]);
   });
 });

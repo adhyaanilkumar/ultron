@@ -119,8 +119,15 @@ export async function flush(n = 200): Promise<void> {
   for (let i = 0; i < n; i++) await turn();
 }
 
+/**
+ * Backstop for until(): far above what a correct implementation needs even under full-suite load (round 1:
+ * five `new` calls alone took about 10,000 turns). A wrong implementation fails at the Vitest timeout.
+ * Prefer the explicit `when()` signals of Held, GatedDriver and RecordingRunner for start/end counts.
+ */
+export const UNTIL_TURNS = 1_000_000;
+
 /** Waits until `cond()` holds, for at most `maxTurns` event-loop turns; then throws naming `what`. */
-export async function until(cond: () => boolean, what: string, maxTurns = 20_000): Promise<void> {
+export async function until(cond: () => boolean, what: string, maxTurns = UNTIL_TURNS): Promise<void> {
   for (let i = 0; i < maxTurns; i++) {
     if (cond()) return;
     await turn();
@@ -178,13 +185,35 @@ export function watch<T>(p: Promise<T>): Watched<T> {
   return { promise, state: () => st, value: () => v, error: () => err };
 }
 
+// ------------------------------------------------------------------ explicit change signals
+
+/** A helper that tells waiters when its state changes, so tests wait on events instead of counting turns. */
+export class Signalled {
+  private readonly waiters: { cond: () => boolean; resolve: () => void }[] = [];
+
+  /** Resolves as soon as `cond()` holds (checked now and after every state change of this helper). */
+  when(cond: () => boolean): Promise<void> {
+    if (cond()) return Promise.resolve();
+    return new Promise<void>((resolve) => this.waiters.push({ cond, resolve }));
+  }
+
+  protected poke(): void {
+    for (const w of [...this.waiters]) {
+      if (w.cond()) {
+        this.waiters.splice(this.waiters.indexOf(w), 1);
+        w.resolve();
+      }
+    }
+  }
+}
+
 // ------------------------------------------------------------------ held natives (Hold.note / mark / pair)
 
 /**
  * Natives for `agent Hold`. `note(x)` records its start, counts calls in flight (high-water mark), and,
  * when `hold(x)` is true, waits until the test calls `release(x)`. `mark(x)` and `pair(x, y)` only record.
  */
-export class Held {
+export class Held extends Signalled {
   readonly natives = new NativeRegistry();
   readonly started: string[] = [];
   readonly finished: string[] = [];
@@ -200,6 +229,7 @@ export class Held {
   private freeAll = false;
 
   constructor(private readonly hold: (x: string) => boolean = () => true) {
+    super();
     const ctxOf = (method: string, x: string, ctx?: unknown) => {
       const it = (ctx as { iteration?: unknown } | undefined)?.iteration;
       this.contexts.push({ method, x, iteration: it === undefined ? undefined : structuredClone(it) });
@@ -211,17 +241,20 @@ export class Held {
       this.started.push(x);
       this.inFlight++;
       this.high = Math.max(this.high, this.inFlight);
+      this.poke();
       try {
         if (!this.freeAll && this.hold(x)) await this.gate(x).promise;
       } finally {
         this.inFlight--;
         this.finished.push(x);
+        this.poke();
       }
       return x;
     });
     this.natives.register("Hold", "mark", (_self, args, ctx?: unknown) => {
       ctxOf("mark", String(args.x), ctx);
       this.marks.push(String(args.x));
+      this.poke();
       return String(args.x);
     });
     this.natives.register("Hold", "pair", (_self, args) => {
@@ -233,9 +266,11 @@ export class Held {
     this.natives.register("StubGate", "approve", async (self, args, ctx?: unknown) => {
       const ask = String(args.ask ?? "");
       const it = ctxOf("approve", ask, ctx);
+      this.poke();
       const id = `${self.id}@${JSON.stringify(it ?? null)}`;
       if (!this.freeAll && this.hold(ask)) await this.gate(ask).promise;
       this.gateIds.push({ ask, id });
+      this.poke();
       return { verdict: "approve", comment: id };
     });
   }
@@ -268,7 +303,7 @@ export class Held {
  * waits (before the inner driver sees the request) until the test releases it. The inner FakeDriver picks
  * its fixture by call index when it sees the request, so fixtures follow the release order.
  */
-export class GatedDriver implements AgentDriver {
+export class GatedDriver extends Signalled implements AgentDriver {
   readonly started: SessionRequest[] = [];
   readonly ended: SessionRequest[] = [];
   inFlight = 0;
@@ -279,7 +314,9 @@ export class GatedDriver implements AgentDriver {
   constructor(
     readonly inner: AgentDriver,
     private readonly holdAll = true,
-  ) {}
+  ) {
+    super();
+  }
 
   async *run(req: SessionRequest): AsyncIterable<DriverEvent> {
     const d = deferred();
@@ -287,12 +324,14 @@ export class GatedDriver implements AgentDriver {
     this.gates.push(d);
     this.inFlight++;
     this.high = Math.max(this.high, this.inFlight);
+    this.poke();
     try {
       if (this.holdAll && !this.freeAll) await d.promise;
       yield* this.inner.run(req);
     } finally {
       this.inFlight--;
       this.ended.push(req);
+      this.poke();
     }
   }
 
@@ -354,28 +393,36 @@ export function session(
 // ------------------------------------------------------------------ a runner that records SessionCalls
 
 /** A SessionRunner that records every call (with `iteration`) and answers OK, optionally holding calls. */
-export class RecordingRunner implements SessionRunner {
+export class RecordingRunner extends Signalled implements SessionRunner {
   readonly calls: (SessionCall & { iteration?: unknown })[] = [];
+  /** Indexes (into `calls`) of the calls that have returned, in return order. */
+  readonly ended: number[] = [];
   inFlight = 0;
   high = 0;
   private readonly gates: Deferred[] = [];
   private freeAll = false;
 
-  constructor(private readonly holdAll = false) {}
+  constructor(private readonly holdAll = false) {
+    super();
+  }
 
   async call(c: SessionCall): Promise<SessionResult> {
+    const index = this.calls.length;
     this.calls.push(structuredClone(c) as SessionCall & { iteration?: unknown });
     const d = deferred();
     this.gates.push(d);
     this.inFlight++;
     this.high = Math.max(this.high, this.inFlight);
+    this.poke();
     try {
       if (this.holdAll && !this.freeAll) await d.promise;
     } finally {
       this.inFlight--;
+      this.ended.push(index);
+      this.poke();
     }
     return {
-      sessionId: `rec-${this.calls.length}`,
+      sessionId: `rec-${index + 1}`,
       subtype: "success",
       structured: { ...OK },
       errors: [],

@@ -19,7 +19,6 @@ import {
   runOptions,
   session,
   stubEscalators,
-  until,
   writeStep,
 } from "./helpers.js";
 import { P } from "./programs.js";
@@ -100,11 +99,11 @@ describe("T13 write claims in programs", () => {
         runOptions(world, built, s.manager, { claims, escalators: esc.escalators, args: { xs: ["a", "b"], max: 2 } }),
       ),
     );
-    await until(() => s.gated.started.length === 2, "both iterations in a session at once");
+    await s.gated.when(() => s.gated.started.length === 2);
     s.gated.releaseWhere("item a");
-    await until(() => s.gated.ended.length === 1, "a's session ends");
+    await s.gated.when(() => s.gated.ended.length === 1);
     s.gated.releaseWhere("item b");
-    await until(() => run.state() !== "pending", "the run to end");
+    await run.promise.catch(() => {});
     expect(run.error()).toBeUndefined();
     expect(run.value()?.value).toBe("after");
     expect(esc.calls.map((c) => [c.kind, c.className])).toEqual([["WriteConflict", "Writer"]]);

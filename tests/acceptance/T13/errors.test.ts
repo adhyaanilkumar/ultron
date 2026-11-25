@@ -34,12 +34,12 @@ describe("T13 parallel for: an error in one iteration", () => {
         }),
       ),
     );
-    await until(() => held.marks.includes("c") && held.marks.includes("d"), "c and d run while a is held");
+    await held.when(() => held.marks.includes("c") && held.marks.includes("d"));
     await flush(100);
     expect(run.state(), "the loop waits for the held iteration a").toBe("pending");
     expect(held.marks).not.toContain("b");
     held.release("a");
-    await until(() => run.state() !== "pending", "the loop to end");
+    await run.promise.catch(() => {});
     expect(run.state()).toBe("rejected");
     expectKind(run.error(), "CommandFailed");
     expect(run.error()?.message).toContain("b");
@@ -58,11 +58,11 @@ describe("T13 parallel for: an error in one iteration", () => {
         }),
       ),
     );
-    await until(() => held.finished.includes("d"), "d (fails with Rejected) ends first");
+    await held.when(() => held.finished.includes("d"));
     await flush(100);
     expect(run.state()).toBe("pending");
     held.release("b");
-    await until(() => run.state() !== "pending", "the loop to end");
+    await run.promise.catch(() => {});
     expectKind(run.error(), "CommandFailed");
     expect(run.error()?.message).toContain("failed-b");
     expect([...held.marks].sort()).toEqual(["a", "c"]);
@@ -109,7 +109,7 @@ describe("T13 parallel for: an error in one iteration", () => {
       expect(last, `iteration ${x} never sees b's lastError`).toBe("");
     }
     held.release("a");
-    await until(() => run.state() !== "pending", "the loop to end");
+    await run.promise.catch(() => {});
     expect(run.value()?.value).toBe("after");
     expect(esc.calls).toHaveLength(1);
     expect(esc.calls[0]?.kind).toBe("CommandFailed");
@@ -130,9 +130,9 @@ describe("T13 parallel for: an error in one iteration", () => {
         }),
       ),
     );
-    await until(() => held.finished.includes("c") && held.started.includes("b"), "c's call ends after b's started");
+    await held.when(() => held.finished.includes("c") && held.started.includes("b"));
     held.release("b");
-    await until(() => run.state() !== "pending", "the loop to end");
+    await run.promise.catch(() => {});
     expect(run.error()).toBeUndefined();
     expect(esc.calls).toHaveLength(1);
     expect(esc.calls[0]?.objectId).toBe("rb");
