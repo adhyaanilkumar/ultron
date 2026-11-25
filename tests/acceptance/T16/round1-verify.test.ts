@@ -171,15 +171,21 @@ describe("r1: deps.check sees the user's own module and lines", () => {
   );
 });
 
-describe("r1: resume without T12", () => {
+// Updated in T17 round 1: T17 wired T12's resumeRun into the CLI (decision 49), so the default resume is real. A
+// resume of a run paused at a HumanGate asks the same question again; with no answer (empty stdin) it pauses again
+// (exit 75, decision 34), and with an answer it finishes (exit 0). The old stub's exit 1 no longer applies.
+describe("r1: the default resume is T12's (since T17)", () => {
   it(
-    "the default resume exits 1 with a message, after a real paused run",
+    "after a real paused run: empty stdin pauses again (75) with the hint; `approve` finishes (0)",
     async () => {
       const proj = project();
       const id = await pausedRun(proj);
-      const r = await main(["resume", id]);
-      expect(r.code, shown(r)).toBe(1);
-      expect(r.err).toMatch(/resum/i);
+      const again = await main(["resume", id]);
+      expect(again.code, shown(again)).toBe(75);
+      expect(again.out).toContain(`ultron resume ${id}`);
+      const done = await main(["resume", id], { stdin: Readable.from(["approve\nok\n"]) });
+      expect(done.code, shown(done)).toBe(0);
+      expect(done.out).toMatch(/^result: .*"approve"/m);
     },
     T,
   );
@@ -192,7 +198,9 @@ describe("r1: resume without T12", () => {
       const file = proj.write("gated.vis", GATED);
       const first = await cli(["run", file, "--arg", `doc=${DOC_REF}`], { input: "" });
       exit(first, 75);
-      exit(await cli(["resume", runIdOf(first.stdout) as string]), 1);
+      const id = runIdOf(first.stdout) as string;
+      exit(await cli(["resume", id], { input: "" }), 75);
+      exit(await cli(["resume", id], { input: "approve\nok\n" }), 0);
     },
     T,
   );
