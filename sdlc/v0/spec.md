@@ -694,6 +694,14 @@ Total ≈ 22 h.
 31. Stall watchdog: a session is stalled after 10 minutes with no SDK message, hook call or running command; one resume, then `Stalled`. Streaming text counts as activity (owner, 2026-11-25). Task T10.
 32. `SdkDriver` emits a progress event for every SDK message so the stall watchdog sees activity (owner, 2026-11-25). Task T10 (changes T06).
 33. `UsageLimit` only on the SDK's rejected `rate_limit_event` or Claude's own "usage limit reached" error; any other 429 or rate-limit text is `ApiError` (owner, 2026-11-25). Task T10.
+34. Wave 6 choices approved after research (owner, 2026-11-25): block-scoped `let`; a bare enum value is its name as text; a program bug (`ProgramError`, `LimitExceeded`, `Internal`) inside `try` is fatal (exit 1), not escalated; default limits 1M steps and call depth 200; user code may raise only `Rejected`, `CommandFailed`, `Raised`; gate pause (quit/EOF/cancel) exits 75 and resume re-asks; human gates have no timeout; parallel gates take turns on one terminal; T23's Windows rules (`.cmd`/`.bat` via System32 `cmd.exe /d /s /c` with `% ! ^ & | < > "` and CR/LF refused, PATH-only lookup, `NoDefaultCurrentDirectoryInExePath=1`).
+35. `Decision` is a plain `type` (so `d.verdict` works), not a `doc`; the decision `.md` files gates write get their own `doc` schema so the write hook can check them (owner, 2026-11-25; supersedes §3.3's doc wording). Task T25.
+36. A fatal program bug still writes its journal entry, so `ultron resume` continues after the code is fixed (like Temporal retrying a failed workflow task) (owner, 2026-11-25). Task T12.
+37. Each gate question shows a stable id (gate object + loop iteration path), and the journal records it, so resume re-asks in iteration order. On a TTY, lines typed before a question is printed are dropped; piped stdin keeps its buffer (owner, 2026-11-25). Tasks T12, T13, T25.
+38. Enum values may be qualified (`Verdict.approve`); a bare enum name that is ambiguous (two enums share it, or a variable shadows it) is an error (owner, 2026-11-25). Task T25.
+39. When a user `raise` is mapped to `Raised`, the original kind name is kept in its own field (`raisedAs`), not only in the message (owner, 2026-11-25). Task T25.
+40. CLI flags `--max-steps` and `--max-depth` set the interpreter limits (owner, 2026-11-25). Task T16.
+41. Lock `owner.json` records the process start time and host, so a reused pid cannot hold a stale lock; the tree kill snapshots all descendants (by parent pid) before `taskkill`, so fewer orphans survive. Job objects stay deferred (owner, 2026-11-25). Task T25.
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.

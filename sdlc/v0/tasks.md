@@ -15,9 +15,9 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 4 | T03, T05, T08, T22 | T04, T18, T20 | 4 + 4 + 2 + 1.5 |
 | 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
 | 6 | T11, T14, T23 | T09, T10 | 5 + 2 + 2 |
-| 7 | T12, T13, T16, T24 | T11 | 4 + 3 + 2 + 1 |
+| 7 | T12, T13, T16, T24, T25 | T11 | 4 + 3 + 2 + 1 + 2 |
 | 8 | T17 | T12–T16 | 5 |
-Total ≈ 68 h over 8 waves, 24 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24 from wave 6). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
+Total ≈ 70 h over 8 waves, 25 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -46,6 +46,7 @@ Total ≈ 68 h over 8 waves, 24 tasks (T18–T20 added 2026-11-25 from wave 2 te
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
 | T23 | Command runner, stale locks, cross-process cost | T09, T10 | yes | 2 | |
 | T24 | Build tests never touch shared generated files | T01, T02 | yes | 1 | |
+| T25 | Wave 6 research follow-ups | T11, T14, T23 | yes | 2 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -109,6 +110,7 @@ Runs `ProgramIR`: `let`, assign, `if`, `while`, `for`, `match`, `fn`, `bind` + `
 - `hello.vis` and `reviewers.vis` run end to end on fake fixtures. *verify_with: vitest*
 
 ### T12 — Journal + resume
+Also (decisions 36–37): a fatal program bug still journals, so resume continues after a fix; gate question ids are journaled so resume re-asks in iteration order.
 `journal.jsonl` per run (seq, iteration index, input hash, output); `resume` replays recorded effects without driver calls and goes live at the first unrecorded one; usage limit → exit 75.
 - Journal/resume row of §6.2. *verify_with: vitest*
 - A changed input hash on replay stops with a clear error instead of replaying stale output. *verify_with: vitest*
@@ -127,6 +129,7 @@ Runs `ProgramIR`: `let`, assign, `if`, `while`, `for`, `match`, `fn`, `bind` + `
 - No live Jira call in tests; one live test issue only after owner approval (§6.3).
 
 ### T16 — CLI
+Also (decision 40): `--max-steps` and `--max-depth` flags.
 `ultron check | build | run | resume | objects`, flags and exit codes per §5.5, plain text, no ANSI.
 - Exit codes per §5.5 on fixture programs. *verify_with: cli-output*
 - `--allow-api-key`, `--bind`, `--driver fake --fixtures` reach the runtime. *verify_with: vitest*
@@ -177,3 +180,8 @@ Gaps left by T09/T10. (1) A default `runCommand` for `SessionManager` (no shell:
 T01/T02 tests run `npm run build` inside the suite, which regenerates `src/language/generated/` while other test files import it, so a full run can fail dozens of suites (lessons T18-dev-1, wave 6). Run those build/lint checks against a temporary copy of the repo (or a separate sequential Vitest project that runs before the rest), so no test writes to the working tree.
 - Ten full `npm test` runs in a row pass with no build-related failure. *verify_with: vitest*
 - No test writes inside the repo outside temp dirs (checked by comparing the tree before and after a run). *verify_with: vitest*
+
+### T25 — Wave 6 research follow-ups (spec decisions 35, 37–39, 41; owner, 2026-11-25)
+(1) Qualified enum values `Verdict.approve`; an ambiguous bare enum name is a `ProgramError` naming both meanings. (2) A user raise mapped to `Raised` keeps `raisedAs: <original>`; T11's README is corrected to the 3 allowed kinds. (3) Gates print a stable question id (gate object + iteration path from the interpreter) and expose it for the journal (T12 records it); on a TTY, lines typed before the question is printed are dropped. (4) A `doc` schema for the decision `.md` files gates write. (5) Lock `owner.json` adds process start time and host; reclaim only when pid, start time and host all show the owner is gone. (6) The tree kill snapshots descendants by parent pid before `taskkill`.
+- Each item has an acceptance test; all T11, T14 and T23 tests still pass. *verify_with: vitest*
+- A reused pid (same pid, different start time) no longer holds a lock. *verify_with: vitest*
