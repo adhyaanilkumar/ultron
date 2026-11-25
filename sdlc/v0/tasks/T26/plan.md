@@ -1,0 +1,35 @@
+# plan.md — T26 Process-heavy tests stable under load
+Task: T26 (wave 8). Branch `v0/T26-stable-tests` (worktree `C:\git\.ultron-work\v0-T26`), from `v0-lang` at c6e59d4 plus the tester's commit 257d712. Author: Developer subagent, 2026-11-25.
+Reads: `CLAUDE.md`; `sdlc/v0/tasks.md` T26; `sdlc/v0/lessons.md` (T18-dev-1, T23-dev-1, T25-tester-2, W7-orch-1, T26-tester-1); `tests/acceptance/T26/README.md` (the contract; developers never edit that folder or `tests/fixtures/t26/`).
+MCPs used: none.
+
+## What fails today (tester, 12 busy CPU threads)
+- T11 "the timeout kills the command": 3.0-3.6 s against a 2.9 s bound. Alone the same exec takes about 1.4-1.6 s even with 23 spinners (my probe), so the extra time is contention with other process-spawning test files (PowerShell helpers, taskkill, child node runs), not the spinners.
+- T25 tree-kill `afterAll` (taskkill per leftover pid + rmdir) over the 10 s default hook timeout; T25 locks "a live unrelated process" (a fixed 300 ms sleep before the start-time query; a 30 s test timeout under load).
+- T25 crash probe: `rmSync` of its temp dir fails with EBUSY, because the orphaned command child (`node -e setTimeout(..., 30000)`, cwd = that dir) outlives the killed runtime.
+- Unit files at the 5 s default timeout, T16/compiler file errors: the whole machine is oversubscribed (23 workers + spinners), and T01/T02 run `npm run build` (rewrites `dist/` and `src/language/generated/`) while other files import them (lesson T18-dev-1).
+
+## Files
+| File | Change |
+|---|---|
+| `vitest.config.ts` | Three Vitest projects. `build` (groupOrder 0): T01 scaffold and T02 build, the files that rebuild shared outputs, one at a time and alone. `process` (groupOrder 1): files that spawn, time or kill real processes (the 7 T26 `PROCESS_HEAVY` files and the other kill/timeout/lock files), `fileParallelism: false`, `testTimeout` 30 s, `hookTimeout` 60 s. `default` (groupOrder 2): everything else, parallel as today. Every file still runs in `npm test` (the include globs are disjoint and cover `tests/**/*.test.ts`). No retry anywhere. |
+| `tests/acceptance/T25/round1-verify.test.ts` | Crash probe: record the runtime's descendants before the hard kill, kill them in cleanup, delete the temp dir with a bounded retry (EBUSY/EPERM/ENOTEMPTY). No assertion changes. |
+| `tests/acceptance/T25/tree-kill.test.ts`, `locks.test.ts` | Cleanup with a bounded-retry delete; the fixed 300 ms sleep before the start-time query becomes a wait for the sleeper's `spawn` event (signal). Timeouts only. |
+| other acceptance/unit files | Only if the measured runs show a remaining flake: timeouts, signal waits, cleanup helpers. Listed in the commit. |
+
+## Order
+1. Commit this plan.
+2. Baseline: one full `npm test` with JSON timings (done: 224 s wall with the T17 agent busy, T26 default check 0 of 3 clean, T25 tree-kill hook timeout).
+3. Config projects; measure the sequential groups alone; then the test-file cleanups.
+4. `npm run build`, `npm run lint`; the T26 default check 3 times; `npm test` 3 times; `T26_STRESS=1` once if time allows.
+5. Commit; update this plan in the same commit if the code departs from it.
+
+## Risks
+- Running process files one at a time makes the suite longer. The `process` group runs alone, so its sum of file times adds to the wall time; reported before/after.
+- The T26 default check starts 3 child Vitest runs of the 7 files at once; inside each child the files are sequential, so at most 3 process files compete, not 21.
+- `groupOrder` needs Vitest projects (Vitest 5.1.1 here supports `projects` and `sequence.groupOrder`).
+- A product fix in `src/` (the kill path) only if config and test cleanups are not enough.
+
+## Proof
+- T26 default check (`npx vitest run tests/acceptance/T26`) green 3 of 3, and `npm test` green 3 of 3 under real load (the T17 agent busy); one `T26_STRESS=1` run if time allows.
+- T26 guard (a) and (c) green: no assertion, title, skip or retry change.
