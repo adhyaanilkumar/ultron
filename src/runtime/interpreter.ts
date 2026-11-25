@@ -59,6 +59,24 @@ export interface RunProgramOptions {
   allowApiKey?: boolean;
   limits?: Limits;
   log?: (line: string) => void;
+  /** T12 journal: sees every effect and may replay a recorded result instead of running it. */
+  effects?: EffectHook;
+}
+
+/** One effect the program is about to perform (T12). `iteration` is the `parallel for` path (T13). */
+export interface Effect {
+  kind: "new" | "call" | "native" | "exec" | "escalate";
+  key: string;
+  object?: string;
+  args: unknown;
+  iteration?: number[];
+  /** Gate question id (decision 37), when the caller knows it (T25). */
+  question?: string;
+}
+
+export interface EffectHook {
+  /** Runs `live` (or replays a recorded result instead) and gives back what the program sees. */
+  run(e: Effect, live: () => Promise<unknown>): Promise<unknown>;
 }
 
 export interface RunResult {
@@ -191,6 +209,10 @@ class Interpreter {
       if (this.fns.has(fn.name)) throw programError(`fn ${fn.name} is declared twice.`);
       this.fns.set(fn.name, fn);
     }
+  }
+
+  private effect<T>(e: Effect, live: () => Promise<T>): Promise<T> {
+    return this.o.effects ? (this.o.effects.run(e, live) as Promise<T>) : live();
   }
 
   private async step(): Promise<void> {
@@ -328,8 +350,9 @@ class Interpreter {
       lastErrors: err.errors.length > 0 ? [...err.errors] : [err.message],
     };
     let result: EscalationResult;
+    const eff: Effect = { kind: "escalate", key: `${target.ref.class}.escalate`, object: target.ref.id, args: input };
     try {
-      result = await make({ ...target.ref }).escalate(input);
+      result = await this.effect(eff, () => make({ ...target.ref }).escalate(input));
     } catch (e) {
       throw new VisionError(
         "Internal",
@@ -392,10 +415,12 @@ class Interpreter {
         return this.callFn(e, scope);
       case "exec": {
         const args = await this.namedArgs(e.args, scope, "exec(..)");
-        const req = execRequest(args, resolve(this.o.workspaceRoot ?? this.o.root));
-        const r = await spawnExec(req, this.o.runDir);
-        this.o.log?.(`exec ${req.argv.join(" ")} -> exit ${r.exitCode} (${r.durationMs} ms), log ${r.log}`);
-        return { exitCode: r.exitCode, log: r.log, durationMs: r.durationMs };
+        return this.effect({ kind: "exec", key: "exec", args: toData(args) }, async () => {
+          const req = execRequest(args, resolve(this.o.workspaceRoot ?? this.o.root));
+          const r = await spawnExec(req, this.o.runDir);
+          this.o.log?.(`exec ${req.argv.join(" ")} -> exit ${r.exitCode} (${r.durationMs} ms), log ${r.log}`);
+          return { exitCode: r.exitCode, log: r.log, durationMs: r.durationMs };
+        });
       }
       case "unary": {
         const v = await this.expr(e.operand, scope);
@@ -518,8 +543,33 @@ class Interpreter {
       },
     };
     const site: CallSite = { className: ir.name, method: "init", ...(e.id !== undefined ? { objectId: e.id } : {}) };
+    const eff: Effect = {
+      kind: "new",
+      key: ir.name,
+      args: {
+        args,
+        ...(e.factory !== undefined ? { factory: e.factory } : {}),
+        ...(e.id !== undefined ? { id: e.id } : {}),
+      },
+    };
+    return this.effect(eff, () => this.liveNew(e, ir, args, runner, site, () => ctorError)).then(
+      (ref) => new ObjHandle(ref),
+      (err: unknown) => {
+        throw asVision(err, site);
+      },
+    );
+  }
+
+  private async liveNew(
+    e: Extract<ExprIR, { kind: "new" }>,
+    ir: ClassIR,
+    args: Record<string, unknown>,
+    runner: SessionRunner,
+    site: CallSite,
+    ctorError: () => unknown,
+  ): Promise<ObjectRef> {
     try {
-      const ref = await newObject({
+      return await newObject({
         root: this.o.root,
         classIr: ir,
         args,
@@ -528,11 +578,10 @@ class Interpreter {
         ...(e.id !== undefined ? { id: e.id } : {}),
         ...(this.o.allowApiKey !== undefined ? { allowApiKey: this.o.allowApiKey } : {}),
       });
-      return new ObjHandle(ref);
     } catch (err) {
-      if (err instanceof ObjectError && err.code === "constructor-failed" && ctorError !== undefined) {
-        const inner = asVision(ctorError, site);
-        throw new VisionError(inner.kind, err.message, inner.errors, { cause: ctorError });
+      if (err instanceof ObjectError && err.code === "constructor-failed" && ctorError() !== undefined) {
+        const inner = asVision(ctorError(), site);
+        throw new VisionError(inner.kind, err.message, inner.errors, { cause: ctorError() });
       }
       throw asVision(err, site);
     }
@@ -555,8 +604,10 @@ class Interpreter {
     const data = toData(args) as Record<string, unknown>;
     if (m.native) {
       if (!this.o.natives) throw programError(`${ir.name}.${method} is native, but this run has no native registry.`);
+      const natives = this.o.natives;
       try {
-        return await this.o.natives.invoke(ir, { ...ref }, method, data);
+        const eff: Effect = { kind: "native", key: `${ir.name}.${method}`, object: ref.id, args: data };
+        return await this.effect(eff, () => natives.invoke(ir, { ...ref }, method, data));
       } catch (err) {
         throw asVision(err, site);
       }
@@ -567,6 +618,21 @@ class Interpreter {
       );
     }
     if (typeof m.prompt !== "string") throw programError(`${ir.name}.${method} has no prompt.`);
+    const eff: Effect = { kind: "call", key: `${ir.name}.${method}`, object: ref.id, args: data };
+    try {
+      return await this.effect(eff, () => this.liveCall(ref, ir, method, data, site));
+    } catch (err) {
+      throw asVision(err, site);
+    }
+  }
+
+  private async liveCall(
+    ref: ObjectRef,
+    ir: ClassIR,
+    method: string,
+    data: Record<string, unknown>,
+    site: CallSite,
+  ): Promise<unknown> {
     const call: SessionCall = { objectDir: ref.dir, className: ir.name, method, args: data };
     if (ref.sessionId) call.sessionId = ref.sessionId;
     if (this.o.allowApiKey !== undefined) call.allowApiKey = this.o.allowApiKey;

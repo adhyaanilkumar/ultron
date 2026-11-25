@@ -3,11 +3,28 @@ export {
   asVision,
   DEFAULT_MAX_CALL_DEPTH,
   DEFAULT_MAX_STEPS,
+  type Effect,
+  type EffectHook,
   type Limits,
   type RunProgramOptions,
   type RunResult,
   runProgram,
 } from "./interpreter.js";
+export {
+  gateQuestionId,
+  inputHash,
+  type JournalEntry,
+  programHash,
+  type ResumeOptions,
+  RUN_ID,
+  RunError,
+  type RunErrorCode,
+  type RunOptions,
+  type RunOutcome,
+  readJournal,
+  resumeRun,
+  startRun,
+} from "./journal.js";
 export { type NativeImpl, NativeRegistry } from "./natives.js";
 export {
   ACCESS_DIRS,

@@ -1,13 +1,21 @@
 // T12 developer unit tests: journal parsing edges, the input hash, gate question ids and the interpreter's
 // effect hook. The acceptance suite (tests/acceptance/T12) pins the end-to-end behaviour.
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { type ClassIR, compile, type ProgramIR } from "../../src/compiler/index.js";
 import { parseString } from "../../src/language/parse.js";
 import { type Effect, runProgram } from "../../src/runtime/interpreter.js";
-import { gateQuestionId, inputHash, programHash, RunError, readJournal } from "../../src/runtime/journal.js";
+import {
+  gateQuestionId,
+  inputHash,
+  programHash,
+  RunError,
+  readJournal,
+  resumeRun,
+  startRun,
+} from "../../src/runtime/journal.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
 import type { SessionRunner } from "../../src/session/index.js";
 
@@ -198,8 +206,31 @@ program P() {
           return live();
         },
       },
-    }).catch((e: unknown) => e as { kind?: string; call?: unknown });
+    }).then(
+      () => ({}) as { kind?: string; call?: unknown },
+      (e: unknown) => e as { kind?: string; call?: unknown },
+    );
     expect(err.kind).toBe("MaxTurns");
     expect(err.call).toEqual({ className: "Rec", method: "note", objectId: "r1" });
+  });
+
+  it("a stale lock (dead pid) is taken over; the resume replays and leaves no lock behind", async () => {
+    const root = tmp();
+    const b = built();
+    const natives = () => {
+      const n = new NativeRegistry();
+      n.register("Rec", "note", (_s, a) => a.x);
+      return n;
+    };
+    const o0 = await startRun({ ...b, enums: {}, args: {}, root, runner, natives: natives(), runId: "s" });
+    expect(o0).toMatchObject({ status: "finished", recorded: 2 });
+    const runDir = join(root, ".ultron", "runs", "s");
+    const run = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as Record<string, unknown>;
+    writeFileSync(join(runDir, "run.json"), JSON.stringify({ ...run, status: "failed" }), "utf8");
+    mkdirSync(join(runDir, "run.lock"));
+    writeFileSync(join(runDir, "run.lock", "owner.json"), JSON.stringify({ pid: 2 ** 30, createdAt: "x" }), "utf8");
+    const o1 = await resumeRun({ ...b, enums: {}, root, runner, natives: natives(), runId: "s" });
+    expect(o1).toMatchObject({ status: "finished", replayed: 2, recorded: 0, value: "hi" });
+    expect(existsSync(join(runDir, "run.lock"))).toBe(false);
   });
 });
