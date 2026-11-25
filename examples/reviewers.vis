@@ -23,7 +23,7 @@ agent StyleCritic extends Critic {
 agent CriticGate implements Gate {
   model: "haiku"
   tools: ["Read"]
-  approve(subject: ref<Doc>, ask: text) -> Decision """{{ask}} Review {{subject}}."""
+  approve(subject: ref<Doc>, ask?: text) -> Decision """{{ask}} Review {{subject}}."""
 }
 
 program Review(doc: ref<Doc>) {
