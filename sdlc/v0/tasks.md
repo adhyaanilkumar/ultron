@@ -18,14 +18,14 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 7 | T12, T13, T16, T24, T25 | T11 | 4 + 3 + 2 + 1 + 2 |
 | 8 | T17, T26 | T12–T16, T24 | 5 + 1.5 |
 | 9 | T19 (round 4), T27 | T17 | 1 + 2 |
-Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
+Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
 |---|---|---|---|---|---|
 | T01 | Scaffold | — | yes | 1.5 | |
 | T02 | Grammar + parser | T01 | yes | 4 | |
-| T03 | Checker | T02, T18 | yes | 4 | ESC-11 (failed 3 rounds, 2026-11-25) |
+| T03 | Checker | T02, T18 | yes | 4 | ESC-11 (failed 3 rounds; round 4 passed and merged 2026-11-25) |
 | T04 | Datatypes → JSON Schema | T02 | yes | 3 | |
 | T05 | Class and program IR compiler | T04, T18 | yes | 4 | |
 | T06 | Drivers + Max-plan guard | T01 | yes | 3 | |
@@ -41,7 +41,7 @@ Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T16 | CLI | T11 | yes | 2 | |
 | T17 | SDLC as a Vision program (V0 proof) | T12, T13, T14, T15, T16 | no (the demo) | 5 | |
 | T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
-| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds; round 4 failed 2026-11-25 on `=` in env names; with the owner, branch `v0/T19r4-auth-token`) |
+| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds; round 4 failed on `=` in env names; round 5 passed and merged 2026-11-25) |
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
 | T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
