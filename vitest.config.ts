@@ -24,6 +24,8 @@ const PROCESS_FILES = [
   "tests/acceptance/T17/**/*.test.ts",
   "tests/unit/t17-round2.test.ts",
   "tests/unit/t17-round3.test.ts",
+  // T27: CLI child runs of the SDLC program with a scripted HumanGate.
+  "tests/acceptance/T27/**/*.test.ts",
 ];
 
 // T26's own stability check is a load generator (3 child Vitest runs and CPU spinners). It is not part of
