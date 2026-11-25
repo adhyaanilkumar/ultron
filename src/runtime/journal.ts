@@ -20,7 +20,7 @@ import {
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import type { ClassIR } from "../compiler/index.js";
-import type { EscalationResult } from "../escalation/index.js";
+import { type EscalationResult, openEscalations } from "../escalation/index.js";
 import type { WriteClaims } from "../guard/index.js";
 import { questionId } from "../std/natives.js";
 import { isValid } from "./ajv.js";
@@ -787,7 +787,8 @@ async function execute(x: Exec): Promise<RunOutcome> {
   }
   const base = { runId: x.runId, runDir: x.runDir, escalations: j.escalations, replayed: j.replayed };
   if (ok) {
-    const exitCode = j.escalations.length > 0 ? EXIT_ESCALATED : EXIT_FINISHED;
+    // T27: an escalation whose doc says `resolved` (a later try passed) no longer makes the run exit 3.
+    const exitCode = openEscalations(j.escalations).length > 0 ? EXIT_ESCALATED : EXIT_FINISHED;
     save({ status: "finished", exitCode });
     return { ...base, status: "finished", exitCode, value, recorded: j.recorded };
   }

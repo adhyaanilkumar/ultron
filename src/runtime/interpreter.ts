@@ -402,6 +402,10 @@ class Interpreter {
       kind: err.kind,
       message: err.message,
       ...(err.raisedAs !== undefined ? { raisedAs: err.raisedAs } : {}),
+      // T27 (decision 51): the escalation this try filed, so a program can name it (a wave gate lists it).
+      id: result.id,
+      path: result.path,
+      ...(result.issueKey !== undefined ? { issue: result.issueKey } : {}),
     });
     return this.block(s.handler, new Scope(h));
   }

@@ -137,7 +137,8 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     expect(Number(tries[0]?.rounds)).toBe(3);
     expect(tries[0]?.err).toBe("e");
     expect(ofType(ast, "Exec")).toHaveLength(1);
-    expect(ofType(ast, "While")).toHaveLength(1);
+    // Two: gated()'s revise loop, and the end-of-wave `changes` loop that decision 51 (T27, owner 2026-11-25) adds.
+    expect(ofType(ast, "While")).toHaveLength(2);
     expect(named(ast, "Agent", "Stage").abstract).toBe(true);
     expect(ofType(ast, "Agent")).toHaveLength(6);
   });

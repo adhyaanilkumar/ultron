@@ -1,0 +1,146 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/slugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { slugify } = require(\"../../src/slugify.js\");\n\ntest(\"slugify lower-cases the words and joins them with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"slugify drops punctuation and extra spaces\", () => {\n  assert.equal(slugify(\"  Add a slugify() helper!  \"), \"add-a-slugify-helper\");\n});\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/unslugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { unslugify } = require(\"../../src/unslugify.js\");\n\ntest(\"unslugify turns dashes back into spaces\", () => {\n  assert.equal(unslugify(\"hello-world\"), \"hello world\");\n});\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Wrote a failing acceptance test for each criterion.",
+        "passed": false
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/slugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { slugify } = require(\"../../src/slugify.js\");\n\ntest(\"slugify lower-cases the words and joins them with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"slugify drops punctuation and extra spaces\", () => {\n  assert.equal(slugify(\"  Add a slugify() helper!  \"), \"add-a-slugify-helper\");\n});\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/unslugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { unslugify } = require(\"../../src/unslugify.js\");\n\ntest(\"unslugify turns dashes back into spaces\", () => {\n  assert.equal(unslugify(\"hello-world\"), \"hello world\");\n});\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Wrote a failing acceptance test for each criterion.",
+        "passed": false
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/slugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { slugify } = require(\"../../src/slugify.js\");\n\ntest(\"slugify lower-cases the words and joins them with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"slugify drops punctuation and extra spaces\", () => {\n  assert.equal(slugify(\"  Add a slugify() helper!  \"), \"add-a-slugify-helper\");\n});\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/unslugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { unslugify } = require(\"../../src/unslugify.js\");\n\ntest(\"unslugify turns dashes back into spaces\", () => {\n  assert.equal(unslugify(\"hello-world\"), \"hello world\");\n});\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Wrote a failing acceptance test for each criterion.",
+        "passed": false
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/slugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { slugify } = require(\"../../src/slugify.js\");\n\ntest(\"slugify lower-cases the words and joins them with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"slugify drops punctuation and extra spaces\", () => {\n  assert.equal(slugify(\"  Add a slugify() helper!  \"), \"add-a-slugify-helper\");\n});\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/unslugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { unslugify } = require(\"../../src/unslugify.js\");\n\ntest(\"unslugify turns dashes back into spaces\", () => {\n  assert.equal(unslugify(\"hello-world\"), \"hello world\");\n});\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Wrote a failing acceptance test for each criterion.",
+        "passed": false
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/slugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { slugify } = require(\"../../src/slugify.js\");\n\ntest(\"slugify lower-cases the words and joins them with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"slugify drops punctuation and extra spaces\", () => {\n  assert.equal(slugify(\"  Add a slugify() helper!  \"), \"add-a-slugify-helper\");\n});\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/unslugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { unslugify } = require(\"../../src/unslugify.js\");\n\ntest(\"unslugify turns dashes back into spaces\", () => {\n  assert.equal(unslugify(\"hello-world\"), \"hello world\");\n});\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Wrote a failing acceptance test for each criterion.",
+        "passed": false
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/slugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { slugify } = require(\"../../src/slugify.js\");\n\ntest(\"slugify lower-cases the words and joins them with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"slugify drops punctuation and extra spaces\", () => {\n  assert.equal(slugify(\"  Add a slugify() helper!  \"), \"add-a-slugify-helper\");\n});\n"
+      },
+      "when": "\"id\":\"T1\""
+    },
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../examples/sdlc/toy-repo/tests/acceptance/unslugify.test.js",
+        "content": "const test = require(\"node:test\");\nconst assert = require(\"node:assert\");\nconst { unslugify } = require(\"../../src/unslugify.js\");\n\ntest(\"unslugify turns dashes back into spaces\", () => {\n  assert.equal(unslugify(\"hello-world\"), \"hello world\");\n});\n"
+      },
+      "when": "\"id\":\"T2\""
+    },
+    {
+      "structured": {
+        "summary": "Wrote a failing acceptance test for each criterion.",
+        "passed": false
+      }
+    }
+  ]
+]

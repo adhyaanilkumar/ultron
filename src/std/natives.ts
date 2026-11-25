@@ -210,6 +210,7 @@ async function humanAsk(
   print(`  Subject: ${cleanText(subject)}`);
   if (file) print(`  File:    ${cleanText(file)}`);
   if (ask !== undefined) print(`  Question: ${cleanText(ask)}`);
+  if (file) for (const line of noteLines(o.root, file)) print(line);
   const words = `${VERDICTS.join(" | ")} (or quit to pause the run)`;
   print(`Verdict: ${words}`);
 
@@ -249,6 +250,34 @@ async function humanAsk(
   writeDecisionDoc(self.dir, decision, subject, ask, qid);
   print(`Recorded: ${verdict}.`);
   return decision;
+}
+
+const MAX_NOTES = 50;
+
+/**
+ * T27 (decision 51): the subject doc's frontmatter `notes` (a text list, such as a WaveReport's escalations),
+ * one cleaned line each under the question, at most MAX_NOTES. Nothing for a doc without notes or one that
+ * cannot be read: the gate still asks.
+ */
+function noteLines(root: string, file: string): string[] {
+  let notes: unknown;
+  try {
+    // Only a real file under <root>/.agents/ (no `..`, link or junction out of it).
+    const real = realpathSync.native(file);
+    const base = realpathSync.native(join(root, ".agents")) + sep;
+    if (!sameKey(real).startsWith(sameKey(base)) || lstatSync(real).size > MAX_FILE_BYTES) return [];
+    const p = parseState("doc", readFileSync(real, "utf8"));
+    notes =
+      p.ok && p.value !== null && typeof p.value === "object" ? (p.value as { notes?: unknown }).notes : undefined;
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(notes)) return [];
+  const items = notes.filter((n): n is string => typeof n === "string");
+  if (items.length === 0) return [];
+  const out = ["  Notes:", ...items.slice(0, MAX_NOTES).map((n) => `    - ${cleanText(n)}`)];
+  if (items.length > MAX_NOTES) out.push(`    (and ${items.length - MAX_NOTES} more in the subject file)`);
+  return out;
 }
 
 /** `<gate dir>/public/decisions/decision-<time>-<hex>.md`; frontmatter = the decision; passes lint-chars. */
