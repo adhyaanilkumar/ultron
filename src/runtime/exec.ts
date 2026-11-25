@@ -189,6 +189,23 @@ class Tail {
   }
 }
 
+const NDC = "NoDefaultCurrentDirectoryInExePath";
+
+/**
+ * The child's env: the caller's, except that on Windows `NoDefaultCurrentDirectoryInExePath=1` is always set
+ * (any spelling the caller had is removed first), so cmd.exe and CreateProcess inside a .cmd shim never run a
+ * tool planted in the cwd (an agent can write there). Round 2, tester advisory.
+ */
+export function childEnv(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform): NodeJS.ProcessEnv {
+  const out: NodeJS.ProcessEnv = {};
+  for (const [k, v] of Object.entries(env)) {
+    if (platform === "win32" && k.toUpperCase() === NDC.toUpperCase()) continue;
+    out[k] = v;
+  }
+  if (platform === "win32") out[NDC] = "1";
+  return out;
+}
+
 const aborted = (name: string) => new Error(`command "${name}" was aborted; its process tree was killed`);
 
 /** The default `RunCommand` (T10 signature): argv spawn in `req.cwd`, no shell, tree kill on abort. */
@@ -207,7 +224,12 @@ export const runCommand: RunCommand = (req) =>
     let child: ChildProcess;
     const started = Date.now();
     try {
-      const common = { cwd, windowsHide: true, stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"] };
+      const common = {
+        cwd,
+        env: childEnv(process.env, process.platform),
+        windowsHide: true,
+        stdio: ["ignore", "pipe", "pipe"] as ["ignore", "pipe", "pipe"],
+      };
       child = viaCmd
         ? spawn(systemExe("cmd.exe"), [cmdLine(file, args)], { ...common, windowsVerbatimArguments: true })
         : spawn(file, args, { ...common, shell: false, detached: !win });

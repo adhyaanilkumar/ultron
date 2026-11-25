@@ -43,6 +43,8 @@ MCPs used: none.
 
 ## Decisions (for owner review)
 - **Windows `.cmd`/`.bat` shims (orchestrator, 2026-11-25)**: resolved through PATH + PATHEXT by the runtime; run via `cmd.exe /d /s /c` with every argument quoted; arguments with `% ! ^ & | < > "` or CR/LF refused before spawning. `.exe` and others spawn directly with no shell. Trailing backslashes in an argument are doubled (CRT convention for shims that forward to node).
+- **Round 2 (tester advisory, 2026-11-25)**: on Windows every child gets `NoDefaultCurrentDirectoryInExePath=1` (`childEnv`: the caller's env is kept, any spelling of that variable is removed first, so the caller cannot turn it off). Without it, a PATH shim such as `npm.cmd` that calls bare `node` runs a `node.bat` an agent planted in its cwd. Unit test runs with the variable removed from the parent (Claude Code sets it, which hid the bug). The tester's round-1 probe `advisory: a PATH shim ... runs a node.bat planted in the cwd` pins the old, vulnerable behaviour (`expect HIJACKED`) and now fails; it needs the tester to flip it.
+- **Deferred: Windows job object** for the child (so an orphaned grandchild dies with it): Node has no API for it without a native addon or a helper process, so it is not cheap and safe in V0. `taskkill /T` on abort stays the tree kill.
 - **Bare names are searched on PATH only**, not in the cwd (unlike `cmd.exe`/libuv), so a workspace file cannot shadow a tool.
 - **Abort settles by rejecting** (both before and during the run); `runDeclared` turns either into an MCP error result.
 - **Log is text, capped to the last 1 MiB** (no log file in V0).
