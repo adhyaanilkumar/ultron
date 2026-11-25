@@ -128,12 +128,14 @@ describe("T21 apiKeyHelper", () => {
     expect(m).not.toContain("helper.sh");
   });
 
-  it("CLAUDE_CONFIG_DIR replaces the home dir; a blank one falls back to home", () => {
+  it("CLAUDE_CONFIG_DIR replaces the home dir; a blank one is refused (decision 53)", () => {
     const cwd = temp("cwd");
     const conf = temp("conf");
     writeJson(join(home, ".claude", "settings.json"), helper);
     expect(err({ cwd, settingSources: ["user"], env: { CLAUDE_CONFIG_DIR: conf } })).toBeUndefined();
-    expect(err({ cwd, settingSources: ["user"], env: { CLAUDE_CONFIG_DIR: " " } })?.message).toContain("apiKeyHelper");
+    expect(err({ cwd, settingSources: ["user"], env: { CLAUDE_CONFIG_DIR: " " } })?.message).toContain(
+      "CLAUDE_CONFIG_DIR",
+    );
   });
 
   it("HOME or USERPROFILE in options.env is a home the child may use", () => {
@@ -144,31 +146,37 @@ describe("T21 apiKeyHelper", () => {
     expect(err({ cwd, settingSources: ["user"], env: { HOME: other } })?.message).toContain("apiKeyHelper");
   });
 
-  it("settingSources not an array counts as omitted (all three)", () => {
+  it("settingSources not an array is refused (decision 53), and all three files are still read", () => {
     const cwd = temp("cwd");
     writeJson(join(cwd, ".claude", "settings.local.json"), helper);
-    expect(err({ cwd, settingSources: "none" })?.message).toContain("apiKeyHelper");
+    const m = err({ cwd, settingSources: "none" })?.message;
+    expect(m).toContain("settingSources");
+    expect(m).toContain("apiKeyHelper");
   });
 
-  it("blank, non-string, invalid JSON and missing files proceed", () => {
+  it("blank and non-string helpers and invalid JSON or missing settings FILES proceed", () => {
     const cwd = temp("cwd");
     writeJson(join(cwd, ".claude", "settings.json"), "{ not json");
     writeJson(join(cwd, ".claude", "settings.local.json"), { apiKeyHelper: 5 });
     expect(err({ cwd })).toBeUndefined();
     expect(err({ cwd, settings: { apiKeyHelper: "  " } })).toBeUndefined();
-    expect(err({ cwd, settings: "{ bad" })).toBeUndefined();
-    expect(err({ cwd, settings: join(cwd, "missing.json") })).toBeUndefined();
-    expect(err({ cwd, settings: null })).toBeUndefined();
   });
 
-  it("a getter that throws on apiKeyHelper counts as set", () => {
+  it("an options.settings value the check cannot read is refused naming settings (decision 53)", () => {
+    const cwd = temp("cwd");
+    for (const settings of ["{ bad", join(cwd, "missing.json"), null, ""]) {
+      expect(err({ cwd, settings })?.message, String(settings)).toContain("settings");
+    }
+  });
+
+  it("a getter that throws in options.settings is refused naming settings", () => {
     const settings = Object.defineProperty({}, "apiKeyHelper", {
       enumerable: true,
       get() {
         throw new Error("boom");
       },
     });
-    expect(err({ cwd: temp("cwd"), settingSources: [], settings })?.message).toContain("apiKeyHelper");
+    expect(err({ cwd: temp("cwd"), settingSources: [], settings })?.message).toContain("settings");
   });
 
   it("cwd omitted uses process.cwd()", () => {
