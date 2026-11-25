@@ -27,6 +27,8 @@ Replayed errors are re-wrapped with the same call site (`asVision(err, site)`), 
 - Crash-safe append: open, write one line + LF, `fsync`, close. Torn last line (no final LF) is dropped by `readJournal` and truncated away at the first append. Nothing is written to the journal or `run.json` until the run goes live (first append) or ends, so a refusal during replay changes nothing.
 - A refusal raised inside the interpreter travels as an `Internal` error whose cause is the `RunError`; the runner finds it in the cause chain and rejects with it.
 - Outcome: finished (exit 3 with escalations, else 0), paused (UsageLimit or GatePaused: 75), failed (1). A finished program that left recorded entries unused is `diverged`.
+- Round 2 (tester round 1): a catchable error that no `try` caught and that ended the run is recorded, and its seq goes into `run.json.skip` (kept across resumes). Replay skips those seqs, so resume retries that effect live (decision 36). Errors a `try` caught still replay as recorded.
+- Round 2: a crash can lose the line of a completed `new`. On resume, a live `new ... as "<id>"` whose object folder was created by this run (object.json `createdAt` >= run.json `createdAt`) is adopted when object.json matches the class, `classHash`, args and chosen constructor; a `new` line is written and no constructor session runs. A mismatch is `diverged`, naming the object. A folder marked `failed`, or a prompted constructor that never finished (no session id; marked `failed` first), goes to `newObject`, which moves it to `.failed/` (decision 29). Objects older than the run are never adopted (T09's `exists` stands).
 
 ## Files
 | File | Purpose |
@@ -44,7 +46,6 @@ Replayed errors are re-wrapped with the same call site (`asVision(err, site)`), 
 ## Risks
 - T13 merge: both edit `interpreter.ts`. Kept to a few wrapped call sites; T13 sets `Effect.iteration`.
 - T25 gate ids: journal computes a fallback id; T25 can pass `Effect.question` instead with no journal change.
-- An uncaught catchable error (no `try`) is recorded and replays as the same failure, so resuming such a failed run fails again without a live retry (by the replay rules). Noted for review.
 - At-least-once: an effect that completed but whose line was not written (crash between) is redone on resume.
 - Windows: `renameSync` over `run.json` can hit EPERM while another process reads it; retried briefly.
 

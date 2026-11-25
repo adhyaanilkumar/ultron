@@ -18,12 +18,12 @@ import {
   writeFileSync,
   writeSync,
 } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import type { ClassIR } from "../compiler/index.js";
 import type { EscalationResult } from "../escalation/index.js";
 import { isValid } from "./ajv.js";
 import { asVision, type Effect, type EffectHook, type RunProgramOptions, runProgram } from "./interpreter.js";
-import { classNameProblem, idProblem, lockIsStale, type ObjectRef } from "./objects.js";
+import { chooseConstructor, classHash, classNameProblem, idProblem, lockIsStale, type ObjectRef } from "./objects.js";
 import { isErrorKind, isPlainObject, VisionError } from "./values.js";
 
 export const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
@@ -268,6 +268,8 @@ interface RunRecord extends Record<string, unknown> {
   status: "running" | "paused" | "finished" | "failed";
   createdAt: string;
   updatedAt: string;
+  /** Seqs of catchable errors that no `try` caught and that ended the run: history only, retried live on resume. */
+  skip?: number[];
 }
 
 function readRun(runDir: string, runId: string): RunRecord {
@@ -284,7 +286,8 @@ function readRun(runDir: string, runId: string): RunRecord {
     typeof o.programHash === "string" &&
     isPlainObject(o.args) &&
     typeof o.status === "string" &&
-    STATUSES.has(o.status);
+    STATUSES.has(o.status) &&
+    (o.skip === undefined || (isIndexList(o.skip) && o.skip.every((n) => n >= 1)));
   if (!ok) throw new RunError("corrupt", `run.json of run ${runId} is not a valid run record.`);
   return o as RunRecord;
 }
@@ -293,8 +296,11 @@ const pauseSync = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuf
 
 /** Writes run.json through a temp file and a rename, so a crash never leaves half a record. */
 function writeRun(runDir: string, rec: Record<string, unknown>): void {
-  const file = join(runDir, "run.json");
-  const tmp = join(runDir, `.run.json.${process.pid}-${randomBytes(4).toString("hex")}.tmp`);
+  writeJsonAtomic(join(runDir, "run.json"), rec);
+}
+
+function writeJsonAtomic(file: string, rec: Record<string, unknown>): void {
+  const tmp = join(dirname(file), `.json.${process.pid}-${randomBytes(4).toString("hex")}.tmp`);
   const fd = openSync(tmp, "wx");
   try {
     writeSync(fd, `${JSON.stringify(rec, null, 2)}\n`);
@@ -357,6 +363,10 @@ interface JournalContext {
   /** startRun: true (the run is live from the first effect). resumeRun: false until the first append. */
   committed: boolean;
   onCommit(): void;
+  /** Seqs that replay skips (run.json `skip`). */
+  skip: number[];
+  /** resumeRun: run.json createdAt; a live `new` may adopt an object this run made after it (lost line). */
+  adoptSince?: string;
 }
 
 class Journal implements EffectHook {
@@ -366,7 +376,8 @@ class Journal implements EffectHook {
   readonly pending: string[] = [];
   refusal: RunError | undefined;
   committed: boolean;
-  private readonly journaled = new WeakSet<object>();
+  /** Errors that got an error line, with that line's seq. */
+  private readonly journaled = new WeakMap<object, number>();
   private readonly queues = new Map<string, JournalEntry[]>();
   private nextSeq: number;
   private readonly file: string;
@@ -375,8 +386,9 @@ class Journal implements EffectHook {
     this.committed = c.committed;
     this.file = join(c.runDir, "journal.jsonl");
     this.nextSeq = c.parsed.entries.length + 1;
+    const skip = new Set(c.skip);
     for (const e of c.parsed.entries) {
-      if (e.kind === "fault" || (e.error && FATAL.has(e.error.kind))) continue;
+      if (e.kind === "fault" || (e.error && FATAL.has(e.error.kind)) || skip.has(e.seq)) continue;
       const k = e.iteration.join(".");
       const q = this.queues.get(k) ?? [];
       q.push(e);
@@ -389,8 +401,10 @@ class Journal implements EffectHook {
     return undefined;
   }
 
-  wasJournaled(e: unknown): boolean {
-    return inChain(e, (x): x is object => typeof x === "object" && x !== null && this.journaled.has(x)) !== undefined;
+  /** The seq of the error line written for this error (or one of its causes), if any. */
+  seqOf(e: unknown): number | undefined {
+    const hit = inChain(e, (x): x is object => typeof x === "object" && x !== null && this.journaled.has(x));
+    return hit === undefined ? undefined : this.journaled.get(hit);
   }
 
   async run(e: Effect, live: () => Promise<unknown>): Promise<unknown> {
@@ -402,6 +416,11 @@ class Journal implements EffectHook {
     if (rec) return this.replay(rec, e, question, hash);
 
     const head = { iteration, kind: e.kind, key: e.key, object: e.object, inputHash: hash, question };
+    const adopted = e.kind === "new" ? this.adopt(e) : undefined;
+    if (adopted) {
+      this.append({ ...head, output: { class: adopted.class, id: adopted.id } });
+      return adopted;
+    }
     let out: unknown;
     try {
       out = await live();
@@ -413,9 +432,9 @@ class Journal implements EffectHook {
       if (inChain(err, isRunError)) throw err;
       const ve = asVision(err);
       if (ve.kind === "UsageLimit") throw err;
-      this.append({ ...head, error: { kind: ve.kind, message: ve.message, errors: [...ve.errors] } });
-      if (typeof err === "object" && err !== null) this.journaled.add(err);
-      this.journaled.add(ve);
+      const seq = this.append({ ...head, error: { kind: ve.kind, message: ve.message, errors: [...ve.errors] } });
+      if (typeof err === "object" && err !== null) this.journaled.set(err, seq);
+      this.journaled.set(ve, seq);
       throw err;
     }
     const output =
@@ -551,7 +570,7 @@ class Journal implements EffectHook {
     question?: string | undefined;
     output?: unknown;
     error?: JournalEntry["error"];
-  }): void {
+  }): number {
     if (!this.committed) {
       if (this.c.parsed.size > this.c.parsed.validBytes) truncateSync(this.file, this.c.parsed.validBytes);
       this.c.onCommit();
@@ -577,8 +596,56 @@ class Journal implements EffectHook {
     } finally {
       closeSync(fd);
     }
-    this.nextSeq++;
     this.recorded++;
+    return this.nextSeq++;
+  }
+
+  /**
+   * A crash can lose the line of a `new` that did complete. On resume, an object that this run made (created
+   * after run.json) is adopted when its object.json matches what the program asks for now: class, classHash,
+   * args and the chosen constructor. A mismatch fails closed. A folder marked failed, or a prompted constructor
+   * that never finished (no session id; then marked failed here), is left to `newObject` (decision 29).
+   */
+  private adopt(e: Effect): ObjectRef | undefined {
+    const since = this.c.adoptSince;
+    const a = e.args;
+    if (since === undefined || !isPlainObject(a) || typeof a.id !== "string" || !isPlainObject(a.args))
+      return undefined;
+    if (idProblem(a.id) || classNameProblem(e.key)) return undefined;
+    const dir = join(resolve(this.c.root), ".agents", e.key, a.id);
+    const file = join(dir, "object.json");
+    let o: unknown;
+    try {
+      o = JSON.parse(readFileSync(file, "utf8"));
+    } catch {
+      return undefined;
+    }
+    if (!isPlainObject(o) || typeof o.createdAt !== "string" || o.createdAt < since) return undefined;
+    if (typeof o.failed === "string") return undefined;
+    const name = `${e.key}/${a.id}`;
+    const mismatch = (why: string): never =>
+      this.refuse(
+        "diverged",
+        `The object ${name} was made by this run, but its journal line was lost (a crash), and ${why}, so it is not adopted. Move .agents/${name} away or start a new run.`,
+      );
+    const ir = Object.hasOwn(this.c.classes, e.key) ? this.c.classes[e.key] : undefined;
+    if (!ir) return mismatch(`class ${e.key} is not compiled`);
+    if (o.class !== e.key || o.id !== a.id) mismatch("its object.json names another object");
+    if (o.classHash !== classHash(ir)) mismatch("its class changed since (classHash)");
+    if (sha(o.args) !== sha(a.args)) mismatch("its constructor args differ from the program's");
+    let ctor: { index: number; name?: string };
+    try {
+      ctor = chooseConstructor(ir, a.args, typeof a.factory === "string" ? a.factory : undefined);
+    } catch {
+      return mismatch("no constructor matches the program's args");
+    }
+    if (sha(o.ctor) !== sha(ctor)) mismatch("the program now picks a different constructor");
+    const sessionId = typeof o.sessionId === "string" && o.sessionId !== "" ? o.sessionId : null;
+    if (typeof ir.constructors[ctor.index]?.prompt === "string" && sessionId === null) {
+      writeJsonAtomic(file, { ...o, failed: "the constructor never finished (the run stopped during it)" });
+      return undefined;
+    }
+    return { class: e.key, id: a.id, dir, sessionId };
   }
 }
 
@@ -608,6 +675,8 @@ async function execute(x: Exec): Promise<RunOutcome> {
     parsed: x.parsed,
     committed: x.committed,
     onCommit: () => save({ status: "running", pending: x.record.pending }),
+    skip: x.record.skip ?? [],
+    ...(x.committed ? {} : { adoptSince: x.record.createdAt }),
   });
   let value: unknown;
   let failure: unknown;
@@ -643,7 +712,10 @@ async function execute(x: Exec): Promise<RunOutcome> {
     save({ status: "paused", exitCode: EXIT_PAUSED, ...(j.pending.length > 0 ? { pending: [...j.pending] } : {}) });
     return { ...base, status: "paused", exitCode: EXIT_PAUSED, error: gate ?? ve, recorded: j.recorded };
   }
-  if (FATAL.has(ve.kind) && !j.wasJournaled(failure)) j.fault(ve);
+  const seq = j.seqOf(failure);
+  if (FATAL.has(ve.kind) && seq === undefined) j.fault(ve);
+  // An uncaught catchable error (no `try` saw it) ended the run: resume retries that effect live (decision 36).
+  if (!FATAL.has(ve.kind) && seq !== undefined) x.record.skip = [...(x.record.skip ?? []), seq];
   save({ status: "failed", exitCode: EXIT_FAILED });
   return { ...base, status: "failed", exitCode: EXIT_FAILED, error: ve, recorded: j.recorded };
 }
