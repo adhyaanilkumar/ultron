@@ -13,7 +13,7 @@ import {
 } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
-import { dirname, join, relative } from "node:path";
+import { basename, dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { BUILD_DIR, makeBuildCopy, sweepBuildCopies } from "../support/build-copy.js";
@@ -124,25 +124,51 @@ describe("T24 build copy of the real repo", () => {
     );
     const r = spawnSync("git", ["check-ignore", "-q", `${BUILD_DIR}/x/tests/unit/a.test.ts`], { cwd: REPO });
     expect(r.status).toBe(0);
-    expect(readFileSync(join(REPO, "vitest.config.ts"), "utf8")).toMatch(/include: \["tests\/\*\*\/\*\.test\.ts"\]/);
+    const vitest = readFileSync(join(REPO, "vitest.config.ts"), "utf8");
+    expect(vitest).toMatch(/"tests\/\*\*\/\*\.test\.ts"/);
+    expect(vitest).toMatch(/"tests\/unit\/build-copy\.test\.ts"/);
   });
 
   it("build tools resolve to the repo's real packages, and Biome in the copy really checks files", () => {
     const copy = makeBuildCopy(REPO);
+    const realNm = join(REPO, "node_modules");
+    const lines = (s: string) => s.split(/\r?\n/).filter(Boolean);
     try {
-      const req = createRequire(join(copy.dir, "package.json"));
-      for (const p of ["typescript/package.json", "langium-cli/package.json", "@biomejs/biome/package.json"]) {
-        expect(inside(req.resolve(p), join(REPO, "node_modules")), p).toBe(true);
-      }
+      // Packages, as Node resolves them from inside the copy (ESM, like the build's own imports).
+      const pkgs = ["typescript", "langium", "langium-cli", "@biomejs/biome/package.json"];
+      const code = `for (const p of ${JSON.stringify(pkgs)}) console.log(import.meta.resolve(p));`;
+      const mod = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
+        cwd: join(copy.dir, "src"),
+        encoding: "utf8",
+      });
+      const urls = lines(mod.stdout);
+      expect(urls.length, mod.stderr).toBe(pkgs.length);
+      for (const u of urls) expect(inside(fileURLToPath(u), realNm), u).toBe(true);
+      // Binaries, as `npm run` finds them: the first existing node_modules/.bin on its PATH is the real one.
+      writeFileSync(
+        join(copy.dir, "t24-path.cjs"),
+        "console.log(JSON.stringify(process.env.PATH.split(require('path').delimiter)));\n",
+      );
+      const npm = spawnSync('npm exec --offline -c "node t24-path.cjs"', {
+        cwd: copy.dir,
+        encoding: "utf8",
+        shell: true,
+      });
+      expect(npm.status, npm.stdout + npm.stderr).toBe(0);
+      const path = JSON.parse(lines(npm.stdout).pop() ?? "[]") as string[];
+      const bins = path.filter(
+        (p) => basename(p) === ".bin" && basename(dirname(p)) === "node_modules" && existsSync(p),
+      );
+      expect(bins[0]).toBe(join(realNm, ".bin"));
       // A planted format error must fail `biome check .` in the copy (Biome can exit 0 when it sees no files).
       writeFileSync(join(copy.dir, "src", "t24-planted.ts"), "export const   planted=1\n");
-      const bin = join(REPO, "node_modules", "@biomejs", "biome", "bin", "biome");
+      const bin = join(realNm, "@biomejs", "biome", "bin", "biome");
       const res = spawnSync(process.execPath, [bin, "check", "."], { cwd: copy.dir, encoding: "utf8" });
       expect(res.status, res.stdout + res.stderr).not.toBe(0);
       expect(res.stdout + res.stderr).toMatch(/t24-planted\.ts/);
     } finally {
       copy.cleanup();
     }
-    expect(existsSync(join(REPO, "node_modules", "typescript", "package.json"))).toBe(true);
+    expect(existsSync(join(realNm, "typescript", "package.json"))).toBe(true);
   }, 60_000);
 });

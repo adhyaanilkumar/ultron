@@ -6,6 +6,8 @@ dist/
 generated/
 .ultron/
 .agents/
+# T24 build copies (tests/support/build-copy.ts)
+.t24-build/
 *.log
 
 # local MCP config (machine paths)

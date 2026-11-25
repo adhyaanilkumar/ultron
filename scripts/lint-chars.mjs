@@ -28,7 +28,7 @@ export const ROOT_FILES = [
 ];
 /** Paths (relative, forward slashes) skipped during a tree scan: fixtures meant to be bad. */
 export const EXCLUDE_PREFIXES = ["tests/fixtures/lint-chars/bad/"];
-const SKIP_DIRS = new Set(["node_modules", "dist", "generated", ".git", ".ultron", ".agents"]);
+const SKIP_DIRS = new Set(["node_modules", "dist", "generated", ".git", ".ultron", ".agents", ".t24-build"]);
 const EXTENSIONS = new Set([
   ".ts",
   ".mts",
