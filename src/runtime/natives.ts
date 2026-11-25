@@ -2,7 +2,7 @@
 // name, with contracts like any method (Ajv on the args before the call and on the result after it).
 import type { ClassIR } from "../compiler/index.js";
 import { errorsText, isValid } from "./ajv.js";
-import { ObjectError, type ObjectRef } from "./objects.js";
+import { hasNonFinite, ObjectError, type ObjectRef } from "./objects.js";
 
 export type NativeImpl = (self: ObjectRef, args: Record<string, unknown>) => unknown | Promise<unknown>;
 
@@ -37,12 +37,16 @@ export class NativeRegistry {
       typeof args === "object" &&
       !Array.isArray(args) &&
       [Object.prototype, null].includes(Object.getPrototypeOf(args));
-    if (!plain || !isValid(m.input, args)) {
-      const why = plain ? errorsText(m.input) : "the args are not a plain object";
+    if (!plain || hasNonFinite(args) || !isValid(m.input, args)) {
+      const why = !plain
+        ? "the args are not a plain object"
+        : hasNonFinite(args)
+          ? "the args hold NaN or an infinite number"
+          : errorsText(m.input);
       throw new ObjectError("bad-args", `Bad args for ${classIr.name}.${method}: ${why}.`);
     }
     const result = await impl(self, args);
-    if (!isValid(m.output, result)) {
+    if (hasNonFinite(result) || !isValid(m.output, result)) {
       throw new ObjectError(
         "contract-violation",
         `${m.definedIn}.${method} returned a value that breaks its contract: ${errorsText(m.output)}.`,

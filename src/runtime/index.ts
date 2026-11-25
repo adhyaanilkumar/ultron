@@ -4,6 +4,7 @@ export {
   chooseConstructor,
   classHash,
   classNameProblem,
+  hasNonFinite,
   idProblem,
   MAX_ID_LENGTH,
   type NewObjectOptions,

@@ -4,10 +4,12 @@
 // The ClassIR is not trusted: names, ids and state paths are re-checked with allowlists before anything is written.
 // No git, Bash or network here.
 import { randomBytes } from "node:crypto";
-import { mkdir, readdir, rm, writeFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
+import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { statePathProblem } from "../compiler/classes.js";
 import type { ClassIR, ConstructorIR, StateIR } from "../compiler/index.js";
+import { canonical, foldKey } from "../guard/paths.js";
 import type { SessionCall, SessionResult, SessionRunner } from "../session/index.js";
 import { errorsText, isValid } from "./ajv.js";
 import { classHash } from "./classhash.js";
@@ -44,6 +46,7 @@ export type ObjectErrorCode =
   | "ambiguous-constructor"
   | "bad-state-path"
   | "constructor-failed"
+  | "unsafe-dir"
   | "duplicate-native"
   | "not-native"
   | "missing-native"
@@ -90,6 +93,27 @@ function isPlainObject(v: unknown): v is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
+/**
+ * True when `value` holds NaN or an infinite number anywhere. Ajv's `number` accepts them, but JSON stores
+ * them as null, so the saved args would no longer validate. Iterative, so deep nesting cannot overflow.
+ */
+export function hasNonFinite(value: unknown): boolean {
+  const stack: unknown[] = [value];
+  const seen = new Set<object>();
+  while (stack.length > 0) {
+    const v = stack.pop();
+    if (typeof v === "number") {
+      if (!Number.isFinite(v)) return true;
+    } else if (v !== null && typeof v === "object" && !seen.has(v)) {
+      seen.add(v);
+      for (const item of Array.isArray(v) ? v : Object.values(v)) stack.push(item);
+    }
+  }
+  return false;
+}
+
+const argsOk = (args: unknown): args is Record<string, unknown> => isPlainObject(args) && !hasNonFinite(args);
+
 /** Name-set check (required ⊆ given ⊆ all params), then Ajv against the constructor's `input`. */
 function fits(ctor: ConstructorIR, args: Record<string, unknown>): boolean {
   if (!ctor || !Array.isArray(ctor.params)) return false;
@@ -119,19 +143,36 @@ export function chooseConstructor(
 ): { index: number; name?: string } {
   const ctors: ConstructorIR[] = Array.isArray(classIr.constructors) ? classIr.constructors : [];
   if (factory !== undefined) {
-    const index = ctors.findIndex((c) => typeof c?.name === "string" && c.name === factory);
+    const named: number[] = [];
+    ctors.forEach((c, i) => {
+      if (typeof c?.name === "string" && c.name === factory) named.push(i);
+    });
+    const index = named[0] ?? -1;
     const ctor = ctors[index];
     if (index < 0 || !ctor) {
       throw new ObjectError("unknown-factory", `${classIr.name} has no constructor named ${JSON.stringify(factory)}.`);
     }
-    if (!isPlainObject(args) || !fits(ctor, args)) {
-      const why = isPlainObject(args) ? errorsText(ctor.input) : "args are not a plain object";
+    if (named.length > 1) {
+      throw new ObjectError(
+        "ambiguous-constructor",
+        `${classIr.name} has ${named.length} constructors named ${JSON.stringify(factory)}, so new ${classIr.name}.${factory}(..) is ambiguous.`,
+      );
+    }
+    if (!argsOk(args) || !fits(ctor, args)) {
+      const why = !isPlainObject(args)
+        ? "args are not a plain object"
+        : hasNonFinite(args)
+          ? "args hold NaN or an infinite number"
+          : errorsText(ctor.input);
       throw new ObjectError("bad-args", `The args do not fit ${ctorLabel(classIr, ctor)}: ${why || "wrong names"}.`);
     }
     return chosen(index, ctor);
   }
-  if (!isPlainObject(args)) {
-    throw new ObjectError("no-constructor-match", `${classIr.name}: the args are not a plain object.`);
+  if (!argsOk(args)) {
+    throw new ObjectError(
+      "no-constructor-match",
+      `${classIr.name}: the args are not a plain object of finite JSON values (NaN and Infinity are refused).`,
+    );
   }
   const hits: number[] = [];
   ctors.forEach((c, i) => {
@@ -227,37 +268,95 @@ async function listDir(dir: string): Promise<string[]> {
   }
 }
 
-/** Creates the instance dir for `id` or throws "exists"; ids are compared ignoring case. */
-async function claim(classDir: string, id: string): Promise<string> {
-  const folded = id.toLowerCase();
-  const clash = (names: string[]) => names.find((n) => n.toLowerCase() === folded && n !== id);
-  const before = await listDir(classDir);
-  if (before.some((n) => n.toLowerCase() === folded)) {
-    throw new ObjectError("exists", `An object ${JSON.stringify(id)} already exists in ${classDir}.`);
-  }
-  await mkdir(classDir, { recursive: true });
-  const dir = join(classDir, id);
+const exists = (id: string, where: string) =>
+  new ObjectError("exists", `An object ${JSON.stringify(id)} (ids compare ignoring case) already exists in ${where}.`);
+
+/**
+ * Refuses a dir that is a link, a junction, not a folder, or whose real path is not `expected` (the same path
+ * under the project's real root). A missing dir passes unless `mustExist`.
+ */
+async function checkDir(logical: string, expected: string, mustExist = false): Promise<void> {
+  let st: Awaited<ReturnType<typeof lstat>>;
   try {
-    await mkdir(dir);
+    st = await lstat(logical);
   } catch (err) {
-    if (errCode(err) === "EEXIST") {
-      throw new ObjectError("exists", `An object ${JSON.stringify(id)} already exists in ${classDir}.`);
-    }
-    throw err;
+    if (errCode(err) === "ENOENT" && !mustExist) return;
+    throw new ObjectError("unsafe-dir", `Cannot use ${logical}: ${err instanceof Error ? err.message : String(err)}.`);
   }
-  const other = clash(await listDir(classDir));
-  if (other !== undefined) {
-    await rm(dir, { recursive: true, force: true });
-    throw new ObjectError("exists", `An object ${JSON.stringify(other)} (same id ignoring case) already exists.`);
+  if (st.isSymbolicLink() || !st.isDirectory()) {
+    throw new ObjectError("unsafe-dir", `${logical} is a link or not a folder; objects are only made in real folders.`);
   }
-  return dir;
+  const c = canonical(logical, logical);
+  if (!c.ok || c.key !== foldKey(expected)) {
+    throw new ObjectError("unsafe-dir", `${logical} resolves outside the project (${c.ok ? c.abs : c.reason}).`);
+  }
 }
 
-async function claimGenerated(classDir: string): Promise<{ id: string; dir: string }> {
+/** True when `dir` is a real folder whose object.json (a real file) records `failed` (spec decision 29). */
+async function isFailed(dir: string): Promise<boolean> {
+  try {
+    const st = await lstat(dir);
+    if (st.isSymbolicLink() || !st.isDirectory()) return false;
+    const file = join(dir, "object.json");
+    const fst = await lstat(file);
+    if (fst.isSymbolicLink() || !fst.isFile()) return false;
+    const o = JSON.parse(await readFile(file, "utf8")) as { failed?: unknown };
+    return typeof o?.failed === "string";
+  } catch {
+    return false;
+  }
+}
+
+function stamp(): string {
+  const iso = new Date()
+    .toISOString()
+    .replace(/[-:]/g, "")
+    .replace(/\.\d+Z$/, "Z");
+  return `${iso}-${randomBytes(2).toString("hex")}`;
+}
+
+/**
+ * Creates the instance dir for `id` or throws "exists". Ids compare ignoring case. A folder whose constructor
+ * failed is moved to `.failed/<name>-<time>/` first (spec decision 29). The whole step holds a lock dir
+ * `.lock-<id lower case>` (ids never start with "."), so concurrent `new` calls on one id cannot both pass.
+ */
+async function claim(classDir: string, classReal: string, id: string): Promise<string> {
+  const folded = id.toLowerCase();
+  const lock = join(classDir, `.lock-${folded}`);
+  try {
+    await mkdir(lock);
+  } catch (err) {
+    if (errCode(err) === "EEXIST") throw exists(id, `${classDir} (another new holds ${lock})`);
+    throw err;
+  }
+  try {
+    for (const name of await listDir(classDir)) {
+      if (name.toLowerCase() !== folded) continue;
+      if (!(await isFailed(join(classDir, name)))) throw exists(id, classDir);
+      const failedDir = join(classDir, ".failed");
+      await mkdir(failedDir, { recursive: true });
+      await checkDir(failedDir, join(classReal, ".failed"), true);
+      await rename(join(classDir, name), join(failedDir, `${name}-${stamp()}`));
+    }
+    const dir = join(classDir, id);
+    try {
+      await mkdir(dir);
+    } catch (err) {
+      if (errCode(err) === "EEXIST") throw exists(id, classDir);
+      throw err;
+    }
+    await checkDir(dir, join(classReal, id), true);
+    return dir;
+  } finally {
+    await rm(lock, { recursive: true, force: true });
+  }
+}
+
+async function claimGenerated(classDir: string, classReal: string): Promise<{ id: string; dir: string }> {
   for (let attempt = 0; ; attempt++) {
     const id = `o-${randomBytes(8).toString("hex")}`;
     try {
-      return { id, dir: await claim(classDir, id) };
+      return { id, dir: await claim(classDir, classReal, id) };
     } catch (err) {
       if (!(err instanceof ObjectError) || err.code !== "exists" || attempt >= 9) throw err;
     }
@@ -287,9 +386,27 @@ export async function newObject(o: NewObjectOptions): Promise<ObjectRef> {
   const ctorIr = ir.constructors[ctor.index] as ConstructorIR;
   const args = JSON.parse(JSON.stringify(o.args)) as Record<string, unknown>;
 
-  const classDir = join(resolve(o.root), ".agents", ir.name);
+  // Every dir is created under the logical root (ObjectRef.dir keeps it) but checked against the real root,
+  // so a link or junction at .agents, .agents/<Class> or the instance dir is refused (fail closed).
+  const root = resolve(o.root);
+  let realRoot: string;
+  try {
+    realRoot = realpathSync.native(root);
+  } catch (err) {
+    throw new ObjectError("unsafe-dir", `The project root ${root} cannot be resolved: ${String(err)}.`);
+  }
+  const agentsDir = join(root, ".agents");
+  const classDir = join(agentsDir, ir.name);
+  const classReal = join(realRoot, ".agents", ir.name);
+  await checkDir(agentsDir, join(realRoot, ".agents"));
+  await checkDir(classDir, classReal);
+  await mkdir(classDir, { recursive: true });
+  await checkDir(agentsDir, join(realRoot, ".agents"), true);
+  await checkDir(classDir, classReal, true);
   const { id, dir } =
-    o.id !== undefined ? { id: o.id, dir: await claim(classDir, o.id) } : await claimGenerated(classDir);
+    o.id !== undefined
+      ? { id: o.id, dir: await claim(classDir, classReal, o.id) }
+      : await claimGenerated(classDir, classReal);
 
   for (const a of ACCESS_DIRS) await mkdir(join(dir, a));
   for (const s of ir.state) {
