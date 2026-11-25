@@ -134,3 +134,24 @@ describe("runParallel stop", () => {
     expect(out.length).toBe(5);
   });
 });
+
+describe("runParallel run-wide halt", () => {
+  it("checks halted() before every start; running items finish", async () => {
+    let halt = false;
+    const started: number[] = [];
+    const out = await runParallel(
+      4,
+      1,
+      async (i) => {
+        started.push(i);
+        if (i === 1) halt = true;
+        return i;
+      },
+      undefined,
+      () => halt,
+    );
+    expect(started).toEqual([0, 1]);
+    expect(out[1]).toEqual({ ok: true, value: 1 });
+    expect(out[2]).toBeUndefined();
+  });
+});
