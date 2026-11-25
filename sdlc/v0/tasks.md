@@ -15,9 +15,9 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 4 | T03, T05, T08, T22 | T04, T18, T20 | 4 + 4 + 2 + 1.5 |
 | 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
 | 6 | T11, T14, T23 | T09, T10 | 5 + 2 + 2 |
-| 7 | T12, T13, T16 | T11 | 4 + 3 + 2 |
+| 7 | T12, T13, T16, T24 | T11 | 4 + 3 + 2 + 1 |
 | 8 | T17 | T12–T16 | 5 |
-Total ≈ 67 h over 8 waves, 23 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
+Total ≈ 68 h over 8 waves, 24 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24 from wave 6). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -45,6 +45,7 @@ Total ≈ 67 h over 8 waves, 23 tasks (T18–T20 added 2026-11-25 from wave 2 te
 | T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
 | T23 | Command runner, stale locks, cross-process cost | T09, T10 | yes | 2 | |
+| T24 | Build tests never touch shared generated files | T01, T02 | yes | 1 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -171,3 +172,8 @@ Gaps left by T09/T10. (1) A default `runCommand` for `SessionManager` (no shell:
 - A timed-out command's process tree is gone after the abort (no orphan child). *verify_with: vitest*
 - A stale lock is reclaimed; a lock held by a live process still raises `exists`. *verify_with: vitest*
 - Resuming a session in a fresh `SessionManager` adds only the cost increase. *verify_with: vitest*
+
+### T24 — Build tests never touch shared generated files (from wave 6 review, 2026-11-25)
+T01/T02 tests run `npm run build` inside the suite, which regenerates `src/language/generated/` while other test files import it, so a full run can fail dozens of suites (lessons T18-dev-1, wave 6). Run those build/lint checks against a temporary copy of the repo (or a separate sequential Vitest project that runs before the rest), so no test writes to the working tree.
+- Ten full `npm test` runs in a row pass with no build-related failure. *verify_with: vitest*
+- No test writes inside the repo outside temp dirs (checked by comparing the tree before and after a run). *verify_with: vitest*
