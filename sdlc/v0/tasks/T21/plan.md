@@ -45,3 +45,26 @@ Ultron's own sessions: `buildOptions` (`src/session/options.ts`) always sets `se
 
 ## MCPs used
 None.
+
+## Round 2 (2026-11-26): decisions 53 and 54
+Round 1 failed verification: 14 apiKeyHelper bypasses from mirroring the CLI's option parsing. The owner chose to fail closed (spec decisions 53, 54). Tests: tester's `tests/acceptance/T21/round2.test.ts` and updated `round1-verify.test.ts` (d90f3f3).
+
+### Design (replaces round 1's `helperSources`)
+1. One function, `planAuthReasons(platform, opts)`, collects every reason in two lists, over T19's one env view (`effectiveChildEnv`: inherited keys, '=' names, win32 case fold):
+   - `bill` (set, so it bills): PLAN_AUTH_VARS non-blank; `CLAUDE_CODE_MANAGED_SETTINGS_PATH` with any value (blank too) and the `managedSettings` option set at all; `apiKeyHelper (<source>)`; `<VAR> (env in <source>)` for a settings `env` block key that names a PLAN_AUTH_VARS variable (win32: any case) with a non-blank value.
+   - `unread` (decision 53, no CLI mirroring): `extraArgs` keys whose name (leading dashes, `=…` and case dropped) is `settings`, `setting-sources`, `project-config-root` or `managed-settings`; `projectConfigRoot` set; `settings` not resolvable; `settingSources` not omitted and not an array of exactly `user`/`project`/`local` (holes refused); a blank `CLAUDE_CONFIG_DIR` value in the effective env.
+2. `settings` resolves when it is a plain object (prototype Object.prototype or null), read through `JSON.stringify` as the SDK sends it (toJSON applies; a throwing getter or cycle is unreadable), or a string that is JSON object text, or else a path (against cwd) to a readable file holding a JSON object. `null`, `""`, numbers, arrays, Maps and class instances are unreadable.
+3. Sources read for helper and env blocks: the resolved `settings` (always), then per `settingSources` (all three when omitted or unreadable) the user files `settings.json` and `cowork_settings.json` under each candidate config dir, and the project and local files under cwd. Unparseable settings FILES still count as not loaded (the CLI cannot load them).
+4. One message: `<bill> is/are set, so this session would bill per call.` then `The Max-plan check cannot read <unread>, so this session might bill per call.` then `Unset it/them … or pass --allow-api-key.` Env-only keeps T19's text. Never a value.
+5. `AssertPlanAuthOptions` and `sdkAuthOptions` gain `extraArgs`, `projectConfigRoot`, `managedSettings`; `withPlanGuard`, `SdkDriver` and `SessionManager` already pass `sdkAuthOptions(req.options)`. Ultron's own `buildOptions` sets none of them and `settingSources: []`, so its sessions proceed.
+
+### Files
+| File | Change |
+|---|---|
+| `src/session/plan-guard.ts` | `planAuthReasons`, `resolveSettings`, `settingsFiles`; new option fields |
+| `tests/unit/session/plan-guard-t21-r2.test.ts` | new TDD unit tests (decisions 53, 54) |
+| `tests/unit/session/plan-guard-t21.test.ts` | round-1 tests that expected now-refused shapes to proceed |
+
+### Risks
+- Over-refusal: a caller passing `settings: null` or `settingSources: "user"` is now refused. Intended (fail closed); ultron never does.
+- `cowork_settings.json` is always read in user dirs (superset of the child's choice).
