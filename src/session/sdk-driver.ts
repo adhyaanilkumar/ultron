@@ -2,7 +2,7 @@
 // the Max-plan guard and the fail-closed hook check run before `query()` on every call.
 import type { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { prepareFailClosedHooks } from "./hooks.js";
-import { assertPlanAuth } from "./plan-guard.js";
+import { assertPlanAuth, sdkAuthOptions } from "./plan-guard.js";
 import {
   type AgentDriver,
   type DriverEvent,
@@ -29,7 +29,7 @@ export class SdkDriver implements AgentDriver {
   }
 
   async *run(req: SessionRequest): AsyncIterable<DriverEvent> {
-    assertPlanAuth({ allowApiKey: this.allowApiKey, env: req.options.env });
+    assertPlanAuth({ allowApiKey: this.allowApiKey, ...sdkAuthOptions(req.options) });
     prepareFailClosedHooks(req.options);
     const query = this.query ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     let last: Record<string, unknown> | undefined;

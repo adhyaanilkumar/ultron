@@ -11,7 +11,7 @@ import { classHash } from "../runtime/classhash.js";
 import { checkDocRef, checkEnsures, renderPrompt, type Schemas, Validator } from "./contracts.js";
 import { kindOfSubtype, SessionError } from "./errors.js";
 import { buildOptions, hasCommands } from "./options.js";
-import { assertPlanAuth, PlanAuthError } from "./plan-guard.js";
+import { assertPlanAuth, PlanAuthError, sdkAuthOptions } from "./plan-guard.js";
 import type { AgentDriver, DriverEvent, SessionCall, SessionResult, SessionRunner } from "./types.js";
 import { createUltronServer, type RunCommand } from "./ultron-mcp.js";
 
@@ -304,7 +304,7 @@ export class SessionManager implements SessionRunner {
         },
       });
       // Max plan only (spec 5.3): checked in code before every driver request, repairs and resumes too.
-      assertPlanAuth({ allowApiKey: c.allowApiKey === true, env: options.env });
+      assertPlanAuth({ allowApiKey: c.allowApiKey === true, ...sdkAuthOptions(options) });
 
       const out = await this.drive(p.key, text, options, ac, act, () => violation);
       if (!out.stalled) this.addCost(out.result, c.objectDir);
