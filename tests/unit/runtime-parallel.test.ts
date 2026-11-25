@@ -53,7 +53,13 @@ describe("runParallel", () => {
     }
     const out = await p;
     expect(high).toBe(2);
-    expect(out.map((o) => (o.ok ? o.value : (o.error as Error).message))).toEqual([0, 10, 20, "three", 40]);
+    expect(out.map((o) => (o?.ok ? o.value : ((o as { error: Error }).error as Error).message))).toEqual([
+      0,
+      10,
+      20,
+      "three",
+      40,
+    ]);
   });
 
   it("an empty list runs nothing; a huge max makes only n workers", async () => {

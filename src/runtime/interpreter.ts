@@ -168,6 +168,8 @@ function holdsExec(exprs: unknown): boolean {
   return false;
 }
 
+const isUsageLimit = (e: unknown): boolean => (e as { kind?: unknown } | null)?.kind === "UsageLimit";
+
 /** Kinds a program may raise itself; any other name (incl. runtime-only kinds like UsageLimit) is `Raised`. */
 const USER_KINDS = new Set(["Rejected", "CommandFailed", "Raised"]);
 
@@ -356,7 +358,8 @@ class Interpreter {
 
   /**
    * T13 `parallel for` (spec 4.1): at most `max` iterations at once, each in its own frame with its iteration
-   * path. No iteration is cancelled; after all end, the lowest-index error is raised (kind kept), else the
+   * path. No running iteration is cancelled; after a UsageLimit no new one starts. After all end, a UsageLimit
+   * is raised first, else the lowest-index error (kind kept), else the
    * lowest-index `return` leaves the loop. The loop's end releases its write claims (or passes them up).
    */
   private async parallelFor(s: Extract<StmtIR, { kind: "for" }>, items: unknown[], scope: Scope): Promise<Completion> {
@@ -364,17 +367,23 @@ class Interpreter {
     const parent = currentFrame();
     const path = [...parent.iteration];
     try {
-      const outcomes = await runParallel(items.length, max, (i) =>
-        runInFrame({ iteration: [...path, i], depth: parent.depth }, async () => {
-          await this.step();
-          const inner = new Scope(scope);
-          inner.declare(s.item, items[i]);
-          return this.block(s.body, inner);
-        }),
+      const outcomes = await runParallel(
+        items.length,
+        max,
+        (i) =>
+          runInFrame({ iteration: [...path, i], depth: parent.depth }, async () => {
+            await this.step();
+            const inner = new Scope(scope);
+            inner.declare(s.item, items[i]);
+            return this.block(s.body, inner);
+          }),
+        isUsageLimit,
       );
-      const failed = outcomes.find((o) => !o.ok);
-      if (failed && !failed.ok) throw failed.error;
-      for (const o of outcomes) if (o.ok && o.value) return o.value;
+      // A UsageLimit pauses the run: no later iteration started, and it wins over other errors.
+      const errors = outcomes.flatMap((o) => (o && !o.ok ? [o.error] : []));
+      const first = errors.find(isUsageLimit) ?? errors[0];
+      if (first !== undefined) throw first;
+      for (const o of outcomes) if (o?.ok && o.value) return o.value;
       return undefined;
     } finally {
       this.o.claims?.endLoop(path);
