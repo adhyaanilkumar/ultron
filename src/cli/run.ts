@@ -1,0 +1,129 @@
+// T16 run wiring (spec 5.2, 5.3, 5.5; integration-w6 T16 note): the driver, the SessionManager with T23's
+// runCommand (so agent `commands:` work), the gate natives on the CLI's stdin/stdout, the escalators by class name,
+// and the run directory. No git here; the network is reached only by the SDK driver and a JiraEscalator.
+import { randomBytes } from "node:crypto";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type Escalator, FileEscalator, JiraEscalator } from "../escalation/index.js";
+import { loadFacts } from "../facts.js";
+import { NativeRegistry, type ObjectRef, runCommand } from "../runtime/index.js";
+import { type AgentDriver, FakeDriver, type FakeStep, SdkDriver, SessionManager } from "../session/index.js";
+import { registerGates } from "../std/natives.js";
+import type { RunFlags } from "./args.js";
+import type { OutStream } from "./output.js";
+import type { Built } from "./project.js";
+
+export type SdkDriverFactory = (o: { allowApiKey: boolean }) => AgentDriver;
+
+/** `r-<yyyymmdd>-<hhmmss>-<hex>`: a plain name (`[A-Za-z0-9_-]+`), sortable by start time. */
+export function newRunId(now = new Date()): string {
+  const iso = now.toISOString();
+  const day = iso.slice(0, 10).replaceAll("-", "");
+  const time = iso.slice(11, 19).replaceAll(":", "");
+  return `r-${day}-${time}-${randomBytes(3).toString("hex")}`;
+}
+
+export function runDirOf(root: string, runId: string): string {
+  return join(root, ".ultron", "runs", runId);
+}
+
+/** What `resume` needs to rebuild the classes: the source file of the run. */
+export interface CliRunRecord {
+  file: string;
+  started: string;
+}
+
+export const RUN_RECORD = "cli.json";
+
+export function writeRunRecord(runDir: string, file: string): void {
+  const rec: CliRunRecord = { file, started: new Date().toISOString() };
+  writeFileSync(join(runDir, RUN_RECORD), `${JSON.stringify(rec, null, 2)}\n`, { encoding: "utf8", flag: "wx" });
+}
+
+export function readRunRecord(runDir: string): CliRunRecord | undefined {
+  try {
+    const v = JSON.parse(readFileSync(join(runDir, RUN_RECORD), "utf8")) as { file?: unknown; started?: unknown };
+    return typeof v.file === "string" ? { file: v.file, started: String(v.started ?? "") } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+export function createRunDir(root: string): { runId: string; runDir: string } {
+  for (;;) {
+    const runId = newRunId();
+    const runDir = runDirOf(root, runId);
+    mkdirSync(join(root, ".ultron", "runs"), { recursive: true });
+    try {
+      mkdirSync(runDir);
+      return { runId, runDir };
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    }
+  }
+}
+
+export interface Wiring {
+  runner: SessionManager;
+  natives: NativeRegistry;
+  escalators: Record<string, (target: ObjectRef) => Escalator>;
+  log: (line: string) => void;
+}
+
+export interface WiringOptions {
+  root: string;
+  runDir: string;
+  built: Built;
+  flags: RunFlags;
+  fixtures?: Record<string, FakeStep[][]>;
+  sdkDriver?: SdkDriverFactory;
+  stdin: NodeJS.ReadableStream;
+  /** Already plain (the gate prompt goes through it). */
+  stdout: OutStream;
+  env: Record<string, string | undefined>;
+}
+
+export function wire(o: WiringOptions): Wiring {
+  const logFile = join(o.runDir, "run.log");
+  const log = (line: string) => {
+    try {
+      appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`, "utf8");
+    } catch {
+      // the log is best effort; the run's result never depends on it
+    }
+  };
+  const allowApiKey = o.flags.allowApiKey;
+  const driver: AgentDriver =
+    o.flags.driver === "fake"
+      ? new FakeDriver({ fixtures: o.fixtures ?? {} })
+      : (o.sdkDriver ?? ((x) => new SdkDriver(x)))({ allowApiKey });
+  const runner = new SessionManager({
+    driver,
+    classes: o.built.classes,
+    schemas: o.built.schemas,
+    projectRoot: o.root,
+    workspaceRoot: o.root,
+    runCommand,
+    log,
+  });
+  const natives = new NativeRegistry();
+  registerGates(natives, {
+    root: o.root,
+    classes: o.built.classes,
+    schemas: o.built.schemas,
+    input: o.stdin,
+    output: o.stdout as unknown as NodeJS.WritableStream,
+  });
+  const escalators: Record<string, (target: ObjectRef) => Escalator> = {
+    FileEscalator: () => new FileEscalator(),
+    JiraEscalator: () => new JiraEscalator({ fetch: globalThis.fetch, env: o.env, facts: loadFacts(), log }),
+  };
+  return { runner, natives, escalators, log };
+}
+
+export function limitsOf(flags: RunFlags): { maxSteps?: number; maxCallDepth?: number } {
+  return {
+    ...(flags.maxSteps !== undefined ? { maxSteps: flags.maxSteps } : {}),
+    ...(flags.maxDepth !== undefined ? { maxCallDepth: flags.maxDepth } : {}),
+  };
+}
