@@ -262,7 +262,8 @@ ${P.bindWorker}`);
     expect(f.driver.requests).toHaveLength(1);
   });
 
-  it("PROBE (advisory): a program can raise UsageLimit itself, which try does not catch (fakes a pause)", async () => {
+  it("PROBE (updated round 2): raise UsageLimit from user code becomes Raised, so try catches it (no fake pause)", async () => {
+    // Orchestrator decision (round 2): user code may raise only Rejected, CommandFailed and Raised.
     const api = await loadInterpreter();
     world = makeWorld();
     const built = buildProgram(`program P() {
@@ -271,9 +272,10 @@ ${P.bindWorker}`);
   return "after"
 }`);
     const stub = stubEscalator();
-    const e = await rejection(
-      api.runProgram(options(world, built, noRunner(), { escalators: { StubEsc: () => stub } })),
-    );
-    expect(e.kind).toBe("UsageLimit");
+    const out = await api.runProgram(options(world, built, noRunner(), { escalators: { StubEsc: () => stub } }));
+    expect(out.value).toBe("after");
+    expect(stub.calls).toHaveLength(1);
+    expect(stub.calls[0]?.kind).toBe("Raised");
+    expect(stub.calls[0]?.rounds).toHaveLength(2);
   });
 });
