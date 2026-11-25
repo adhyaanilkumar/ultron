@@ -30,6 +30,9 @@ Errors: `SessionError extends Error { kind: ErrorKind }`. A result the driver fl
 - **Cost (round 2)**: SDK `total_cost_usd` is a running total per session (cumulative across resumes). The manager keeps the last total per session id and adds only the increase; an unseen session (first call, `--rebind`'s new session) counts in full, and a lower total (a cleared session) counts in full. A resumed session's first result in a new run counts in full, since the saved total is unknown (overestimate, never under).
 - **Class `mcps:`**: not wired in V0 T10 (the IR has only names, no server configs); listed under Risks.
 
+- **Round 3**: a later `rate_limit_event` with any other status (`allowed`, `allowed_warning`) clears an earlier rejection, so only a rejection still standing at the result flags `usageLimit`. Shell filtering compares the trimmed name before any `(` case-insensitively (`bash`, `BASH(*)`, ` powershell `). `FakeDriver` gained a `{usageLimit: true, message?}` step (an `error_during_execution` result flagged `usageLimit`) for T12's tests. A timed-out command's `runCommand` request carries an `AbortSignal` that is aborted on timeout; the runner (T11 exec) must kill the process on it.
+- **Deferred: cost across processes.** Per-session totals live in the manager's memory, so a session resumed by a new process (`ultron resume`, a later `run`) counts its first result's full running total again (overestimate, never under). Fix belongs with T12 (journal + resume) or T09 (`object.json` owner): persist the last `total_cost_usd` per session id and seed the manager with it. Not done in T10 to avoid writing T09's `object.json` from two tasks.
+
 ## Files
 | File | Purpose |
 |---|---|

@@ -6,6 +6,8 @@ export interface CommandRequest {
   name: string;
   command: string;
   cwd: string;
+  /** Aborted when the command times out (round 3): the runner should stop the process. */
+  signal?: AbortSignal;
 }
 export interface CommandResult {
   exitCode: number;
@@ -45,12 +47,16 @@ export async function runDeclared(opts: UltronServerOptions, name: unknown): Pro
   if (!opts.runCommand) return errorResult("ultron: no command runner is configured for this run");
   const limit = opts.timeoutMs ?? COMMAND_TIMEOUT_MS;
   let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = new AbortController();
   const timeout = new Promise<"timeout">((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), limit);
+    timer = setTimeout(() => {
+      stop.abort();
+      resolve("timeout");
+    }, limit);
   });
   opts.onBusy?.(true);
   try {
-    const run = opts.runCommand({ name, command, cwd: opts.cwd });
+    const run = opts.runCommand({ name, command, cwd: opts.cwd, signal: stop.signal });
     run.catch(() => {});
     const r = await Promise.race([run, timeout]);
     if (r === "timeout") {

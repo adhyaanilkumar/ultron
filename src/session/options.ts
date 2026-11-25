@@ -52,7 +52,11 @@ export const KNOWN_TOOLS = [
   "SlashCommand",
 ] as const;
 
-const SHELL = new Set<string>(SHELL_TOOLS);
+const SHELL = new Set<string>(SHELL_TOOLS.map((t) => t.toLowerCase()));
+/** Case-insensitive, trimmed, name before any `(` (round 3): `BASH(*)` and `bash` are shell tools too. */
+export function isShellTool(t: string): boolean {
+  return SHELL.has(toolBaseName(t).toLowerCase());
+}
 
 /** Receives what every hook call sees: activity, the session id, and denials. */
 export interface HookRecorder {
@@ -92,14 +96,14 @@ export function toolBaseName(t: string): string {
  * parentheses, so `Bash(*)` is dropped too), plus `mcp__ultron__run`.
  */
 export function allowedToolsOf(ir: ClassIR): string[] {
-  const out = ir.tools.filter((t) => !SHELL.has(toolBaseName(t)));
+  const out = ir.tools.filter((t) => !isShellTool(t));
   if (hasCommands(ir)) out.push(ULTRON_RUN_TOOL);
   return [...new Set(out)];
 }
 
 export function disallowedToolsOf(allowed: string[]): string[] {
   const ok = new Set(allowed);
-  return KNOWN_TOOLS.filter((t) => SHELL.has(t) || !ok.has(t));
+  return KNOWN_TOOLS.filter((t) => isShellTool(t) || !ok.has(t));
 }
 
 export function modelOf(ir: ClassIR, facts: Facts): string | undefined {

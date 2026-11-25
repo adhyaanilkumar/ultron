@@ -42,7 +42,8 @@ export class SdkDriver implements AgentDriver {
         last = m;
         continue;
       }
-      if (isRejectedRateLimit(m)) limited = true;
+      const status = rateLimitStatus(m);
+      if (status !== undefined) limited = status === "rejected"; // a later allowed event lifts it (round 3)
       // T10 round 2: every other message is progress, so the session manager's stall watchdog sees activity.
       yield { type: "progress", sdkType: typeof m.type === "string" ? m.type : "unknown" };
     }
@@ -53,11 +54,13 @@ export class SdkDriver implements AgentDriver {
   }
 }
 
-/** SDK 0.3.331 `SDKRateLimitEvent`: `rate_limit_info.status === "rejected"` is the plan's usage limit. */
-function isRejectedRateLimit(m: Record<string, unknown>): boolean {
-  if (m.type !== "rate_limit_event") return false;
+/** SDK 0.3.331 `SDKRateLimitEvent` status; `"rejected"` is the plan's usage limit. Undefined for other messages. */
+function rateLimitStatus(m: Record<string, unknown>): string | undefined {
+  if (m.type !== "rate_limit_event") return undefined;
   const info = m.rate_limit_info;
-  return typeof info === "object" && info !== null && (info as Record<string, unknown>).status === "rejected";
+  if (typeof info !== "object" || info === null) return undefined;
+  const s = (info as Record<string, unknown>).status;
+  return typeof s === "string" ? s : undefined;
 }
 
 /** The CLI's own plan-limit text on an API-error turn (e.g. "Claude AI usage limit reached|<reset>"). */
