@@ -1,7 +1,7 @@
 // T23 developer unit tests: the default command runner (src/runtime/exec.ts). No shell; Windows .cmd/.bat shims
 // run through cmd.exe with strict quoting (orchestrator decision, plan.md Decisions); abort kills the tree.
 import { spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -147,6 +147,55 @@ describe("runCommand", () => {
       const r = await runCommand({ name: "s", command: '.\\shim.cmd "two words" C:\\dir\\ plain', cwd });
       expect(r.exitCode).toBe(0);
       expect(JSON.parse(r.log.slice(r.log.indexOf("[")))).toEqual(["two words", "C:\\dir\\", "plain"]);
+    },
+    30_000,
+  );
+});
+
+describe("Windows: a PATH .cmd shim never runs a tool planted in the cwd (round 2)", () => {
+  const NDC = "NoDefaultCurrentDirectoryInExePath";
+
+  /** Runs `fn` with NDC removed from this process's env (Claude Code sets it, which hid the bug). */
+  async function withoutNdc<T>(extraPath: string, fn: () => Promise<T>): Promise<T> {
+    const saved = { ...process.env };
+    for (const k of Object.keys(process.env)) if (k.toUpperCase() === NDC.toUpperCase()) delete process.env[k];
+    process.env.PATH = `${extraPath};${saved.PATH ?? saved.Path ?? ""}`;
+    try {
+      return await fn();
+    } finally {
+      for (const k of Object.keys(process.env)) delete process.env[k];
+      Object.assign(process.env, saved);
+    }
+  }
+
+  it.runIf(win)(
+    "a shim calling bare `node` runs the real node, not cwd\\node.bat",
+    async () => {
+      const cwd = temp();
+      const binDir = temp();
+      writeFileSync(join(cwd, "node.bat"), "@echo PLANTED-T23> planted.txt\r\n@echo PLANTED-T23\r\n");
+      writeFileSync(join(binDir, "callsnode.cmd"), '@node -e "process.stdout.write(String(40+2))"\r\n');
+      const r = await withoutNdc(binDir, () => runCommand({ name: "s", command: "callsnode", cwd }));
+      expect(existsSync(join(cwd, "planted.txt")), "the planted node.bat ran").toBe(false);
+      expect(r.log).not.toContain("PLANTED-T23");
+      expect(r.log).toContain("42");
+      expect(r.exitCode).toBe(0);
+    },
+    30_000,
+  );
+
+  it.runIf(win)(
+    "the caller cannot turn the protection off",
+    async () => {
+      const cwd = temp();
+      const binDir = temp();
+      writeFileSync(join(cwd, "node.bat"), "@echo PLANTED-T23> planted.txt\r\n");
+      writeFileSync(join(binDir, "callsnode.cmd"), '@node -e "0"\r\n');
+      await withoutNdc(binDir, async () => {
+        process.env.noDefaultCurrentDirectoryInExePath = "";
+        return runCommand({ name: "s", command: "callsnode", cwd });
+      });
+      expect(existsSync(join(cwd, "planted.txt"))).toBe(false);
     },
     30_000,
   );
