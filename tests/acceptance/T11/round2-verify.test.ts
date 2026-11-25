@@ -62,13 +62,13 @@ describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 ch
     expect(parseRef(42)).toBeUndefined();
   });
 
-  it("PROBE (advisory): parseRef accepts Windows aliases (trailing dot, ':' streams, device names); only the interpreter adds realpath containment and idProblem", () => {
+  it("PROBE (flipped, wave 6): parseRef refuses Windows aliases (trailing dot, ':' streams, device names)", () => {
     for (const ref of [
       "vis://Doer/d1/public/note.md.",
       "vis://Doer/d1/public/note.md:zone",
       "vis://Doer/d1/public/nul",
     ]) {
-      expect(parseRef(ref), ref).toBeDefined();
+      expect(parseRef(ref), ref).toBeUndefined();
     }
   });
 

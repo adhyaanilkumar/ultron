@@ -151,7 +151,7 @@ describe("T11 round 1: probes (pass)", () => {
     expect(existsSync(join(dir, "err.txt"))).toBe(false);
   });
 
-  it("PROBE (advisory): on Windows a .cmd shim (npm) cannot start without a shell: nonzero exit, no crash", async () => {
+  it("PROBE (flipped, wave 6): npm --version (a .cmd shim) runs through T23's runner with exit 0", async () => {
     const api = await loadInterpreter();
     world = makeWorld();
     const built = buildProgram(`program X(dir: text) {
@@ -159,8 +159,7 @@ describe("T11 round 1: probes (pass)", () => {
   return r.exitCode
 }`);
     const out = await api.runProgram(options(world, built, noRunner(), { args: { dir: world.workspace } }));
-    if (process.platform === "win32") expect(out.value).not.toBe(0);
-    else expect(typeof out.value).toBe("number");
+    expect(out.value).toBe(0);
   }, 30_000);
 
   it("PROBE: --bind to an abstract class that implements the interface is refused with no request", async () => {
