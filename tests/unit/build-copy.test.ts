@@ -126,7 +126,7 @@ describe("T24 build copy of the real repo", () => {
     expect(r.status).toBe(0);
     const vitest = readFileSync(join(REPO, "vitest.config.ts"), "utf8");
     expect(vitest).toMatch(/"tests\/\*\*\/\*\.test\.ts"/);
-    expect(vitest).toMatch(/"tests\/unit\/build-copy\.test\.ts"/);
+    expect(vitest).not.toMatch(/t24-build/);
   });
 
   it("build tools resolve to the repo's real packages, and Biome in the copy really checks files", () => {
