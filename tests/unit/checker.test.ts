@@ -351,3 +351,163 @@ program Q() {
     expect(ds.map((d) => d.code)).toEqual(["abstract-new"]);
   });
 });
+
+describe("checker unit, round 4 (ESC-11: a setting written twice)", () => {
+  const KEYS: [string, string][] = [
+    ["model", `"sonnet"`],
+    ["tools", `["Read"]`],
+    ["skills", `["s"]`],
+    ["mcps", `["m"]`],
+    ["hooks", `[]`],
+    ["workspace", `"w"`],
+    ["commands", `{ t: "npm test" }`],
+    ["maxTurns", `3`],
+    ["budget", `1`],
+    ["prompt", `"p"`],
+  ];
+
+  it.each(KEYS)("%s written twice is duplicate-setting at the second key", async (key, value) => {
+    const ds = await run(`agent A {
+  ${key}: ${value}
+  ${key}: ${value}
+}
+`);
+    expect(ds.map((d) => [d.code, d.severity, d.line, d.column])).toEqual([["duplicate-setting", "error", 3, 3]]);
+  });
+
+  it("a setting written three times is reported at the second and the third", async () => {
+    const ds = await run(`agent A {
+  model: "a"
+  model: "b"
+  model: "c"
+}
+`);
+    expect(ds.map((d) => [d.code, d.line])).toEqual([
+      ["duplicate-setting", 3],
+      ["duplicate-setting", 4],
+    ]);
+  });
+
+  it("the same setting in a parent and its child is not a duplicate", async () => {
+    const ds = await run(`agent P {
+  model: "sonnet"
+  tools: ["Read"]
+}
+agent C extends P {
+  model: "haiku"
+  tools: ["Read"]
+}
+`);
+    expect(ds).toEqual([]);
+  });
+
+  it("Bash is found in every tools line, whichever comes first", async () => {
+    const second = await run(`agent A {
+  tools: ["Read"]
+  tools: ["Bash"]
+}
+`);
+    expect(second.filter((d) => d.code === "bash-forbidden").map((d) => [d.line, d.column])).toEqual([[3, 11]]);
+    const third = await run(`agent A {
+  tools: ["Read"]
+  model: "m"
+  tools: []
+  tools: ["Read", "bash(ls)"]
+}
+`);
+    expect(third.filter((d) => d.code === "bash-forbidden").map((d) => [d.line, d.column])).toEqual([[5, 19]]);
+    const both = await run(`agent A {
+  tools: ["Bash"]
+  tools: ["Bash"]
+}
+`);
+    expect(both.filter((d) => d.code === "bash-forbidden").map((d) => d.line)).toEqual([2, 3]);
+  });
+
+  it("every tools line of a class has its shape checked", async () => {
+    const ds = await run(`agent A {
+  tools: ["Read"]
+  tools: "Read"
+}
+`);
+    expect(codes(ds).sort()).toEqual(["bad-setting", "duplicate-setting"]);
+  });
+
+  it("a child's later tools line that widens the parent's is tools-widened at that line", async () => {
+    const ds = await run(`agent P {
+  tools: ["Read"]
+}
+agent C extends P {
+  tools: ["Read"]
+  tools: ["Read", "Write"]
+}
+`);
+    expect(ds.filter((d) => d.code === "tools-widened").map((d) => [d.line, d.column])).toEqual([[6, 3]]);
+  });
+
+  it("a child may not use a tool that only one of the parent's tools lines allows", async () => {
+    const src = (first: string, second: string) => `agent P {
+  tools: ${first}
+  tools: ${second}
+}
+agent C extends P {
+  tools: ["Write"]
+}
+`;
+    for (const [a, b] of [
+      [`["Read", "Write"]`, `["Read"]`],
+      [`["Read"]`, `["Read", "Write"]`],
+    ]) {
+      const ds = await run(src(a as string, b as string));
+      expect(ds.filter((d) => d.code === "tools-widened").map((d) => d.line)).toEqual([6]);
+    }
+  });
+});
+
+describe("checker unit, round 4 (merge of v0-lang: qualified case labels, decision 38)", () => {
+  const src = (cases: string) => `enum Verdict { approve, reject }
+program Q(v: Verdict) {
+  match v {
+${cases}
+  }
+}
+`;
+
+  it("qualified labels cover the enum", async () => {
+    expect(
+      await run(
+        src(`    Verdict.approve => { }
+    Verdict.reject => { }`),
+      ),
+    ).toEqual([]);
+    expect(
+      await run(
+        src(`    Verdict.approve => { }
+    reject => { }`),
+      ),
+    ).toEqual([]);
+  });
+
+  it("a missing value is still match-not-exhaustive with qualified labels", async () => {
+    expect(codes(await run(src(`    Verdict.approve => { }`)))).toEqual(["match-not-exhaustive"]);
+  });
+
+  it("a label qualified with another name, or an unknown value, is unknown-name", async () => {
+    expect(
+      codes(
+        await run(
+          src(`    Other.approve => { }
+    _ => { }`),
+        ),
+      ),
+    ).toEqual(["unknown-name"]);
+    expect(
+      codes(
+        await run(
+          src(`    Verdict.maybe => { }
+    _ => { }`),
+        ),
+      ),
+    ).toEqual(["unknown-name"]);
+  });
+});
