@@ -30,6 +30,13 @@ MCPs used: none.
 - `groupOrder` needs Vitest projects (Vitest 5.1.1 here supports `projects` and `sequence.groupOrder`).
 - A product fix in `src/` (the kill path) only if config and test cleanups are not enough.
 
+## As built (departures)
+- No `build` group: T01 scaffold and T02 build already build in throwaway copies (T24 `tests/support/build-copy.ts`). Instead the third project is `load` (groupOrder 2): T26's own `stability.test.ts`, alone and last. In the third verification `npm test` it ran next to the spawn-heavy T16/T24 files: a T16 child CLI exited 0xC0000142 (STATUS_DLL_INIT_FAILED, Windows out of process resources) and all three T26 child runs hung until killed at 150 s. `process` is groupOrder 0, `default` groupOrder 1.
+- The `process` list is 14 globs (the 7 `PROCESS_HEAVY` files plus T11 round1-verify, the rest of T23, T25 round1/round2-verify, integration-w6 exec-runner, unit runtime-exec, runtime-locks, t25-followups).
+- New `tests/support/processes.ts` (`removeDir`, `whenSpawned`, `firstDefined`, `descendantsOf`) instead of per-file code. T25 locks also waits (bounded, 15 s) for the CIM start-time query to answer; the assertion is unchanged.
+- No `src/` change: the exec timeout takes 1.4-1.6 s alone even with 23 spinners, so the overrun was contention, which the sequential group removes.
+- Cost: the `process` group runs alone first (about 100 s quiet, 165 s with another agent busy), so `npm test` is slower (see the commit for the measured times).
+
 ## Proof
 - T26 default check (`npx vitest run tests/acceptance/T26`) green 3 of 3, and `npm test` green 3 of 3 under real load (the T17 agent busy); one `T26_STRESS=1` run if time allows.
 - T26 guard (a) and (c) green: no assertion, title, skip or retry change.
