@@ -228,6 +228,23 @@ describe("WaveLog (std/sdlc.vis): one wave's record for its gate", () => {
     expect((fm.escalations as Record<string, unknown>[]).map((e) => e.status)).toEqual(["retried", "open"]);
   });
 
+  it("limit(max) names the wave (its number and tasks) and says the re-run limit was reached (decision 52)", async () => {
+    const root = project();
+    const r = await runVis(
+      root,
+      `import "std/sdlc.vis"
+program P() {
+  let log = new WaveLog(wave: ${WAVE}, tasks: "vis://Decomposer/d1/public/tasks.md")
+  return log.limit(max: 3)
+}
+`,
+    );
+    expect(r.code, r.out + r.err).toBe(0);
+    const msg = String(resultOf(r.out));
+    expect(msg).toMatch(/^Wave 1 of 1 \(T1, T2\)/);
+    expect(msg).toContain("the re-run limit of 3 was reached");
+  });
+
   it("refuses a task that is not in the wave", async () => {
     const root = project();
     const r = await runVis(

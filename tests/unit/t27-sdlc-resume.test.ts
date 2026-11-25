@@ -2,7 +2,7 @@
 // (the sequential `for wave` adds no path entry). A run of the 2-wave SDLC paused at the SECOND wave gate must
 // resume at that gate (same subject: wave 2's report), not at wave 1's. In-process CLI, fake driver, HumanGate
 // on a scripted stdin; `node --test` runs in the copied toy repo, so this file is in vitest's `process` project.
-import { cpSync, mkdtempSync, realpathSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
@@ -99,6 +99,62 @@ describe("resume at the second of two wave gates (same question id owner@[])", (
       const again = questions(second.out);
       expect(again).toHaveLength(1);
       expect(again[0]).toEqual(waves[1]);
+    },
+    T,
+  );
+});
+
+describe("decision 52: at most 3 `changes` re-runs per wave", () => {
+  it(
+    "a wave gate that always answers `changes` stops at the 4th with Rejected (exit 1), naming the wave and the limit",
+    async () => {
+      const prev = root;
+      root = realpathSync.native(mkdtempSync(join(tmpdir(), "t27 limit ")));
+      if (prev) rmSync(prev, { recursive: true, force: true });
+      cpSync(join(REPO, "std"), join(root, "std"), { recursive: true });
+      cpSync(join(REPO, "examples", "sdlc"), join(root, "examples", "sdlc"), { recursive: true });
+      const vis = join(root, "examples", "sdlc", "sdlc.vis");
+      const src = readFileSync(vis, "utf8");
+      const ask = "await approval(log.report(), by: owner,";
+      expect(src).toContain(ask);
+      writeFileSync(
+        vis,
+        src
+          .replace(
+            'let owner = new Gate(name: "owner")',
+            'let owner = new Gate(name: "owner")
+  let bot = new AutoGate(name: "bot", verdict: changes)',
+          )
+          .replace(ask, "await approval(log.report(), by: bot,"),
+        "utf8",
+      );
+      const r = await cli(
+        [
+          "run",
+          "examples/sdlc/sdlc.vis",
+          "--arg",
+          "idea=Add a slugify() helper",
+          "--arg",
+          "repo=examples/sdlc/toy-repo",
+          "--driver",
+          "fake",
+          "--fixtures",
+          "examples/sdlc/fixtures/pass",
+          "--bind",
+          "Gate=AutoGate",
+          "--bind",
+          "Escalator=FileEscalator",
+        ],
+        "",
+      );
+      expect(r.code, r.out + r.err).toBe(1);
+      expect(r.err).toMatch(/Rejected/);
+      expect(r.err).toMatch(/Wave 1 of 1 \(T1, T2\)/);
+      expect(r.err).toContain("the re-run limit of 3 was reached");
+      expect(r.out).not.toMatch(/^result:/m);
+      const runId = /^run: (\S+)/m.exec(r.out)?.[1] as string;
+      const run = JSON.parse(readFileSync(join(root, ".ultron", "runs", runId, "run.json"), "utf8"));
+      expect(run.status).toBe("failed");
     },
     T,
   );
