@@ -7,7 +7,7 @@ import { type ClassIR, compile, type ProgramIR } from "../../src/compiler/index.
 import { parseString } from "../../src/language/parse.js";
 import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
-import { execArgv, parseTimeout } from "../../src/runtime/program-exec.js";
+import { execRequest, parseTimeout } from "../../src/runtime/program-exec.js";
 import { deepEqual, ObjHandle, toData, VisionError } from "../../src/runtime/values.js";
 import type { SessionRunner } from "../../src/session/index.js";
 
