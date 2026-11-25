@@ -107,3 +107,24 @@ describe("TurnLock", () => {
     expect(order).toEqual(["a2", "a3"]);
   });
 });
+
+describe("runParallel stop", () => {
+  it("after an error that stops the loop, no more items start; running ones finish", async () => {
+    const started: number[] = [];
+    const out = await runParallel(
+      5,
+      2,
+      async (i) => {
+        started.push(i);
+        await turn();
+        if (i === 0) throw Object.assign(new Error("limit"), { kind: "UsageLimit" });
+        return i;
+      },
+      (e) => (e as { kind?: string }).kind === "UsageLimit",
+    );
+    expect(started).toEqual([0, 1]);
+    expect(out[1]).toEqual({ ok: true, value: 1 });
+    expect(out[0]?.ok).toBe(false);
+    expect(out.length).toBe(5);
+  });
+});
