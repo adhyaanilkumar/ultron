@@ -61,6 +61,8 @@ export interface RunProgramOptions {
   log?: (line: string) => void;
   /** T12 journal: sees every effect and may replay a recorded result instead of running it. */
   effects?: EffectHook;
+  /** T12: extra fields for the object.json of every object this run creates (`createdByRun`). */
+  objectStamp?: Record<string, unknown>;
 }
 
 /** One effect the program is about to perform (T12). `iteration` is the `parallel for` path (T13). */
@@ -577,6 +579,7 @@ class Interpreter {
         ...(e.factory !== undefined ? { factory: e.factory } : {}),
         ...(e.id !== undefined ? { id: e.id } : {}),
         ...(this.o.allowApiKey !== undefined ? { allowApiKey: this.o.allowApiKey } : {}),
+        ...(this.o.objectStamp !== undefined ? { extra: this.o.objectStamp } : {}),
       });
     } catch (err) {
       if (err instanceof ObjectError && err.code === "constructor-failed" && ctorError() !== undefined) {

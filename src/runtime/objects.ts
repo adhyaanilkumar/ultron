@@ -33,6 +33,8 @@ export interface NewObjectOptions {
   id?: string;
   runner: SessionRunner;
   allowApiKey?: boolean;
+  /** Extra object.json fields written with the first record (T12: `createdByRun`); never replace core fields. */
+  extra?: Record<string, unknown>;
 }
 
 export type ObjectErrorCode =
@@ -520,6 +522,7 @@ export async function newObject(o: NewObjectOptions): Promise<ObjectRef> {
     await writeFile(file, text, { encoding: "utf8", flag: "wx" });
   }
   const record: Record<string, unknown> = {
+    ...(isPlainObject(o.extra) ? JSON.parse(JSON.stringify(o.extra)) : {}),
     class: ir.name,
     id,
     package: ir.package,

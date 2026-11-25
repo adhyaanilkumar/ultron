@@ -68,12 +68,12 @@ export interface JournalEntry {
 }
 
 /** startRun: T11's options without runDir (derived from runId). */
-export interface RunOptions extends Omit<RunProgramOptions, "runDir" | "effects"> {
+export interface RunOptions extends Omit<RunProgramOptions, "runDir" | "effects" | "objectStamp"> {
   runId?: string;
 }
 
 /** resumeRun: args come from run.json, never from the caller. */
-export interface ResumeOptions extends Omit<RunProgramOptions, "runDir" | "args" | "effects"> {
+export interface ResumeOptions extends Omit<RunProgramOptions, "runDir" | "args" | "effects" | "objectStamp"> {
   runId: string;
 }
 
@@ -365,8 +365,9 @@ interface JournalContext {
   onCommit(): void;
   /** Seqs that replay skips (run.json `skip`). */
   skip: number[];
-  /** resumeRun: run.json createdAt; a live `new` may adopt an object this run made after it (lost line). */
-  adoptSince?: string;
+  runId: string;
+  /** resumeRun: a live `new` may adopt an object this run made (`createdByRun`) whose line was lost. */
+  adopt: boolean;
 }
 
 class Journal implements EffectHook {
@@ -602,15 +603,13 @@ class Journal implements EffectHook {
 
   /**
    * A crash can lose the line of a `new` that did complete. On resume, an object that this run made (created
-   * after run.json) is adopted when its object.json matches what the program asks for now: class, classHash,
+   * by this run, `createdByRun`) is adopted when its object.json matches what the program asks for now: class, classHash,
    * args and the chosen constructor. A mismatch fails closed. A folder marked failed, or a prompted constructor
    * that never finished (no session id; then marked failed here), is left to `newObject` (decision 29).
    */
   private adopt(e: Effect): ObjectRef | undefined {
-    const since = this.c.adoptSince;
     const a = e.args;
-    if (since === undefined || !isPlainObject(a) || typeof a.id !== "string" || !isPlainObject(a.args))
-      return undefined;
+    if (!this.c.adopt || !isPlainObject(a) || typeof a.id !== "string" || !isPlainObject(a.args)) return undefined;
     if (idProblem(a.id) || classNameProblem(e.key)) return undefined;
     const dir = join(resolve(this.c.root), ".agents", e.key, a.id);
     const file = join(dir, "object.json");
@@ -620,7 +619,7 @@ class Journal implements EffectHook {
     } catch {
       return undefined;
     }
-    if (!isPlainObject(o) || typeof o.createdAt !== "string" || o.createdAt < since) return undefined;
+    if (!isPlainObject(o)) return undefined;
     if (typeof o.failed === "string") return undefined;
     const name = `${e.key}/${a.id}`;
     const mismatch = (why: string): never =>
@@ -628,6 +627,11 @@ class Journal implements EffectHook {
         "diverged",
         `The object ${name} was made by this run, but its journal line was lost (a crash), and ${why}, so it is not adopted. Move .agents/${name} away or start a new run.`,
       );
+    if (o.createdByRun !== this.c.runId) {
+      mismatch(
+        `it was not made by this run (createdByRun is ${JSON.stringify(o.createdByRun ?? null)}, not ${this.c.runId})`,
+      );
+    }
     const ir = Object.hasOwn(this.c.classes, e.key) ? this.c.classes[e.key] : undefined;
     if (!ir) return mismatch(`class ${e.key} is not compiled`);
     if (o.class !== e.key || o.id !== a.id) mismatch("its object.json names another object");
@@ -650,6 +654,32 @@ class Journal implements EffectHook {
 }
 
 // ------------------------------------------------------------------ start and resume
+
+/**
+ * run.json `skip` is checked against the journal, never trusted: each seq must be a catchable error line that
+ * no `try` caught. Such an error ended a run, so it is either the journal's last effect line in its iteration
+ * path, or its effect was retried live right after it (same kind, key, object and input). Else `corrupt`.
+ */
+function checkSkip(skip: number[], entries: JournalEntry[]): void {
+  const fatal = (e: JournalEntry) => e.kind === "fault" || (e.error !== undefined && FATAL.has(e.error.kind));
+  for (const [i, seq] of skip.entries()) {
+    const bad = (why: string): never => {
+      throw new RunError("corrupt", `run.json skip names seq ${seq}, but ${why}; refusing to retry it.`);
+    };
+    if (i > 0 && seq <= (skip[i - 1] as number)) bad("the skip list is not in increasing order");
+    const e = entries[seq - 1] as JournalEntry;
+    if (!entries[seq - 1]) bad("the journal has no such line");
+    if (!e.error || fatal(e) || !isErrorKind(e.error.kind) || e.error.kind === "UsageLimit") {
+      bad("that line is not a catchable error");
+    }
+    const path = e.iteration.join(".");
+    const next = entries.slice(seq).find((x) => !fatal(x) && x.iteration.join(".") === path);
+    if (next === undefined) continue;
+    const retried =
+      next.kind === e.kind && next.key === e.key && next.object === e.object && next.inputHash === e.inputHash;
+    if (!retried) bad("the program went on after that error, so a `try` caught it");
+  }
+}
 
 interface Exec {
   o: Omit<RunProgramOptions, "runDir" | "args" | "effects">;
@@ -676,13 +706,20 @@ async function execute(x: Exec): Promise<RunOutcome> {
     committed: x.committed,
     onCommit: () => save({ status: "running", pending: x.record.pending }),
     skip: x.record.skip ?? [],
-    ...(x.committed ? {} : { adoptSince: x.record.createdAt }),
+    runId: x.runId,
+    adopt: !x.committed,
   });
   let value: unknown;
   let failure: unknown;
   let ok = false;
   try {
-    const r = await runProgram({ ...x.o, args: x.record.args, runDir: x.runDir, effects: j });
+    const r = await runProgram({
+      ...x.o,
+      args: x.record.args,
+      runDir: x.runDir,
+      effects: j,
+      objectStamp: { createdByRun: x.runId },
+    });
     value = r.value;
     ok = true;
   } catch (e) {
@@ -790,6 +827,7 @@ export async function resumeRun(o: ResumeOptions): Promise<RunOutcome> {
       );
     }
     const parsed = parseJournal(runDir);
+    checkSkip(record.skip ?? [], parsed.entries);
     const { runId: _id, args: _args, ...rest } = o as ResumeOptions & { args?: unknown };
     return await execute({ o: rest, runId, runDir, record, hash, parsed, committed: false });
   } finally {
