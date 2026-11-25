@@ -26,6 +26,8 @@ export class VisionError extends Error {
   call?: CallSite;
   /** What the failing step tried, for the Escalation round (set by `raise`). */
   did?: string;
+  /** A user `raise K(..)` of a kind programs may not raise becomes `Raised`; this keeps K (decision 39). */
+  raisedAs?: string;
   constructor(kind: VisionKind, message: string, errors: string[] = [], options?: { cause?: unknown }) {
     super(message, options);
     this.name = "VisionError";

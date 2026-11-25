@@ -4,16 +4,22 @@ import type { ClassIR } from "../compiler/index.js";
 import { errorsText, isValid } from "./ajv.js";
 import { hasNonFinite, ObjectError, type ObjectRef } from "./objects.js";
 
-/** What a native call knows about where it runs (T13, decision 37): its `parallel for` iteration path. */
-export interface NativeCallContext {
-  /** [i] inside a parallel for, [i, j] nested; absent outside any loop. */
+/**
+ * Where a native call happens (T13, T25, decision 37): the `parallel for` iteration path, outermost first. The
+ * interpreter always passes one (`[]` outside loops); a direct 4-arg `invoke` passes none, and natives read a
+ * missing path as `[]` (T13 helper proofs pin that the impl then sees no iteration).
+ */
+export interface NativeContext {
   iteration?: number[];
 }
+
+/** T13's name for the same context. */
+export type NativeCallContext = NativeContext;
 
 export type NativeImpl = (
   self: ObjectRef,
   args: Record<string, unknown>,
-  ctx?: NativeCallContext,
+  ctx: NativeContext,
 ) => unknown | Promise<unknown>;
 
 export class NativeRegistry {
@@ -40,7 +46,7 @@ export class NativeRegistry {
     self: ObjectRef,
     method: string,
     args: Record<string, unknown>,
-    ctx: NativeCallContext = {},
+    ctx: NativeContext = {},
   ): Promise<unknown> {
     const m = Object.hasOwn(classIr.methods, method) ? classIr.methods[method] : undefined;
     if (m?.native !== true) {
@@ -61,7 +67,7 @@ export class NativeRegistry {
           : errorsText(m.input);
       throw new ObjectError("bad-args", `Bad args for ${classIr.name}.${method}: ${why}.`);
     }
-    const result = await impl(self, args, ctx);
+    const result = await impl(self, args, Array.isArray(ctx?.iteration) ? { iteration: [...ctx.iteration] } : {});
     if (hasNonFinite(result) || !isValid(m.output, result)) {
       throw new ObjectError(
         "contract-violation",

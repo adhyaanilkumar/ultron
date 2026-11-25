@@ -21,6 +21,7 @@ import {
 import { dirname, join, resolve } from "node:path";
 import type { ClassIR } from "../compiler/index.js";
 import type { EscalationResult } from "../escalation/index.js";
+import { questionId } from "../std/natives.js";
 import { isValid } from "./ajv.js";
 import { asVision, type Effect, type EffectHook, type RunProgramOptions, runProgram } from "./interpreter.js";
 import { chooseConstructor, classHash, classNameProblem, idProblem, lockIsStale, type ObjectRef } from "./objects.js";
@@ -142,7 +143,8 @@ export function programHash(o: Pick<RunProgramOptions, "program" | "classes" | "
 
 /** Decision 37: the gate object plus the `parallel for` iteration path, `<objectId>@[i,j]` (shared with T13, T25). */
 export function gateQuestionId(gateId: string, iteration: number[]): string {
-  return `${gateId}@[${iteration.join(",")}]`;
+  // One format: T25's questionId (std/natives.ts), which HumanGate prints and the interpreter journals.
+  return questionId({ class: "", id: gateId }, iteration);
 }
 
 function newRunId(): string {

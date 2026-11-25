@@ -67,8 +67,10 @@ A failed run rejects with an `Error`. Errors from `raise` and from sessions carr
   that call. Push the result to `RunResult.escalations`. Then run the handler with `e` = `{kind, message}`
   and continue after the `try`. `return` inside `try` is not an error. `UsageLimit` is never retried or
   escalated: the run fails with `kind: "UsageLimit"` (pause, exit 75).
-- **raise**: `raise K(msg)` has `kind: K` when K is an `ErrorKind` (`Rejected`, `CommandFailed`, ...),
-  otherwise `kind: "Raised"`. The message holds `msg`.
+- **raise** (spec decision 34, corrected by T25): user code may raise only 3 kinds: `Rejected`,
+  `CommandFailed` and `Raised`. `raise K(msg)` with one of them has `kind: K`. Any other name (a runtime-only
+  kind like `UsageLimit`, or an unknown name) gives `kind: "Raised"` with `raisedAs: "K"` (decision 39, T25).
+  The message holds `msg`.
 - **exec** (program code only): `exec(cmd, cwd, timeout)` splits `cmd` on whitespace and spawns argv with **no
   shell**. Metacharacters reach the process as plain args. It writes stdout and stderr to a new
   `<runDir>/exec/<n>.log` and returns `{exitCode, log, durationMs}`, where `log` is an absolute path or a

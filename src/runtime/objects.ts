@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { hostname } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import type { ClassIR, ConstructorIR, StateIR } from "../compiler/index.js";
 import { classNameProblem, idProblem, MAX_ID_LENGTH, statePathProblem } from "../compiler/names.js";
@@ -13,8 +14,9 @@ import { canonical, foldKey } from "../guard/paths.js";
 import type { SessionCall, SessionResult, SessionRunner } from "../session/index.js";
 import { errorsText, isValid } from "./ajv.js";
 import { classHash } from "./classhash.js";
+import { processStartTime } from "./procs.js";
 
-export { classHash, classNameProblem, idProblem, MAX_ID_LENGTH };
+export { classHash, classNameProblem, idProblem, MAX_ID_LENGTH, processStartTime };
 
 export interface ObjectRef {
   class: string;
@@ -310,6 +312,28 @@ function pidAlive(pid: number): boolean {
 
 const olderThanGrace = (mtimeMs: number) => Date.now() - mtimeMs > LOCK_GRACE_MS;
 
+/** A live pid whose OS start time differs from the lock's `startedAt` by more than this is a reused pid. */
+export const START_TIME_TOLERANCE_MS = 2_000;
+
+export interface LockOwner {
+  pid: number;
+  createdAt: string;
+  /** This process's OS start time (ISO), so a later process with the same pid cannot hold the lock. */
+  startedAt: string;
+  host: string;
+}
+
+/**
+ * This process's start time from `process.uptime()` (process-wide, also inside worker threads, unlike
+ * `performance.timeOrigin`), so `new` never spawns an OS query for its own lock.
+ */
+const OWN_START = new Date(Math.round(Date.now() - process.uptime() * 1000)).toISOString();
+
+/** The `owner.json` that `new` writes into its lock (decision 41). */
+export async function lockOwner(): Promise<LockOwner> {
+  return { pid: process.pid, createdAt: new Date().toISOString(), startedAt: OWN_START, host: hostname() };
+}
+
 /**
  * `mkdir` the lock (EEXIST passes through), then write `owner.json` = {pid, createdAt} at once. A folder in
  * the middle of being deleted (Windows EPERM) is retried briefly.
@@ -325,7 +349,7 @@ async function makeLock(lock: string): Promise<void> {
     }
   }
   try {
-    await writeFile(join(lock, "owner.json"), json({ pid: process.pid, createdAt: new Date().toISOString() }), {
+    await writeFile(join(lock, "owner.json"), json(await lockOwner()), {
       encoding: "utf8",
       flag: "wx",
     });
@@ -336,9 +360,11 @@ async function makeLock(lock: string): Promise<void> {
 }
 
 /**
- * True when the lock folder exists and its owner is gone (T23): a valid pid that no process has, or no usable
- * pid and both the folder and owner.json older than LOCK_GRACE_MS. A live pid (any process, this one too)
- * holds the lock: a reused pid cannot be told apart in V0, so this fails closed.
+ * True when the lock folder exists and its owner is gone (T23, T25 decision 41). A `host` that is set and not
+ * this host: never stale (a pid means nothing here). Otherwise a valid pid that no process has is stale; a live
+ * pid whose OS start time differs from `startedAt` by more than START_TIME_TOLERANCE_MS is a reused pid, so
+ * stale at once; any other live pid (start time matching, missing or unreadable) holds the lock (fail closed).
+ * No usable pid: stale only when the folder and owner.json are older than LOCK_GRACE_MS.
  */
 export async function lockIsStale(lock: string): Promise<boolean> {
   let dirTime: number;
@@ -349,15 +375,27 @@ export async function lockIsStale(lock: string): Promise<boolean> {
   }
   const file = join(lock, "owner.json");
   let pid: unknown;
+  let startedAt: unknown;
   let fileTime: number | undefined;
   try {
     fileTime = (await lstat(file)).mtimeMs;
     const o: unknown = JSON.parse(await readFile(file, "utf8"));
-    if (isPlainObject(o)) pid = o.pid;
+    if (isPlainObject(o)) {
+      if (Object.hasOwn(o, "host") && o.host !== hostname()) return false;
+      pid = o.pid;
+      startedAt = o.startedAt;
+    }
   } catch {
     // missing or not JSON: no usable pid
   }
-  if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) return !pidAlive(pid);
+  if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) {
+    if (!pidAlive(pid)) return true;
+    const claimed = typeof startedAt === "string" ? Date.parse(startedAt) : Number.NaN;
+    if (!Number.isFinite(claimed)) return false;
+    // This process: its own start time, no OS query (racing `new` calls on one id stay fast).
+    const real = pid === process.pid ? Date.parse(OWN_START) : await processStartTime(pid);
+    return real !== undefined && Math.abs(real - claimed) > START_TIME_TOLERANCE_MS;
+  }
   return olderThanGrace(dirTime) && (fileTime === undefined || olderThanGrace(fileTime));
 }
 

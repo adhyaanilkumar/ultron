@@ -102,7 +102,9 @@ For:
     (parallel?='parallel')? 'for' item=Name 'in' coll=Path
     ('(' 'max' ':' max=INT ')')? body=Block;
 Match: 'match' subject=Expr '{' cases+=Case+ '}';
-Case: (value=Name | default?='_') '=>' body=Block;
+Case: (value=CaseLabel | default?='_') '=>' body=Block;
+// A case label is a bare enum value or a qualified one (`Verdict.approve`, decision 38).
+CaseLabel returns string: Name ('.' Name)?;
 Try:
     'try' ('(' 'rounds' ':' rounds=INT ')')? body=Block
     'escalate' '(' err=Name ')' 'to' target=Expr handler=Block?;
