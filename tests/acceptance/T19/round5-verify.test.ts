@@ -23,6 +23,16 @@ const SECRET = "tok-T19-r5-secret";
 const VARS = [TOKEN, KEY] as const;
 const win = process.platform === "win32";
 const NUL = String.fromCodePoint(0);
+/** Windows-only probe: env names are case-insensitive only there (a plain `it`, so T26's token guard holds). */
+function itWin(name: string, fn: () => void, timeout?: number): void {
+  it(
+    `${name}${win ? "" : " (Windows only: no-op here)"}`,
+    () => {
+      if (win) fn();
+    },
+    timeout,
+  );
+}
 const saved = new Map<string, { had: boolean; value: string | undefined }>();
 
 beforeEach(() => {
@@ -129,7 +139,7 @@ describe("T19 round 5: keys holding '=' that the child reads as a billing variab
     expect(refused(env)).toBe(true);
   });
 
-  it.runIf(win)("Windows: case variants with '=' are refused (lower, mixed, inherited)", () => {
+  itWin("Windows: case variants with '=' are refused (lower, mixed, inherited)", () => {
     for (const env of [
       { "anthropic_auth_token=": SECRET },
       { "Anthropic_Api_Key=x": "" },
@@ -159,7 +169,7 @@ describe("T19 round 5: a later key overriding an earlier one after the cut", () 
     });
   }
 
-  it.runIf(win)("Windows: blank lowercase exact plus uppercase 'NAME=' (child may keep the blank): refused", () => {
+  itWin("Windows: blank lowercase exact plus uppercase 'NAME=' (child may keep the blank): refused", () => {
     const env = { anthropic_auth_token: "", [`${TOKEN}=`]: SECRET };
     expect(refused(env)).toBe(true);
   });
@@ -183,29 +193,26 @@ describe("T19 round 5: '=' in process.env and across sources", () => {
     expect(refused({ [TOKEN]: "" })).toBe(true);
   });
 
-  it.runIf(win)(
-    "Windows: writing a '=' key to process.env is a no-op, so neither the child nor the guard sees it",
-    () => {
-      for (const k of [`${TOKEN}=`, `${TOKEN}=x`, "anthropic_auth_token="]) {
-        process.env[k] = SECRET;
-        try {
-          const r = spawnSync(
-            process.execPath,
-            ["-e", "process.stdout.write(String(process.env.ANTHROPIC_AUTH_TOKEN))"],
-            {
-              encoding: "utf8",
-              windowsHide: true,
-            },
-          );
-          expect(r.stdout).toBe("undefined");
-          expect(refused(undefined)).toBe(false);
-          expect(refused({})).toBe(false);
-        } finally {
-          delete process.env[k];
-        }
+  itWin("Windows: writing a '=' key to process.env is a no-op, so neither the child nor the guard sees it", () => {
+    for (const k of [`${TOKEN}=`, `${TOKEN}=x`, "anthropic_auth_token="]) {
+      process.env[k] = SECRET;
+      try {
+        const r = spawnSync(
+          process.execPath,
+          ["-e", "process.stdout.write(String(process.env.ANTHROPIC_AUTH_TOKEN))"],
+          {
+            encoding: "utf8",
+            windowsHide: true,
+          },
+        );
+        expect(r.stdout).toBe("undefined");
+        expect(refused(undefined)).toBe(false);
+        expect(refused({})).toBe(false);
+      } finally {
+        delete process.env[k];
       }
-    },
-  );
+    }
+  });
 });
 
 describe("T19 round 5: names the child never reads as a billing variable", () => {
@@ -247,25 +254,29 @@ describe("T19 round 5: NUL in a name or value: Node's spawn throws, so no child 
   }
 });
 
-describe.runIf(win)("T19 round 5: Windows case folding has no non-ASCII alias of a billing name", () => {
-  it("no BMP code point names the same variable as an ASCII letter, digit or '_' (so toUpperCase folding is enough)", () => {
-    const targets = "ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
-    const hits: string[] = [];
-    for (let cp = 0x80; cp <= 0xffff; cp++) {
-      if (cp >= 0xd800 && cp <= 0xdfff) continue;
-      const c = String.fromCodePoint(cp);
-      const name = `QZT19R5${c}`;
-      process.env[name] = "1";
-      try {
-        for (const t of targets) {
-          if (process.env[`QZT19R5${t}`] === "1" && c.toUpperCase() !== t) hits.push(`${cp.toString(16)}->${t}`);
+describe("T19 round 5: Windows case folding has no non-ASCII alias of a billing name", () => {
+  itWin(
+    "no BMP code point names the same variable as an ASCII letter, digit or '_' (so toUpperCase folding is enough)",
+    () => {
+      const targets = "ABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789";
+      const hits: string[] = [];
+      for (let cp = 0x80; cp <= 0xffff; cp++) {
+        if (cp >= 0xd800 && cp <= 0xdfff) continue;
+        const c = String.fromCodePoint(cp);
+        const name = `QZT19R5${c}`;
+        process.env[name] = "1";
+        try {
+          for (const t of targets) {
+            if (process.env[`QZT19R5${t}`] === "1" && c.toUpperCase() !== t) hits.push(`${cp.toString(16)}->${t}`);
+          }
+        } finally {
+          delete process.env[name];
         }
-      } finally {
-        delete process.env[name];
       }
-    }
-    expect(hits).toEqual([]);
-  }, 60_000);
+      expect(hits).toEqual([]);
+    },
+    60_000,
+  );
 });
 
 describe("T19 round 5: drivers and the opt-out with '=' shapes", () => {
