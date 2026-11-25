@@ -23,7 +23,7 @@ doc Escalation {
 }
 
 interface Gate {
-  approve(subject: ref<Doc>, ask: text) -> Decision
+  approve(subject: ref<Doc>, ask?: text) -> Decision
 }
 
 interface Escalator {
@@ -32,12 +32,12 @@ interface Escalator {
 
 agent HumanGate implements Gate {
   constructor(name: text)
-  native approve(subject: ref<Doc>, ask: text) -> Decision
+  native approve(subject: ref<Doc>, ask?: text) -> Decision
 }
 
 agent AutoGate implements Gate {
   constructor(name: text)
-  native approve(subject: ref<Doc>, ask: text) -> Decision
+  native approve(subject: ref<Doc>, ask?: text) -> Decision
 }
 
 agent JiraEscalator implements Escalator {
