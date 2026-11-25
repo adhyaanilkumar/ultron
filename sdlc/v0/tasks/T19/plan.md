@@ -35,3 +35,22 @@ Unit tests (`tests/unit/session/plan-guard.test.ts`): win32 case variants refuse
 Bug: `withPlanGuard` spread caller options into `assertPlanAuth` (`{ ...opts, env }`), so a caller could pass `{ platform: "linux" }` and switch off the win32 case-insensitive check.
 Fix (`src/session/plan-guard.ts`): remove `platform` from `AssertPlanAuthOptions`. `assertPlanAuth` reads only `allowApiKey` and `env` (destructured, extra keys ignored) and always uses `process.platform`. The platform seam is `assertPlanAuthOn(platform, opts)`, a test-only function in `plan-guard.ts` that the `src/session/index.ts` barrel does not re-export. `withPlanGuard` forwards `{ allowApiKey, env }` explicitly. Audit of other spreads in `src/session/`: `SdkDriver` already passes `{ allowApiKey, env }` explicitly; `FakeDriver` does not call the guard; `hooks.ts` spreads a hook input, not guard options.
 Unit tests: smuggled `platform` on `assertPlanAuth`, `withPlanGuard`, `SdkDriver` gives the host rule; existing win32/linux cases moved to `assertPlanAuthOn`.
+
+## Round 4 (owner reopened ESC-10, 2026-11-25; tester round 3 failed)
+Bug: on Windows the round-2 path read `Object.keys(options.env)` (own keys only), so a key inherited through the prototype (`Object.create({ ANTHROPIC_AUTH_TOKEN: "x" })`, any case) got past the check, yet Node's `spawn` copies env with `for...in` and the child sees it.
+Root cause: every round checked each env source separately with its own lookup rule (exact lookup, then own-key case fold), so each rule missed a way the child builds its env. Fix the model, not the next bypass.
+
+Fix (`src/session/plan-guard.ts`): one function, `effectiveChildEnv(sessionEnv, platform)`, builds the env the child can see, and the check reads only that view:
+1. Start from `process.env` (inherited by the child).
+2. Overlay `options.env`, enumerated with `for...in` (own and inherited enumerable keys, as Node's `child_process` copies them). A name present in `options.env` shadows the same name from `process.env`.
+3. On win32 names fold to upper case, so every case variant is the same variable. When one source holds several variants of a name, all their values are kept and any non-blank one refuses (which variant Node keeps depends on its sort; fail closed).
+Values convert like Node's spawn: `undefined` is dropped, anything else is `${value}` (so `null` counts as `"null"`); a value whose conversion throws counts as set.
+
+SDK check (installed `@anthropic-ai/claude-agent-sdk` 0.3.331, `sdk.mjs`): `query()` builds `Pt = I ? {...I} : {...process.env}` where `I` is `options.env`, i.e. it **replaces** `process.env` and keeps own keys only; the transport then passes that object to `spawn`. Our view is a superset of that (process.env stays visible unless shadowed; inherited keys count) and of a direct `spawn(…, { env })`. We keep the superset on purpose: decision 24 and the acceptance tests require `process.env` to be checked even when `options.env` is given, and a superset can only fail closed.
+Names live in one exported list, `PLAN_AUTH_VARS`; T21 appends `CLAUDE_CODE_USE_BEDROCK` etc. there. `allowApiKey === true` stays the only opt-out; the platform is always `process.platform` (`assertPlanAuthOn` stays test-only, not in the barrel).
+
+Unit tests first (`tests/unit/session/plan-guard.test.ts`): inherited exact and case-variant keys refused on win32, inherited exact key refused on linux, shadowing (blank in options.env hides process.env, same case only on linux), non-string values converted like Node (`null` refused, `undefined` dropped, throwing `toString` refused), withPlanGuard/SdkDriver send zero requests for an inherited key. Rerun all rounds' acceptance probes.
+
+Risks: a Proxy or getter whose value changes between our read and the SDK's read (needs hostile code in-process; out of scope, lesson T19-tester-4). Shadowing is a behaviour change: a blank token in `options.env` now hides a set one in `process.env`, which matches what the child receives.
+Proof: `npm run build`, `npm run lint`, `npm test`, `npm run test:stress`.
+MCPs used: none.
