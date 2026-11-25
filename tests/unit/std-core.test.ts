@@ -25,7 +25,12 @@ describe("std/core.vis ErrorKind", () => {
 
   it("covers every kind T10's session manager maps SDK subtypes to", () => {
     const kinds = core().schemas.types.ErrorKind?.enum as string[];
-    for (const s of ["error_max_turns", "error_max_budget_usd", "error_max_structured_output_retries", "error_during_execution"]) {
+    for (const s of [
+      "error_max_turns",
+      "error_max_budget_usd",
+      "error_max_structured_output_retries",
+      "error_during_execution",
+    ]) {
       expect(kinds).toContain(kindOfSubtype(s as Parameters<typeof kindOfSubtype>[0]));
     }
     for (const k of ["UsageLimit", "Stalled", "GuardViolation", "Rejected", "CommandFailed", "Raised"]) {
