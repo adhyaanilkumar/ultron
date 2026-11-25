@@ -16,8 +16,8 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
 | 6 | T11, T14, T23 | T09, T10 | 5 + 2 + 2 |
 | 7 | T12, T13, T16, T24, T25 | T11 | 4 + 3 + 2 + 1 + 2 |
-| 8 | T17 | T12–T16 | 5 |
-Total ≈ 70 h over 8 waves, 25 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
+| 8 | T17, T26 | T12–T16, T24 | 5 + 1.5 |
+Total ≈ 71.5 h over 8 waves, 26 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -47,6 +47,7 @@ Total ≈ 70 h over 8 waves, 25 tasks (T18–T20 added 2026-11-25 from wave 2 te
 | T23 | Command runner, stale locks, cross-process cost | T09, T10 | yes | 2 | |
 | T24 | Build tests never touch shared generated files | T01, T02 | yes | 1 | |
 | T25 | Wave 6 research follow-ups | T11, T14, T23 | yes | 2 | |
+| T26 | Process-heavy tests stable under load | T24 | yes | 1.5 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -135,6 +136,7 @@ Also (decision 40): `--max-steps` and `--max-depth` flags.
 - `--allow-api-key`, `--bind`, `--driver fake --fixtures` reach the runtime. *verify_with: vitest*
 
 ### T17 — SDLC as a Vision program (V0 proof)
+Also (wave 7 review): add `Escalator`, `FileEscalator`, `JiraEscalator` declarations to `std/core.vis` (spec §5.1) so `bind Escalator to ...` works. Runs on the fake driver without T03 (ESC-11). Resolve the §3.6 example's loose ends (`lastError` is undefined; `await approval(wave, ...)` passes a non-doc) and record the fix in the spec.
 `std/sdlc.vis`, `examples/sdlc/sdlc.vis`, plain-JS `toy-repo` with `node --test` (decision 21), fixtures for a pass run and a 3-round failure run.
 - SDLC e2e row of §6.2: pass run exits 0; failure run exits 3 with one escalation. *verify_with: cli-output*
 - A wave's tasks run through `parallel for` on the fake driver. *verify_with: vitest*
@@ -185,3 +187,8 @@ T01/T02 tests run `npm run build` inside the suite, which regenerates `src/langu
 (1) Qualified enum values `Verdict.approve`; an ambiguous bare enum name is a `ProgramError` naming both meanings. (2) A user raise mapped to `Raised` keeps `raisedAs: <original>`; T11's README is corrected to the 3 allowed kinds. (3) Gates print a stable question id (gate object + iteration path from the interpreter) and expose it for the journal (T12 records it); on a TTY, lines typed before the question is printed are dropped. (4) A `doc` schema for the decision `.md` files gates write. (5) Lock `owner.json` adds process start time and host; reclaim only when pid, start time and host all show the owner is gone. (6) The tree kill snapshots descendants by parent pid before `taskkill`.
 - Each item has an acceptance test; all T11, T14 and T23 tests still pass. *verify_with: vitest*
 - A reused pid (same pid, different start time) no longer holds a lock. *verify_with: vitest*
+
+### T26 — Process-heavy tests stable under load (from wave 7 review, 2026-11-25)
+Exec-timeout, tree-kill, crash-probe and temp-dir tests (T11, T23, T25, T24) fail about one full run in three under load, then pass alone. Put process-heavy suites in their own sequential Vitest group, replace fixed waits and timeouts with explicit signals, and retry temp-dir deletes on `EBUSY`/`EPERM` with a short bounded backoff. Never weaken an assertion.
+- Ten full `npm test` runs in a row pass. *verify_with: vitest*
+- No acceptance assertion is removed or loosened (diff reviewed by the tester). *verify_with: vitest*

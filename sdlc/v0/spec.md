@@ -704,6 +704,10 @@ Total ≈ 22 h.
 39. When a user `raise` is mapped to `Raised`, the original kind name is kept in its own field (`raisedAs`), not only in the message (owner, 2026-11-25). Task T25.
 40. CLI flags `--max-steps` and `--max-depth` set the interpreter limits (owner, 2026-11-25). Task T16.
 41. Lock `owner.json` records the process start time and host, so a reused pid cannot hold a stale lock; the tree kill snapshots all descendants (by parent pid) before `taskkill`, so fewer orphans survive. Job objects stay deferred (owner, 2026-11-25). Task T25.
+42. Resume rules (owner, 2026-11-25): source changes are accepted only when resuming a run that failed on a program bug, and only if no recorded effect before the failure changes; a paused run refuses any change. An uncaught failed effect is retried live on resume (checked against the journal); a `new` whose journal line was lost adopts the object only when this run created it (`createdByRun`) and class, classHash, args and ctor match. Task T12.
+43. Loop rules (owner, 2026-11-25): when iterations fail, the loop waits for all of them, then raises the lowest-index failure; each `parallel for` has its own cap (default 3); calls on one object take turns; a `UsageLimit` stops new iterations run-wide and the run pauses; a bad `max` is a `ProgramError`. Task T13.
+44. CLI rules (owner, 2026-11-25): usage errors and bad flag values exit 2; a missing or unknown program arg or run id exits 1; special characters in `result:` print as JSON unicode escapes; each file keeps its own package; duplicate type, enum, doc or interface names across files are compile errors. Task T16.
+45. Build tests run in temporary copies inside the gitignored `.t24-build/`, never in the working tree and never through a junction (owner, 2026-11-25). Task T24.
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.
