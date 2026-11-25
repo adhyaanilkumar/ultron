@@ -24,6 +24,7 @@ export interface CheckDiagnostic {
  */
 export type CheckFn = (ast: Module, file: string) => CheckDiagnostic[];
 
+export const STD_PACKAGE = "std";
 export const CORE_PATH = fileURLToPath(new URL("../../std/core.vis", import.meta.url));
 const BOM = String.fromCodePoint(0xfeff);
 
@@ -156,7 +157,8 @@ export async function loadProject(root: string, file: string, check?: CheckFn): 
   const own = sources[sources.length - 1] as Source;
 
   const modules = [coreAst.ast as Module, ...sources.map((s) => s.ast)];
-  const result = compileModules(modules, { root });
+  // std/core.vis lives outside the project; its classes keep their own package, "std".
+  const result = compileModules(modules, { root, modulePackage: (m) => (m === modules[0] ? STD_PACKAGE : undefined) });
   for (const d of result.diagnostics) {
     const about = d.name ? ` (${d.name})` : "";
     add(d.severity, `${file}: ${d.severity}: ${d.message}${about} [${d.code}]`);

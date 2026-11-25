@@ -5,6 +5,7 @@ import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import type { Module } from "../language/generated/ast.js";
 import { ClassCompiler } from "./classes.js";
 import { cardOf, contractOf } from "./contract.js";
+import { checkDuplicates } from "./duplicates.js";
 import type { AgentCard, ClassIR, CompileDiagnostic, Contract, ProgramIR } from "./ir.js";
 import { compileProgram, Diagnostics } from "./program.js";
 
@@ -19,6 +20,11 @@ export interface CompileOptions {
   root?: string;
   /** Explicit package for a module without a `package` line; wins over `root`. */
   package?: string;
+  /**
+   * For a module set (`compileModules`): a fixed package for some modules (T16 gives `std/core.vis` "std").
+   * Undefined for a module means its own `package` line, else its folder relative to `root`.
+   */
+  modulePackage?: (module: Module) => string | undefined;
 }
 
 export interface CompileResult {
@@ -37,8 +43,25 @@ export function compile(module: Module, options: CompileOptions = {}): CompileRe
   const diags = new Diagnostics();
   const result: CompileResult = { classes: [], contracts: {}, cards: {}, diagnostics: diags.list };
   try {
-    const pkg = packageOf(module, options, diags);
-    result.classes = new ClassCompiler(module, pkg, diags).all();
+    checkDuplicates(module, diags);
+    // Each declaration takes the package of the module it was written in (spec 3.1), so an imported class keeps
+    // its own package and `protected` stays per package (decision 19).
+    const packages = new Map<Module, string>();
+    const pkgOf = (m: Module): string => {
+      let pkg = packages.get(m);
+      if (pkg === undefined) {
+        pkg = options.modulePackage?.(m) ?? packageOf(m, options, diags);
+        packages.set(m, pkg);
+      }
+      return pkg;
+    };
+    const ownerOf = (decl: Module["decls"][number]): Module => {
+      const c = decl.$container as Module | undefined;
+      return c && c.$type === "Module" ? c : module;
+    };
+    result.classes = new ClassCompiler(module, pkgOf(SETS.has(module) ? lastOf(module) : module), diags, (agent) =>
+      pkgOf(ownerOf(agent)),
+    ).all();
     for (const ir of result.classes) {
       if (!ir.instantiable) continue;
       result.contracts[ir.name] = contractOf(ir);
@@ -65,13 +88,22 @@ export function moduleSet(modules: readonly Module[]): Module {
   const main = modules[modules.length - 1];
   if (!main) throw new Error("moduleSet needs at least one module");
   if (modules.length === 1) return main;
-  return {
+  const view = {
     $type: "Module",
     ...(main.pkg !== undefined ? { pkg: main.pkg } : {}),
     imports: [],
     decls: modules.flatMap((m) => m.decls),
     $document: main.$document,
   } as unknown as Module;
+  SETS.set(view, main);
+  return view;
+}
+
+/** Module-set views and their main module: a view has no package of its own, each decl uses its module's. */
+const SETS = new WeakMap<Module, Module>();
+
+function lastOf(view: Module): Module {
+  return SETS.get(view) ?? view;
 }
 
 /** `compile` over `moduleSet(modules)`. */

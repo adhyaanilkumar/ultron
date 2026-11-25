@@ -33,18 +33,14 @@ export class ClassCompiler {
     private readonly module: Module,
     private readonly pkg: string,
     private readonly diags: Diagnostics,
+    /** The package of each agent's own module (a module set); default: `pkg` for every agent. */
+    private readonly pkgOf?: (agent: Agent) => string,
   ) {
     const fileNames = new Map<string, string>();
     for (const decl of module.decls) {
       if (decl.$type === "Agent") {
-        if (this.agents.has(decl.name)) {
-          diags.error(
-            "duplicate-class",
-            `Class ${decl.name} is declared more than once; the first is used.`,
-            decl.name,
-          );
-          continue;
-        }
+        // A second class of the same name is reported (with both places) by compile's checkDuplicates.
+        if (this.agents.has(decl.name)) continue;
         // Build files are named after the class, and Windows file names ignore case.
         const other = fileNames.get(decl.name.toLowerCase());
         if (other !== undefined) {
@@ -108,7 +104,7 @@ export class ClassCompiler {
 
     const ir: ClassIR = {
       name,
-      package: this.pkg,
+      package: this.pkgOf ? this.pkgOf(agent) : this.pkg,
       abstract: agent.abstract,
       instantiable: !agent.abstract,
       chain: [...(base?.chain ?? []), name],
