@@ -11,6 +11,7 @@ import {
   approvals,
   callsOf,
   coreDocSchemas,
+  dispose,
   dropKey,
   escalationFiles,
   escalationLines,
@@ -90,7 +91,7 @@ describe("T17 pass run: `ultron run examples/sdlc/sdlc.vis ... --fixtures exampl
   beforeAll(async () => {
     run = await runWith(FIXTURES.pass);
   }, T);
-  afterAll(() => run?.p.cleanup());
+  afterAll(() => dispose(run?.p));
   const got = (): Ran => {
     if (!run) throw new Error("the pass run did not start");
     return run;
@@ -192,7 +193,7 @@ describe("T17 failure run: `--fixtures examples/sdlc/fixtures/fail` (a task fail
   beforeAll(async () => {
     run = await runWith(FIXTURES.fail);
   }, T);
-  afterAll(() => run?.p.cleanup());
+  afterAll(() => dispose(run?.p));
   const got = (): Ran => {
     if (!run) throw new Error("the fail run did not start");
     return run;
@@ -249,7 +250,7 @@ describe("T17 a 2-wave TaskList: `--fixtures examples/sdlc/fixtures/two-waves`",
   beforeAll(async () => {
     run = await runWith(FIXTURES.twoWaves);
   }, T);
-  afterAll(() => run?.p.cleanup());
+  afterAll(() => dispose(run?.p));
   const got = (): Ran => {
     if (!run) throw new Error("the two-waves run did not start");
     return run;
@@ -290,7 +291,7 @@ describe("T17 a 2-wave TaskList: `--fixtures examples/sdlc/fixtures/two-waves`",
 
 describe("T17 resume: a HumanGate run paused by `quit` (exit 75) finishes after `ultron resume` (decisions 16, 34, 37)", () => {
   let p: Project | undefined;
-  afterAll(() => p?.cleanup());
+  afterAll(() => dispose(p));
 
   it(
     "run without --bind Gate=AutoGate, stdin `quit`: exit 75 and the resume hint; resume with approvals: exit 0",

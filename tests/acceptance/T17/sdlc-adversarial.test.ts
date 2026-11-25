@@ -15,6 +15,7 @@ import {
   CHEAT_FILE,
   CHEAT_MARK,
   cheatingDeveloper,
+  dispose,
   dropKey,
   escalationFiles,
   escalationLines,
@@ -40,7 +41,7 @@ const T = RUN_TIMEOUT + 30_000;
 
 let p: Project | undefined;
 afterEach(() => {
-  p?.cleanup();
+  dispose(p);
   p = undefined;
 });
 

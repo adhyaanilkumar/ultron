@@ -507,3 +507,16 @@ export function write(abs: string, text: string): string {
   writeFileSync(abs, text, "utf8");
   return abs;
 }
+
+/**
+ * Deletes a project's temp dir, ignoring Windows EBUSY/EPERM: under full-suite load a child's handle on the dir may
+ * not be closed yet (seen in T17 round 3 runs). A leaked temp dir is harmless; a failed hook would fail the suite.
+ */
+export function dispose(p: { cleanup(): void } | undefined): void {
+  try {
+    p?.cleanup();
+  } catch (e) {
+    const code = (e as { code?: unknown }).code;
+    if (code !== "EBUSY" && code !== "EPERM" && code !== "ENOTEMPTY") throw e;
+  }
+}

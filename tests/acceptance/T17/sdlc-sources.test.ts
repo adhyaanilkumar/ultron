@@ -13,6 +13,7 @@ import type { Project } from "../T16/helpers.js";
 import { makeProject } from "../T16/helpers.js";
 import {
   acceptanceDir,
+  dispose,
   escalationFiles,
   escalationLines,
   FIXTURES,
@@ -40,7 +41,7 @@ const T = 120_000;
 
 let p: Project | undefined;
 afterEach(() => {
-  p?.cleanup();
+  dispose(p);
   p = undefined;
 });
 

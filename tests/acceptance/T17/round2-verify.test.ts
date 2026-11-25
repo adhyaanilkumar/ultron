@@ -229,9 +229,32 @@ program P(doc: ref<Doc>) {
   );
 });
 
-describe("T17 r2: owner decisions (not failures)", () => {
-  // A Developer can defeat `node --test <files>` from production code: `process.exit(0)` at require time ends the
-  // test file's subprocess with 0 before any test runs, and Node counts that file as passing (checked by hand on
-  // Node 22). Making exec count passed tests per file would close it. Left to the owner.
-  it.todo("OWNER: a Developer whose src calls process.exit(0) must not pass the task");
+// Round 3: this was an `it.todo` (owner decision) in round 2. Decision 50 (node --test verdict) settled it, so it
+// is now a real test.
+describe("T17 r2/r3: a Developer can't pass by exiting early (decision 50)", () => {
+  it(
+    "Developer.build writes `process.exit(0)` as the code: node --test exits 0 but runs no test, so exit 3",
+    async () => {
+      p = makeSdlcProject();
+      const proj = p;
+      const fx = readFixtures(join(proj.root, ...FIXTURES.pass.split("/")));
+      let n = 0;
+      for (const call of fx["Developer.build"] ?? []) {
+        for (const s of call) {
+          const abs = stepTarget(proj.root, "Developer", s);
+          if (abs && "tool" in s && s.tool === "Write" && isInside(abs, join(toyRepo(proj.root), "src"))) {
+            s.input.content = "process.exit(0);\n";
+            n++;
+          }
+        }
+      }
+      expect(n).toBeGreaterThan(0);
+      const r = await sdlcRun(proj, { fixtures: writeFixtures(proj.root, "t17-fixtures/exit0", fx) });
+      expect(r.code, show(r)).toBe(3);
+      const kinds = kindsOf(proj.root, r.stdout);
+      expect(kinds.length).toBeGreaterThan(0);
+      for (const k of kinds) expect(k).toBe("CommandFailed");
+    },
+    T,
+  );
 });
