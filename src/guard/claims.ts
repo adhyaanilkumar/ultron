@@ -25,6 +25,15 @@ export class WriteClaims {
     return h ? [...h] : undefined;
   }
 
+  /** The keys held by exactly `path` (T17: the journal records them per effect so resume can claim them again). */
+  heldBy(path: IterationPath): string[] {
+    const out: string[] = [];
+    for (const [key, h] of this.holders) {
+      if (h.length === path.length && h.every((x, i) => x === path[i])) out.push(key);
+    }
+    return out;
+  }
+
   /**
    * A write of `key` by iteration `path`. Returns null when allowed (claiming it, or moving the claim to the
    * deeper of two related paths), or the conflicting holder's path. An empty path never claims.

@@ -95,7 +95,13 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
     for (const d of parsed.diagnostics) add(d.severity, `${abs}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
     if (parsed.diagnostics.some((d) => d.severity === "error")) failed = true;
     for (const imp of parsed.ast.imports ?? []) {
-      const c = canonical(dirname(abs), imp.path);
+      // Relative to the importing file; when no such file exists, relative to the project root (T17, decision 49:
+      // `import "std/sdlc.vis"` from examples/sdlc/sdlc.vis finds <root>/std/sdlc.vis).
+      let c = canonical(dirname(abs), imp.path);
+      if (c.ok && !isFile(c.abs)) {
+        const fromRoot = canonical(root, imp.path);
+        if (fromRoot.ok && isFile(fromRoot.abs)) c = fromRoot;
+      }
       const where = `${abs}: error: import ${JSON.stringify(imp.path)}`;
       if (!c.ok) {
         add("error", `${where}: ${c.reason} [import-path]`);
@@ -133,6 +139,14 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
   const main = canonical(root, file);
   visit(file, readText(file), main.ok ? main.key : foldKey(file));
   return failed ? undefined : order;
+}
+
+function isFile(p: string): boolean {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
 }
 
 function readText(file: string): string {

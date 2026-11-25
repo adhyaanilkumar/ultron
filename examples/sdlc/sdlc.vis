@@ -1,4 +1,4 @@
-import "std/sdlc.vis"     // doc Intent, Spec, TaskList (waves of Task), Plan, Review; interface Revisable
+import "std/sdlc.vis"     // doc Intent, Spec, TaskList (waves of Task), Plan; type Review; interface Revisable
 
 abstract agent Stage implements Revisable {
   model: "sonnet"
@@ -28,27 +28,29 @@ agent Decomposer extends Stage {
   public state tasks: TaskList at "tasks.md"
   constructor(spec: ref<Spec>) """Your input is {{spec}}."""
   split() -> TaskList ensures valid(tasks)
-    """Split the spec into at most 12 tasks grouped into dependency waves."""
+    """Split the spec into at most 12 tasks grouped into dependency waves. Name each task's test files under tests/."""
 }
 
 agent Tester extends Stage {
   workspace: "write"
   commands: { test: "node --test" }              // exposed as the tool mcp__ultron__run(name: "test")
-  constructor(task: Task, repo: uri) """Task {{task}} in repo {{repo}}."""
+  constructor(task: Task, repo: text) """Task {{task}} in repo {{repo}}."""
   writeTests() -> Review """Write failing tests for each acceptance criterion. Run them; they must fail."""
 }
 
 agent Developer extends Stage {
-  workspace: "write"
+  // The repo is writable except the tester's acceptance tests (spec 4 Workspace row, decision 22).
+  workspace: { write: ["**"], deny: ["**/tests/acceptance/**"] }
   commands: { test: "node --test" }
   public state plan: Plan at "plan.md"
-  constructor(task: Task, repo: uri) """Task {{task}} in repo {{repo}}."""
+  constructor(task: Task, repo: text) """Task {{task}} in repo {{repo}}."""
   planWork() -> Plan ensures valid(plan) """Write plan.md: files, order, risks, proof."""
   build(lastError: text) -> Review
     """Implement the plan until the tests pass. Never edit the tests. Previous failure: {{lastError}}"""
 }
 
-program Sdlc(idea: text, repo: uri) {
+// `repo` is a path relative to the project root (where `ultron run` starts), so it is text, not a uri.
+program Sdlc(idea: text, repo: text) {
   bind Gate to HumanGate
   bind Escalator to JiraEscalator
 
@@ -75,15 +77,23 @@ program Sdlc(idea: text, repo: uri) {
   for wave in tasks.waves {
     parallel for t in wave.tasks (max: 3) {        // a wave's tasks run in parallel (§4.1)
       try (rounds: 3) {
+        // The try sets `round` and `lastError` in its block: "" in round 1, then the previous round's error.
         let tester = new Tester(task: t, repo: repo)
         tester.writeTests()
         let dev = new Developer(task: t, repo: repo)
         gated(stage: dev, out: dev.planWork(), by: owner)
         dev.build(lastError: lastError)
-        let r = exec(cmd: "node --test", cwd: repo, timeout: "20m")   // only this run counts (L10)
-        if r.exitCode != 0 { raise CommandFailed(r.log) }
+        // Only this run counts (L10). The command is the program's; the task only narrows it to its own test
+        // files, and exec refuses any file outside the repo's tests/ folder.
+        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests,
+                     report: "node-test", timeout: "20m")
+        // A pass needs exit 0 and a TAP summary with at least one real test and no failure (decision 50).
+        if not r.passed { raise CommandFailed(r.log) }
       } escalate (e) to jira
     }
-    await approval(wave, by: owner, ask: "Wave done. Continue?")
+    // A gate's subject is a doc ref, so the wave gate asks about the TaskList.
+    let w = await approval(tasks, by: owner, ask: "Wave done. Continue?")
+    if w.verdict != approve { raise Rejected(w.comment) }
   }
+  return tasks
 }
