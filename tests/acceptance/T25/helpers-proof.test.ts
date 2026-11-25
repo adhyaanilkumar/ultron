@@ -38,10 +38,10 @@ describe("T25 proof: the test programs", () => {
     });
   }
 
-  it("the qualified match case labels do not parse yet (T25 must extend the grammar's Case rule)", () => {
+  it("the qualified match case labels parse (round 1: T25 extended the grammar's Case rule)", () => {
     for (const src of Object.values(NEEDS_GRAMMAR)) {
       const { diagnostics } = parseString(`${DECLS}\n${CHOICE}\n${src}`, "t25.vis");
-      expect(diagnostics.length).toBeGreaterThan(0);
+      expect(diagnostics).toEqual([]);
     }
   });
 
