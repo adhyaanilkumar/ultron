@@ -8,8 +8,9 @@ Reads: `sdlc/v0/tasks.md` T14; `sdlc/v0/spec.md` §3.3, §3.5, §4 (Gates, Nativ
 | `std/core.vis` | `Verdict`, `ErrorKind` (exactly T15's `ERROR_KINDS`), `Doc`, `Decision` (a `type`), `EscalationRound`, `Escalation` (doc, matches `writeEscalationDoc` + `issue?`), `interface Gate`, `HumanGate` and `AutoGate` with `native approve` and prompt-less constructors |
 | `src/std/natives.ts` | `EXIT_PAUSED`, `GatePaused`, `GateOptions`, `registerGates(registry, options)`; HumanGate and AutoGate implementations |
 | `src/std/lines.ts` | `LineReader`: one buffered line reader per input stream (WeakMap), paused mode (`readable` + `read()`), never left flowing |
+| `src/std/queue.ts` | Round 2: `QuestionQueue`, one FIFO queue per input stream (WeakMap), so concurrent HumanGate calls (`parallel for`) ask one at a time |
 | `src/std/text.ts` | `cleanText` (drops every code point lint-chars forbids, keeps TAB), `hasBadChars`, YAML double-quoted emitter that never writes `\u` escape text |
-| `tests/unit/std-core.test.ts`, `tests/unit/std-lines.test.ts`, `tests/unit/std-text.test.ts`, `tests/unit/std-gates.test.ts` | Developer unit tests (TDD), including `ErrorKind` == `ERROR_KINDS` (T15) and T10's `SessionError` kinds |
+| `tests/unit/std-core.test.ts`, `tests/unit/std-lines.test.ts`, `tests/unit/std-text.test.ts`, `tests/unit/std-gates.test.ts`, `tests/unit/std-queue.test.ts` | Developer unit tests (TDD), including `ErrorKind` == `ERROR_KINDS` (T15) and T10's `SessionError` kinds |
 
 ## Design
 - HumanGate, per call:
@@ -19,6 +20,8 @@ Reads: `sdlc/v0/tasks.md` T14; `sdlc/v0/spec.md` §3.3, §3.5, §4 (Gates, Nativ
   4. `sendBack`: the next non-empty, clean line is `to` (EOF there pauses). Then one line is the comment (EOF: `""`), cleaned (bad characters dropped, tab kept).
   5. Write `<gate dir>/public/decisions/decision-<time>-<hex>.md` (flag `wx`): frontmatter written by hand as double-quoted YAML (backslash as `\x5C`, so no `\u` text), body naming the cleaned subject. Then return `{verdict, comment}` (+ `to` for sendBack).
   6. EOF before a verdict, `quit`, or `signal` abort: reject `GatePaused` (exitCode 75, `subject`, `ask`); no doc. No timeout of its own.
+- Round 2 (tester `round1-verify.test.ts`): `HumanGate.approve` first takes its turn in the stream's `QuestionQueue` (FIFO); only the call holding the turn prints and reads, so typed-ahead answers go to questions in order and prompts never interleave. A pause (quit, EOF, abort, stdin error) releases the turn with `paused`: every queued call is refused with `GatePaused` without printing or reading, and unread lines stay in the shared reader for the next call (resume). An abort while queued pauses that call only. A later call after a pause works normally.
+- No line-size cap (advisory, declined): the round-0 test needs a 200,000-char comment and the round-1 advisory test keeps an 8 MB comment whole, so a 64 KB cap would fail both. The reader joins parts only at LF, so memory is linear in the line.
 - `LineReader`: keeps leftover bytes per stream across calls (WeakMap), splits on LF (strips one CR), decodes each line as UTF-8 (invalid bytes become U+FFFD, a bad character). It attaches `readable`/`end`/`error` only while waiting, removes them after each line and calls `pause()`, so `readableFlowing` is never `true` and stdin can let the process exit. EOF is remembered (`readableEnded` checked too), so a reader made after `end` never hangs.
 - AutoGate:
   - `object.json` `args.verdict` set: must be a Verdict, else throw (never returned).
@@ -39,5 +42,6 @@ None.
 
 ## Risks
 - A configured `AutoGate(verdict: sendBack)` returns sendBack without `to` (the contract has no `to` arg).
-- The per-stream buffer is in-process memory: a single line with no LF is buffered whole (no size cap).
+- The per-stream buffer is in-process memory: a single line with no LF is buffered whole (no size cap, see Design).
+- A pause of one queued gate pauses all calls queued on that stdin, including ones in other `parallel for` iterations; resume re-asks each.
 - `Escalator`/`FileEscalator`/`JiraEscalator` declarations (spec 5.1) are not in `core.vis` yet; T11/T15 own their Vision shape.

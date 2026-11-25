@@ -13,6 +13,7 @@ import { parseState } from "../guard/docparse.js";
 import type { NativeRegistry } from "../runtime/natives.js";
 import { classNameProblem, idProblem, type ObjectRef } from "../runtime/objects.js";
 import { InputAborted, lineReader } from "./lines.js";
+import { QueueDrained, questionQueue } from "./queue.js";
 import { cleanText, hasBadChars, yamlString } from "./text.js";
 
 /** `ultron run` exit code for a paused run (spec 5.5). */
@@ -124,7 +125,32 @@ function stamp(): string {
   return `${iso}-${randomBytes(4).toString("hex")}`;
 }
 
+/**
+ * Waits for this stream's turn (one question at a time, FIFO), asks, and gives the turn back. A pause also
+ * pauses every call still queued on the stream, so none of them reads an answer meant for a later run.
+ */
 async function humanApprove(o: GateOptions, self: ObjectRef, args: Record<string, unknown>): Promise<Decision> {
+  const subject = str(args.subject) ?? "";
+  const ask = str(args.ask);
+  const queue = questionQueue(o.input ?? process.stdin);
+  try {
+    await queue.acquire(o.signal);
+  } catch (e) {
+    const why = e instanceof QueueDrained ? "an earlier question paused the run" : "the run was stopped";
+    throw new GatePaused(subject, ask, why);
+  }
+  let paused = false;
+  try {
+    return await humanAsk(o, self, args);
+  } catch (e) {
+    paused = e instanceof GatePaused;
+    throw e;
+  } finally {
+    queue.release(paused);
+  }
+}
+
+async function humanAsk(o: GateOptions, self: ObjectRef, args: Record<string, unknown>): Promise<Decision> {
   const subject = str(args.subject) ?? "";
   const ask = str(args.ask);
   const signal = o.signal;
