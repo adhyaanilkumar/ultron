@@ -17,7 +17,8 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 6 | T11, T14, T23 | T09, T10 | 5 + 2 + 2 |
 | 7 | T12, T13, T16, T24, T25 | T11 | 4 + 3 + 2 + 1 + 2 |
 | 8 | T17, T26 | T12–T16, T24 | 5 + 1.5 |
-Total ≈ 71.5 h over 8 waves, 26 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
+| 9 | T19 (round 4), T27 | T17 | 1 + 2 |
+Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -40,7 +41,7 @@ Total ≈ 71.5 h over 8 waves, 26 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T16 | CLI | T11 | yes | 2 | |
 | T17 | SDLC as a Vision program (V0 proof) | T12, T13, T14, T15, T16 | no (the demo) | 5 | |
 | T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
-| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds, 2026-11-25) |
+| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds, 2026-11-25; owner reopened for a fresh round 4 in wave 9) |
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
 | T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
@@ -48,6 +49,7 @@ Total ≈ 71.5 h over 8 waves, 26 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T24 | Build tests never touch shared generated files | T01, T02 | yes | 1 | |
 | T25 | Wave 6 research follow-ups | T11, T14, T23 | yes | 2 | |
 | T26 | Process-heavy tests stable under load | T24 | yes | 1.5 | |
+| T27 | Wave gate shows escalations; `changes` re-runs them | T17 | yes | 2 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -192,3 +194,8 @@ T01/T02 tests run `npm run build` inside the suite, which regenerates `src/langu
 Exec-timeout, tree-kill, crash-probe and temp-dir tests (T11, T23, T25, T24) fail about one full run in three under load, then pass alone. Put process-heavy suites in their own sequential Vitest group, replace fixed waits and timeouts with explicit signals, and retry temp-dir deletes on `EBUSY`/`EPERM` with a short bounded backoff. Never weaken an assertion.
 - Ten full `npm test` runs in a row pass. *verify_with: vitest*
 - No acceptance assertion is removed or loosened (diff reviewed by the tester). *verify_with: vitest*
+
+### T27 — Wave gate shows escalations (spec decision 51; owner, 2026-11-25)
+In `examples/sdlc/sdlc.vis` (and `std/sdlc.vis` if a doc type is needed), the end-of-wave gate's subject carries the TaskList plus the Escalation docs raised in that wave. `changes` re-runs the wave's escalated tasks (each in a fresh `try (rounds: 3)`), then asks again; `approve` continues; `reject` raises `Rejected`.
+- Fail fixture: the wave gate's subject lists the one escalation; `changes` re-runs that task once, then `approve` finishes. *verify_with: cli-output*
+- Pass fixture unchanged (exit 0); resume after a pause at the wave gate still works. *verify_with: vitest*
