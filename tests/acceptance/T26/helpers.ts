@@ -390,6 +390,20 @@ export const FORBIDDEN: ReadonlyArray<{ name: string; re: RegExp }> = [
   { name: "--retry", re: /--retry\b/g },
 ];
 
+/**
+ * ALLOWLIST of reviewed token growth since BASE_COMMIT: exact "file: token base -> now" lines, each with the
+ * reason a tester accepted it. Any other growth, or a higher count in a listed file, still fails.
+ * T19 (tester, round 4, 2026-11-25): the T19 round 1-4 acceptance files use `runIf` only on Windows
+ * (`process.platform === "win32"`), for the case-insensitive Windows env-name checks, which cannot hold on
+ * Linux; the same kind the T26 tester accepted for T17. `round2-verify` checks each condition is Windows-only.
+ */
+export const REVIEWED_GROWTH: ReadonlyMap<string, string> = new Map([
+  ["tests/acceptance/T19/round1.test.ts: runIf 0 -> 2", "T19: Windows-only env-name case checks"],
+  ["tests/acceptance/T19/round2.test.ts: runIf 0 -> 5", "T19: Windows-only env-name case checks"],
+  ["tests/acceptance/T19/round3.test.ts: runIf 0 -> 1", "T19: Windows-only env-name case check"],
+  ["tests/acceptance/T19/round4-verify.test.ts: runIf 0 -> 3", "T19 round 4: Windows-only env-name case checks"],
+]);
+
 export function countTokens(text: string): Map<string, number> {
   const out = new Map<string, number>();
   for (const f of FORBIDDEN) {

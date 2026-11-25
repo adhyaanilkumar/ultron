@@ -15,6 +15,7 @@ import {
   listTree,
   PROCESS_HEAVY,
   REPO,
+  REVIEWED_GROWTH,
   START_COMMIT,
   textsAt,
   tokensRepo,
@@ -42,7 +43,7 @@ describe(`T26 round 2: since ${START_COMMIT}, only T17's reviewed test changes`,
   });
 
   it("the new tokens are T17's: two Windows-only runIf, a resolved todo in a comment, a node:test skip in a string", () => {
-    expect(tokensRepo(REPO, START_COMMIT).growth).toEqual([
+    expect(tokensRepo(REPO, START_COMMIT).growth.filter((line) => !REVIEWED_GROWTH.has(line))).toEqual([
       "tests/acceptance/T17/round1-verify.test.ts: runIf 0 -> 1",
       "tests/acceptance/T17/round2-verify.test.ts: .todo 0 -> 1",
       "tests/acceptance/T17/round2-verify.test.ts: runIf 0 -> 1",
@@ -60,6 +61,17 @@ describe(`T26 round 2: since ${START_COMMIT}, only T17's reviewed test changes`,
     const r3 = text("round3-verify.test.ts");
     expect(r3).toMatch(/`\$\{H\}test\("a", \(t\) => \{ t\.skip\(\); \}\);/);
     expect(r3).not.toMatch(/\b(it|test|describe)\.skip\b|ctx\.skip\(/);
+  });
+
+  it("the reviewed T19 runIf (allowlist, T19 tester round 4) are all Windows-only", () => {
+    expect([...REVIEWED_GROWTH.keys()].every((k) => k.startsWith("tests/acceptance/T19/"))).toBe(true);
+    for (const f of ["round1.test.ts", "round2.test.ts", "round3.test.ts", "round4-verify.test.ts"]) {
+      const text = readFileSync(join(REPO, "tests/acceptance/T19", f), "utf8");
+      const conds = [...text.matchAll(/\brunIf\(([^)]*)\)/g)].map((m) => (m[1] ?? "").trim());
+      expect(conds.length, f).toBeGreaterThan(0);
+      for (const c of conds) expect(['process.platform === "win32"', "win"], f).toContain(c);
+      if (conds.includes("win")) expect(text, f).toMatch(/^const win = process\.platform === "win32";$/m);
+    }
   });
 });
 
