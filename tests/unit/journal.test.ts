@@ -234,4 +234,40 @@ program P() {
     expect(o1).toMatchObject({ status: "finished", replayed: 2, recorded: 0, value: "hi" });
     expect(existsSync(join(runDir, "run.lock"))).toBe(false);
   });
+
+  async function lostNewLine(edit: (o: Record<string, unknown>) => Record<string, unknown>) {
+    const root = tmp();
+    const b = built();
+    const natives = () => {
+      const n = new NativeRegistry();
+      n.register("Rec", "note", (_s, a) => a.x);
+      return n;
+    };
+    await startRun({ ...b, enums: {}, args: {}, root, runner, natives: natives(), runId: "a" });
+    const runDir = join(root, ".ultron", "runs", "a");
+    const run = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as Record<string, unknown>;
+    writeFileSync(join(runDir, "run.json"), JSON.stringify({ ...run, status: "failed" }), "utf8");
+    writeFileSync(join(runDir, "journal.jsonl"), "", "utf8");
+    const oj = join(root, ".agents", "Rec", "r1", "object.json");
+    writeFileSync(oj, JSON.stringify(edit(JSON.parse(readFileSync(oj, "utf8")) as Record<string, unknown>)), "utf8");
+    return resumeRun({ ...b, enums: {}, root, runner, natives: natives(), runId: "a" });
+  }
+
+  it("a lost `new` line adopts the object when object.json matches", async () => {
+    const out = await lostNewLine((o) => o);
+    expect(out).toMatchObject({ status: "finished", recorded: 2, value: "hi" });
+  });
+
+  it("a lost `new` line whose object.json no longer matches fails closed (diverged)", async () => {
+    const e = await lostNewLine((o) => ({ ...o, classHash: "0".repeat(64) })).catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(RunError);
+    expect((e as RunError).code).toBe("diverged");
+    expect((e as RunError).message).toContain("Rec/r1");
+  });
+
+  it("an object made before the run started is never adopted (T09 `exists` stands)", async () => {
+    const out = await lostNewLine((o) => ({ ...o, createdAt: "2000-01-01T00:00:00.000Z" }));
+    expect(out).toMatchObject({ status: "failed", exitCode: 1 });
+    expect(out.error?.message).toContain("exists");
+  });
 });
