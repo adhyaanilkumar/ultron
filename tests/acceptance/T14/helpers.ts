@@ -193,7 +193,8 @@ export function markdownFiles(dir: string): string[] {
 /** Splits a markdown doc into its YAML frontmatter (parsed) and body. Throws if there is no frontmatter. */
 export function readDoc(path: string): { frontmatter: unknown; body: string; text: string } {
   const text = readFileSync(path, "utf8");
-  const m = /^---\r?\n([\s\S]*?)\r?\n?---\r?\n?/.exec(text);
+  // The closing fence is a whole `---` line (round 1: a comment holding ` --- ` mid-line cut the old match).
+  const m = /^---\r?\n(?:([\s\S]*?)\r?\n)?---\r?(?:\n|$)/.exec(text);
   if (!m) throw new Error(`${path} has no YAML frontmatter`);
   return { frontmatter: parseYaml(m[1] ?? "") ?? {}, body: text.slice(m[0].length), text };
 }
