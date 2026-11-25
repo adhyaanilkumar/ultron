@@ -265,9 +265,38 @@ program P() {
     expect((e as RunError).message).toContain("Rec/r1");
   });
 
-  it("an object made before the run started is never adopted (T09 `exists` stands)", async () => {
-    const out = await lostNewLine((o) => ({ ...o, createdAt: "2000-01-01T00:00:00.000Z" }));
-    expect(out).toMatchObject({ status: "failed", exitCode: 1 });
-    expect(out.error?.message).toContain("exists");
+  it("new objects record the run that made them (createdByRun), next to T09's fields", async () => {
+    await lostNewLine((o) => {
+      expect(o).toMatchObject({ class: "Rec", id: "r1", createdByRun: "a" });
+      expect(typeof o.classHash).toBe("string");
+      return o;
+    });
+  });
+
+  it("an object another run made (or with no createdByRun) is never adopted: diverged", async () => {
+    for (const edit of [
+      (o: Record<string, unknown>) => ({ ...o, createdByRun: "other" }),
+      ({ createdByRun: _r, ...o }: Record<string, unknown>) => o,
+    ]) {
+      const e = await lostNewLine(edit).catch((x: unknown) => x);
+      expect((e as RunError).code).toBe("diverged");
+      expect((e as RunError).message).toContain("Rec/r1");
+      rmSync(dir as string, { recursive: true, force: true });
+      dir = undefined;
+    }
+  });
+
+  it("a run.json skip naming a line that is not an uncaught error is corrupt", async () => {
+    const root = tmp();
+    const b = built();
+    const natives = new NativeRegistry();
+    natives.register("Rec", "note", (_s, a) => a.x);
+    await startRun({ ...b, enums: {}, args: {}, root, runner, natives, runId: "k" });
+    const runDir = join(root, ".ultron", "runs", "k");
+    const run = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as Record<string, unknown>;
+    writeFileSync(join(runDir, "run.json"), JSON.stringify({ ...run, status: "failed", skip: [2] }), "utf8");
+    const e = await resumeRun({ ...b, enums: {}, root, runner, natives, runId: "k" }).catch((x: unknown) => x);
+    expect((e as RunError).code).toBe("corrupt");
+    expect((e as RunError).message).toContain("2");
   });
 });
