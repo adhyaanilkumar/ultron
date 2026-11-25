@@ -10,9 +10,9 @@ import {
   type DriverEvent,
   FakeDriver,
   type FakeStep,
-  type SessionRequest,
   SessionError,
   SessionManager,
+  type SessionRequest,
 } from "../../../src/session/index.js";
 import {
   BAD_SPEC_DOC,
