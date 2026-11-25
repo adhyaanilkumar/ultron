@@ -7,6 +7,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
 import type { DocDecl, Enum, Field, Literal, Module, TypeDecl, TypeRef } from "../language/generated/ast.js";
+import { classNameProblem, idProblem, statePathProblem } from "./names.js";
 
 export type JsonSchema = Record<string, unknown>;
 export type SchemaMode = "validate" | "output";
@@ -68,6 +69,34 @@ const SEGMENT = "([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\
 
 /** `vis://<Class>/<id>/<access>/<path>` (spec 3.3). Class may be package-qualified; id starts with a non-dot. */
 export const REF_PATTERN = `^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/${SEGMENT}(/${SEGMENT})*$`;
+
+const REF_RE = new RegExp(REF_PATTERN);
+
+export interface ParsedRef {
+  /** The class name: the last segment of a package-qualified name. */
+  className: string;
+  /** The class as written, package and all. */
+  qualified: string;
+  id: string;
+  access: "public" | "protected" | "private";
+  segments: string[];
+}
+
+/** The one parser for `vis://` doc refs (REF_PATTERN); undefined when the text is not a valid ref. */
+export function parseRef(value: unknown): ParsedRef | undefined {
+  if (typeof value !== "string" || !REF_RE.test(value)) return undefined;
+  const [qualified = "", id = "", access = "", ...segments] = value.slice("vis://".length).split("/");
+  const className = qualified.split(".").pop() ?? "";
+  // The same allowlists that name the files (T05 state paths, T09 ids and class dirs): no Windows aliases.
+  if (classNameProblem(className) || idProblem(id) || statePathProblem(segments.join("/"))) return undefined;
+  return {
+    className,
+    qualified,
+    id,
+    access: access as ParsedRef["access"],
+    segments,
+  };
+}
 
 /** Sets an own, enumerable property even for names like `__proto__` (plain assignment would set the prototype). */
 function put<T>(record: Record<string, T>, key: string, value: T): void {

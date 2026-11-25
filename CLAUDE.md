@@ -14,7 +14,7 @@ Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrappe
 | Class | `agent` in a Vision `.vis` file (model, tools, skills, MCPs, hooks, state, constructors, methods). Compiled to `.ultron/build/` | compiler + tool allowlist |
 | Object | Instance dir `.agents/<Class>/<id>/` + an SDK session id. A method call resumes that session | runtime |
 | Constructor | Args validated against a schema, then dirs and template md files created, then an `init` skill | runtime (args) |
-| State | md/code files plus **agentic datatypes**: md files with a typed frontmatter (`Spec`, `Plan`, `TaskList`, `Escalation`, `Review`, `Decision`) | hooks validate on write |
+| State | md/code files plus **agentic datatypes**: md files with a typed frontmatter (`Spec`, `Plan`, `TaskList`, `Escalation`, `Review`); `Decision` is a plain `type` (decision 35) | hooks validate on write |
 | Enums | JSON Schema `enum` in args, outputs, and frontmatter | schema |
 | Access modifiers | `public/` `protected/` `private/` under each instance; a `PreToolUse` guard hook denies other classes. No Bash in V0 (Bash would bypass the guard); agents run declared `commands:` | hook |
 | Interface | **Agent Contract** `contract.json`: in-schema, out-schema, allowed tools, raised errors | schema + SDK `output_format` |
@@ -64,7 +64,8 @@ npm (not pnpm), ESM, Node 20+. Run `npm install` once.
 |---|---|---|
 | `npm run build` | `langium generate` (`src/language/vision.langium` to gitignored `src/language/generated/`), then `tsc` to `dist/` | exits 0; `Langium generator finished successfully`, no tsc output |
 | `npm run lint` | `biome check .` + `tsc --noEmit` (tsconfig.check.json) + `scripts/lint-chars.mjs` (BOM, invisible, bidi, U+2028/9, control chars, literal `\u` escapes) | `lint-chars: N files clean` |
-| `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
+| `npm test` | `vitest run` (projects `process`, 2 files at a time, then `default`), offline | `Test Files  N passed (N)` |
+| `npm run test:stress` | T26 stability check: 3 child runs of the process-heavy files under CPU load. Run before merging a wave | `Tests  N passed (N)` |
 Write special characters as `String.fromCodePoint(0x...)`, never as `\u` escape text; lint-chars rejects it (L14, L15).
 
 ## Verifying your work

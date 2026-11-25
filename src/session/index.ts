@@ -1,3 +1,5 @@
+export { classHash } from "../runtime/classhash.js";
+export { kindOfSubtype, SessionError } from "./errors.js";
 export { FakeDriver, type FakeDriverOptions, type FakeStep } from "./fake-driver.js";
 export {
   GuardConfigError,
@@ -6,6 +8,15 @@ export {
   prepareFailClosedHooks,
   runPreToolUse,
 } from "./hooks.js";
+export {
+  HEARTBEAT_MS,
+  MAX_REQUESTS,
+  SessionManager,
+  type SessionManagerOptions,
+  STALL_MS,
+  STALL_PROMPT,
+} from "./manager.js";
+export { allowedToolsOf, disallowedToolsOf, KNOWN_TOOLS, SHELL_TOOLS, toolBaseName } from "./options.js";
 export {
   type AssertPlanAuthOptions,
   assertPlanAuth,
@@ -28,3 +39,11 @@ export {
   type SessionResult,
   type SessionRunner,
 } from "./types.js";
+export {
+  type CommandRequest,
+  type CommandResult,
+  createUltronServer,
+  type RunCommand,
+  runDeclared,
+  ULTRON_RUN_TOOL,
+} from "./ultron-mcp.js";

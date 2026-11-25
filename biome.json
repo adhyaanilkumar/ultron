@@ -12,6 +12,7 @@
       "!**/node_modules",
       "!**/dist",
       "!**/generated",
+      "!**/.t24-build",
       "!**/.claude",
       "!**/*.md",
       "!tests/fixtures/lint-chars/bad"

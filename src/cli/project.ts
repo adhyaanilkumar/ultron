@@ -1,0 +1,199 @@
+// T16 source loading (spec 3.1, 5.2): `std/core.vis` is implicit. It, every imported file and the user's file are
+// parsed as separate modules (own Langium documents, own lines), then T05 compiles the set (root = the cwd) and
+// T03's checker, when given, runs on the user's module when nothing failed to parse.
+import { readFileSync, statSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { type ClassIR, type CompileResult, compileModules, moduleSet, type ProgramIR } from "../compiler/index.js";
+import { compileSchemas, type JsonSchema } from "../compiler/schema.js";
+import { canonical, foldKey, isWithin } from "../guard/paths.js";
+import { type Module, parseString } from "../language/parse.js";
+import { UsageError } from "./args.js";
+
+export interface CheckDiagnostic {
+  severity: "error" | "warning";
+  code: string;
+  message: string;
+  line?: number;
+  column?: number;
+}
+
+/**
+ * T03's checker: a pure function over the user's parsed module (its own lines, without std/core.vis) and the
+ * absolute file path. Diagnostic lines are lines of that file. T03 resolves core names itself.
+ */
+export type CheckFn = (ast: Module, file: string) => CheckDiagnostic[];
+
+export const STD_PACKAGE = "std";
+export const CORE_PATH = fileURLToPath(new URL("../../std/core.vis", import.meta.url));
+const BOM = String.fromCodePoint(0xfeff);
+
+let coreText: string | undefined;
+function core(): string {
+  coreText ??= readFileSync(CORE_PATH, "utf8").replace(new RegExp(`^${BOM}`), "");
+  return coreText;
+}
+
+/** Lines in std/core.vis. */
+export function coreLineCount(): number {
+  return core().split("\n").length;
+}
+
+/** The absolute path of `file` (relative to `cwd`); a missing file or a folder is a usage error. */
+export function resolveSource(cwd: string, file: string): string {
+  if (file === "" || file.includes("\0")) throw new UsageError(`not a file name: ${JSON.stringify(file)}.`);
+  const abs = resolve(cwd, file);
+  let isFile = false;
+  try {
+    isFile = statSync(abs).isFile();
+  } catch {
+    throw new UsageError(`no such file: ${abs}`);
+  }
+  if (!isFile) throw new UsageError(`not a file: ${abs}`);
+  return abs;
+}
+
+export interface Built {
+  program?: ProgramIR;
+  classes: Record<string, ClassIR>;
+  enums: Record<string, string[]>;
+  schemas: { docs: Record<string, JsonSchema>; types: Record<string, JsonSchema> };
+  result: CompileResult;
+}
+
+export interface Loaded {
+  /** Printable error lines; any error means exit 2. */
+  errors: string[];
+  warnings: string[];
+  /** Set only when there are no errors. */
+  built?: Built;
+}
+
+function put<T>(rec: Record<string, T>, key: string, value: T): void {
+  Object.defineProperty(rec, key, { value, enumerable: true, writable: true, configurable: true });
+}
+
+interface Source {
+  file: string;
+  ast: Module;
+}
+
+/**
+ * Parses `file` and, depth first, every file it imports (`import "x.vis"`, relative to the importing file), each as
+ * its own module. Dependencies come before the files that import them; a file reached twice loads once. A cycle,
+ * a missing file or a path outside the project root is an error line naming the importing file.
+ */
+function loadSources(root: string, file: string, add: (severity: string, line: string) => void): Source[] | undefined {
+  const rootCanon = canonical(root, ".");
+  const done = new Map<string, Source>();
+  const stack: string[] = [];
+  const order: Source[] = [];
+  let failed = false;
+  const visit = (abs: string, text: string, key: string): Source => {
+    stack.push(key);
+    const parsed = parseString(text, abs);
+    for (const d of parsed.diagnostics) add(d.severity, `${abs}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
+    if (parsed.diagnostics.some((d) => d.severity === "error")) failed = true;
+    for (const imp of parsed.ast.imports ?? []) {
+      // Relative to the importing file; when no such file exists, relative to the project root (T17, decision 49:
+      // `import "std/sdlc.vis"` from examples/sdlc/sdlc.vis finds <root>/std/sdlc.vis).
+      let c = canonical(dirname(abs), imp.path);
+      if (c.ok && !isFile(c.abs)) {
+        const fromRoot = canonical(root, imp.path);
+        if (fromRoot.ok && isFile(fromRoot.abs)) c = fromRoot;
+      }
+      const where = `${abs}: error: import ${JSON.stringify(imp.path)}`;
+      if (!c.ok) {
+        add("error", `${where}: ${c.reason} [import-path]`);
+        failed = true;
+        continue;
+      }
+      if (!rootCanon.ok || !isWithin(c.key, rootCanon.key)) {
+        add("error", `${where} is outside the project root ${root} [import-outside-root]`);
+        failed = true;
+        continue;
+      }
+      if (stack.includes(c.key)) {
+        add("error", `${where} closes an import cycle [import-cycle]`);
+        failed = true;
+        continue;
+      }
+      if (done.has(c.key)) continue;
+      let next: string;
+      try {
+        if (!statSync(c.abs).isFile()) throw new Error("not a file");
+        next = readText(c.abs);
+      } catch {
+        add("error", `${where}: no such file ${c.abs} [import-missing]`);
+        failed = true;
+        continue;
+      }
+      visit(c.abs, next, c.key);
+    }
+    stack.pop();
+    const src = { file: abs, ast: parsed.ast as Module };
+    done.set(key, src);
+    order.push(src);
+    return src;
+  };
+  const main = canonical(root, file);
+  visit(file, readText(file), main.ok ? main.key : foldKey(file));
+  return failed ? undefined : order;
+}
+
+function isFile(p: string): boolean {
+  try {
+    return statSync(p).isFile();
+  } catch {
+    return false;
+  }
+}
+
+function readText(file: string): string {
+  return readFileSync(file, "utf8").replace(new RegExp(`^${BOM}`), "");
+}
+
+/**
+ * Parses, compiles and (with `check`) checks `file`. std/core.vis, every import and the file are separate modules
+ * (each its own document, so a `package` line stays first and every line is its own file's). Never writes anything.
+ */
+export async function loadProject(root: string, file: string, check?: CheckFn): Promise<Loaded> {
+  const errors: string[] = [];
+  const warnings: string[] = [];
+  const add = (severity: string, line: string) => (severity === "error" ? errors : warnings).push(line);
+
+  const coreAst = parseString(core(), CORE_PATH);
+  for (const d of coreAst.diagnostics) {
+    add(d.severity, `${CORE_PATH}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
+  }
+  const sources = loadSources(root, file, add);
+  if (!sources || errors.length > 0) return { errors, warnings };
+  const own = sources[sources.length - 1] as Source;
+
+  const modules = [coreAst.ast as Module, ...sources.map((s) => s.ast)];
+  // std/core.vis lives outside the project; its classes keep their own package, "std".
+  const result = compileModules(modules, { root, modulePackage: (m) => (m === modules[0] ? STD_PACKAGE : undefined) });
+  for (const d of result.diagnostics) {
+    const about = d.name ? ` (${d.name})` : "";
+    add(d.severity, `${file}: ${d.severity}: ${d.message}${about} [${d.code}]`);
+  }
+  if (check) {
+    for (const d of check(own.ast, file)) {
+      const at = d.line === undefined ? file : `${file}:${d.line}:${d.column ?? 1}`;
+      add(d.severity, `${at}: ${d.severity}: ${d.message} [${d.code}]`);
+    }
+  }
+  if (errors.length > 0) return { errors, warnings };
+
+  const all = moduleSet(modules);
+  const classes: Record<string, ClassIR> = {};
+  for (const c of result.classes) put(classes, c.name, c);
+  const enums: Record<string, string[]> = {};
+  for (const d of all.decls) {
+    if (d.$type === "Enum") put(enums, d.name, [...d.values]);
+  }
+  const set = compileSchemas(all);
+  const built: Built = { classes, enums, schemas: { docs: set.docs, types: set.types }, result };
+  if (result.program) built.program = result.program;
+  return { errors, warnings, built };
+}

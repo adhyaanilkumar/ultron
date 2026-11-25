@@ -26,13 +26,18 @@ export interface SessionResult {
   subtype: ResultSubtype;
   structured?: unknown;
   errors: string[];
+  /** SDK `total_cost_usd`: a running total for the session (cumulative across resumes), not a delta. */
   costUsd: number;
   turns: number;
+  /** Set by the driver when the plan's own usage limit stopped the turn (T10 round 2). */
+  usageLimit?: boolean;
 }
 
 export type DriverEvent =
   | { type: "tool_use"; tool: string; input: unknown; decision: "allow" | "deny"; reason?: string }
-  | { type: "result"; result: SessionResult };
+  | { type: "result"; result: SessionResult }
+  /** Any other SDK message (T10 round 2): the stall watchdog's activity signal. */
+  | { type: "progress"; sdkType: string };
 
 /** A driver runs one session call; the last event is always the `result`. */
 export interface AgentDriver {
@@ -52,6 +57,8 @@ export interface SessionCall {
   sessionId?: string;
   /** Skip the Max-plan guard (`--allow-api-key`). */
   allowApiKey?: boolean;
+  /** T13: the `parallel for` iteration path of the call ([i], [i, j] nested); absent outside any loop. */
+  iteration?: number[];
 }
 
 /**

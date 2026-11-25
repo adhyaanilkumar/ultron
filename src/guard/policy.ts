@@ -67,11 +67,27 @@ function anyMatch(globs: string[], rel: string): boolean {
   return globs.some((g) => globToRegExp(g, IS_WINDOWS).test(rel));
 }
 
+/**
+ * Decisions 26 and 28: any read or write grant allows a search from a workspace dir that holds denied or
+ * ungranted paths, unless a deny glob matches the dir itself. The PostToolUse filter (filter.ts) drops every
+ * hit a Read could not see.
+ */
+function workspaceSearch(w: WsGlobs, rel: string): string | null {
+  if (anyMatch(w.deny, rel)) return `workspace deny rule matches ${rel || "."}`;
+  if ([...w.read, ...w.write].some((g) => couldMatchUnder(g, rel, IS_WINDOWS))) return null;
+  return `workspace read not granted for ${rel || "."}`;
+}
+
 export function decide(z: Zones, t: Ok, access: Access): string | null {
   const k = t.key;
-  // Searching a dir that contains .agents/ or .ultron/ would read forbidden files.
-  if (access === "search" && (isWithin(z.agents, k) || isWithin(z.ultron, k)))
-    return "search root contains .agents/ or .ultron/ (forbidden dirs)";
+  // A search root that holds .agents/ or .ultron/ (decision 28, T22): allowed only when it lies in the
+  // workspace and the workspace grants a search there; the PostToolUse filter (filter.ts) then drops every
+  // hit a Read could not see. .agents/ and .ultron/ themselves keep their own rules below.
+  if (access === "search" && k !== z.agents && k !== z.ultron && (isWithin(z.agents, k) || isWithin(z.ultron, k))) {
+    if (!isWithin(k, z.ws)) return "search root contains .agents/ or .ultron/ (forbidden dirs)";
+    const why = workspaceSearch(z.workspace, relKey(k, z.ws));
+    return why === null ? null : `search root contains .agents/ or .ultron/ and ${why}`;
+  }
 
   if (isWithin(k, z.own)) {
     if (access !== "write") return null;
@@ -100,18 +116,7 @@ export function decide(z: Zones, t: Ok, access: Access): string | null {
   if (isWithin(k, z.ws)) {
     const rel = relKey(k, z.ws);
     const w = z.workspace;
-    if (access === "search") {
-      if (anyMatch(w.deny, rel)) return `workspace deny rule matches ${rel || "."}`;
-      if (anyMatch(w.read, rel) || anyMatch(w.write, rel)) {
-        // T07: a granted dir with a deny rule below it is not searched as a whole.
-        if (w.deny.some((g) => couldMatchUnder(g, rel, IS_WINDOWS))) return `workspace deny rule covers ${rel || "."}`;
-        return null;
-      }
-      // Decision 26: a dir that is not itself granted may be searched when a read/write glob could match below
-      // it; the PostToolUse filter (filter.ts) then drops every hit a Read could not see.
-      if ([...w.read, ...w.write].some((g) => couldMatchUnder(g, rel, IS_WINDOWS))) return null;
-      return `workspace read not granted for ${rel || "."}`;
-    }
+    if (access === "search") return workspaceSearch(w, rel);
     if (anyMatch(w.deny, rel)) return `workspace deny rule matches ${rel}`;
     if (access === "write") return anyMatch(w.write, rel) ? null : `workspace write not granted for ${rel}`;
     return anyMatch(w.read, rel) || anyMatch(w.write, rel) ? null : `workspace read not granted for ${rel}`;

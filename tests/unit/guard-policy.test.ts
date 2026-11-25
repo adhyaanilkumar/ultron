@@ -167,3 +167,52 @@ describe("Glob: every brace expansion is checked as its own pattern", () => {
     expect(await run(ctx(), "Glob", { pattern: "{a,b,c,d}{a,b,c,d}{a,b,c,d}{a,b,c,d}{a,b,c,d}/*" })).toBe(true);
   });
 });
+
+describe("T22 search rule (decision 28)", () => {
+  const dev = { write: ["**"], deny: ["tests/acceptance/**"] };
+
+  it("a granted root with a deny glob below it is allowed (filtered later)", async () => {
+    expect(await run(ctx({ workspace: dev }), "Grep", { pattern: "x", path: ws })).toBe(false);
+    expect(await run(ctx({ workspace: dev }), "Glob", { pattern: "tests/**/*.ts", path: ws })).toBe(false);
+  });
+
+  it("a root a deny glob matches itself stays denied", async () => {
+    expect(await run(ctx({ workspace: dev }), "Grep", { pattern: "x", path: join(ws, "tests", "acceptance") })).toBe(
+      true,
+    );
+    expect(
+      await run(ctx({ workspace: { read: ["**"], deny: ["src"] } }), "Grep", { pattern: "x", path: join(ws, "src") }),
+    ).toBe(true);
+  });
+
+  it("the project root as workspace root: allowed with a grant, denied without one", async () => {
+    expect(await run(ctx({ workspaceRoot: root, workspace: dev }), "Grep", { pattern: "x", path: root })).toBe(false);
+    expect(await run(ctx({ workspaceRoot: root, workspace: "read" }), "Glob", { pattern: "**/*", path: root })).toBe(
+      false,
+    );
+    expect(await run(ctx({ workspaceRoot: root, workspace: "none" }), "Grep", { pattern: "x", path: root })).toBe(true);
+    expect(
+      await run(ctx({ workspaceRoot: root, workspace: { read: ["docs/**"] } }), "Grep", { pattern: "x", path: root }),
+    ).toBe(false);
+    expect(
+      await run(ctx({ workspaceRoot: root, workspace: { read: ["**"], deny: ["**"] } }), "Grep", {
+        pattern: "x",
+        path: root,
+      }),
+    ).toBe(true);
+  });
+
+  it(".agents/ and .ultron/ themselves stay denied even when the workspace root holds them", async () => {
+    const c = ctx({ workspaceRoot: root, workspace: dev });
+    expect(await run(c, "Grep", { pattern: "x", path: join(root, ".agents") })).toBe(true);
+    expect(await run(c, "Grep", { pattern: "x", path: join(root, ".ultron") })).toBe(true);
+    expect(await run(c, "Glob", { pattern: ".ultron/**/*", path: root })).toBe(true);
+    expect(await run(c, "Grep", { pattern: "x", path: join(root, ".agents", "Other") })).toBe(true);
+  });
+
+  it("an ancestor of the project root outside the workspace stays denied", async () => {
+    const c = ctx({ workspace: dev });
+    expect(await run(c, "Grep", { pattern: "x", path: root })).toBe(true);
+    expect(await run(c, "Grep", { pattern: "x", path: join(root, "..") })).toBe(true);
+  });
+});

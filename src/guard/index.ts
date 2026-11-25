@@ -2,11 +2,15 @@
 // Hook shapes per code.claude.com/docs/en/agent-sdk/hooks (checked 2026-11-25). The SDK is not a dependency
 // yet (T06), so the shapes are typed here structurally; they stay assignable to the SDK's HookCallbackMatcher.
 import path from "node:path";
+import { type WriteClaims, WriteConflict } from "./claims.js";
 import { filterSearchOutput } from "./filter.js";
 import { expandBraces, globMayClimb, staticPrefix } from "./glob.js";
-import { type Canon, canonical, IS_WINDOWS } from "./paths.js";
+import { type Canon, canonical, IS_WINDOWS, isWithin } from "./paths.js";
 import { type Access, decide, normalizeWorkspace, type WorkspaceRule, type Zones } from "./policy.js";
 
+export { type IterationPath, WriteClaims, WriteConflict } from "./claims.js";
+export type { DocValidator, DocValidatorContext, StateFile, StateKind } from "./docs.js";
+export { createDocValidator, DOC_WRITE_MATCHER } from "./docs.js";
 export type { WorkspaceRule } from "./policy.js";
 
 export interface JournalEntry {
@@ -14,6 +18,8 @@ export interface JournalEntry {
   decision: "allow" | "deny";
   reason?: string;
   path?: string;
+  /** The call's `parallel for` iteration path (T13); set whenever the guard has one. */
+  iteration?: number[];
 }
 
 export interface GuardContext {
@@ -28,6 +34,10 @@ export interface GuardContext {
   workspace: WorkspaceRule;
   tools: string[];
   journal?: (e: JournalEntry) => void;
+  /** T13: the write-claim table shared by every guard of one run. */
+  claims?: WriteClaims;
+  /** T13: the iteration path of the call; no path (or []) = outside any parallel for, so no claims. */
+  iteration?: readonly number[];
 }
 
 export interface PreToolUseDeny {
@@ -61,6 +71,9 @@ export interface HookCallbackMatcher {
 export interface Guard {
   hooks: { PreToolUse: HookCallbackMatcher[]; PostToolUse: HookCallbackMatcher[] };
   readonly denials: number;
+  /** T13: writes denied in this guard because another iteration holds the file's claim. */
+  readonly conflicts: number;
+  /** Throws WriteConflict when any write was denied for a claim, else GuardViolation past MAX_DENIALS. */
   check(): void;
 }
 
@@ -180,6 +193,30 @@ export function createGuard(ctx: GuardContext): Guard {
   const allowed = new Set(ctx.tools);
   const cwd = own.abs; // the session cwd is the instance dir; the hook input's cwd is not trusted
   let denials = 0;
+  let conflicts = 0;
+  const claims = ctx.claims;
+  const iteration = Array.isArray(ctx.iteration) && ctx.iteration.length > 0 ? [...ctx.iteration] : undefined;
+
+  /** A workspace file (not the own dir, .agents/ or .ultron/): the only kind of write a claim covers. */
+  const isWorkspaceFile = (key: string): boolean =>
+    isWithin(key, zones.ws) &&
+    !isWithin(key, zones.own) &&
+    !isWithin(key, zones.agents) &&
+    !isWithin(key, zones.ultron);
+
+  /** T13: an allowed workspace write claims its file; a write held by an unrelated iteration conflicts. */
+  function claimWrite(tool: string, input: Record<string, unknown>): string | undefined {
+    const file = FILE_ACCESS[tool];
+    if (!claims || !iteration || file?.access !== "write") return undefined;
+    const p = input[file.field];
+    if (typeof p !== "string") return undefined;
+    const c = canonical(cwd, p);
+    if (!c.ok || !isWorkspaceFile(c.key)) return undefined;
+    const holder = claims.claim(c.key, iteration);
+    if (holder === null) return undefined;
+    conflicts++;
+    return `WriteConflict: ${c.abs} is claimed by iteration ${JSON.stringify(holder)} of this parallel for, so iteration ${JSON.stringify(iteration)} may not write it until the loop ends`;
+  }
 
   function decideCall(tool: string, input: Record<string, unknown>): { reason?: string; path?: string } {
     if (SHELL_TOOLS.has(tool)) return { reason: `${tool}: shell tools (Bash) are never allowed in V0; use commands:` };
@@ -208,12 +245,17 @@ export function createGuard(ctx: GuardContext): Guard {
     let d: { reason?: string; path?: string };
     try {
       d = tool ? decideCall(tool, toolInput) : { reason: "hook input has no tool_name" };
+      if (d.reason === undefined) {
+        const conflict = claimWrite(tool, toolInput);
+        if (conflict !== undefined) d = { ...d, reason: conflict };
+      }
     } catch (e) {
       d = { reason: `guard error (fail closed): ${(e as Error).message}` };
     }
     const entry: JournalEntry = { tool, decision: d.reason === undefined ? "allow" : "deny" };
     if (d.reason !== undefined) entry.reason = d.reason;
     if (d.path !== undefined) entry.path = d.path;
+    if (iteration) entry.iteration = [...iteration];
     ctx.journal?.(entry);
     if (d.reason === undefined) return {};
     denials++;
@@ -240,7 +282,7 @@ export function createGuard(ctx: GuardContext): Guard {
       >;
       const r = filterSearchOutput(tool, toolInput, i.tool_response, { cwd, allows });
       if (r.action === "keep") return {};
-      ctx.journal?.({ tool, decision: "allow", reason: r.note });
+      ctx.journal?.({ tool, decision: "allow", reason: r.note, ...(iteration ? { iteration: [...iteration] } : {}) });
       return {
         hookSpecificOutput: { hookEventName: "PostToolUse", updatedToolOutput: r.output, additionalContext: r.note },
       };
@@ -264,7 +306,15 @@ export function createGuard(ctx: GuardContext): Guard {
     get denials() {
       return denials;
     },
+    get conflicts() {
+      return conflicts;
+    },
     check() {
+      if (conflicts > 0) {
+        throw new WriteConflict(
+          `${conflicts} workspace write(s) in this call were denied: another iteration of the parallel for claimed the file`,
+        );
+      }
       if (denials > MAX_DENIALS) throw new GuardViolation(denials);
     },
   };

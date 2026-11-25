@@ -3,7 +3,8 @@
 // Assumed API: see helpers.ts header. All temp paths contain spaces.
 import { join } from "node:path";
 import { beforeAll, describe, expect, it } from "vitest";
-import { asObj, makeWorld, type World, type Ws } from "./helpers.js";
+import { globResponse, grepFilesResponse, search, text, walk } from "../T20/helpers.js";
+import { asObj, ctxFor, makeWorld, type World, type Ws } from "./helpers.js";
 
 let w: World;
 beforeAll(() => {
@@ -115,10 +116,27 @@ describe("T07 workspace: path-level globs, deny wins (decision 22)", () => {
     ).toBe(true);
   });
 
-  it("Glob/Grep on an ancestor of a denied dir is denied; on an unrelated subdir allowed", async () => {
-    expect((await asObj(w, w.A, "Grep", { pattern: "x", path: ws("tests") }, dev)).denied).toBe(true);
-    expect((await asObj(w, w.A, "Glob", { pattern: "**/*.ts", path: ws() }, dev)).denied).toBe(true);
+  // Superseded by spec decision 28 (T22): was "Glob/Grep on an ancestor of a denied dir is denied; on an
+  // unrelated subdir allowed". Searching a granted ancestor of a deny dir is now allowed, and the T20
+  // PostToolUse filter must hide every denied hit (safety intent kept: nothing under the deny dir leaks).
+  it("Glob/Grep on an ancestor of a denied dir is allowed but never shows denied hits; unrelated subdir allowed", async () => {
+    expect((await asObj(w, w.A, "Grep", { pattern: "x", path: ws("tests") }, dev)).denied).toBe(false);
+    expect((await asObj(w, w.A, "Glob", { pattern: "**/*.ts", path: ws() }, dev)).denied).toBe(false);
     expect((await asObj(w, w.A, "Glob", { pattern: "**/*.ts", path: ws("src") }, dev)).denied).toBe(false);
+    const ctx = ctxFor(w, w.A, dev);
+    const g = await search(ctx, w, "Glob", { pattern: "**/*.ts", path: ws() }, globResponse(walk(ws())));
+    expect(g.denied).toBe(false);
+    expect(text(g)).not.toContain("x.test.ts");
+    expect(text(g)).toContain("a.ts");
+    const r = await search(
+      ctx,
+      w,
+      "Grep",
+      { pattern: "t", path: ws("tests") },
+      grepFilesResponse(walk(ws("tests")), "t"),
+    );
+    expect(r.denied).toBe(false);
+    expect(text(r)).not.toContain("x.test.ts");
   });
 
   it("read defaults to ** when write is given; writes limited to write globs", async () => {

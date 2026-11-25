@@ -168,7 +168,9 @@ For:
     (parallel?='parallel')? 'for' item=Name 'in' coll=Path
     ('(' 'max' ':' max=INT ')')? body=Block;
 Match: 'match' subject=Expr '{' cases+=Case+ '}';
-Case: (value=Name | default?='_') '=>' body=Block;
+Case: (value=CaseLabel | default?='_') '=>' body=Block;
+// A case label is a bare enum value or a qualified one (`Verdict.approve`, decision 38).
+CaseLabel returns string: Name ('.' Name)?;
 Try:
     'try' ('(' 'rounds' ':' rounds=INT ')')? body=Block
     'escalate' '(' err=Name ')' 'to' target=Expr handler=Block?;
@@ -268,7 +270,7 @@ Notes:
 
 `number` and `bool` are plain scalars for counts, exit codes and flags (owner, 2026-11-24: keep them).
 
-**Docs** (`doc Spec {…}`) are files: YAML frontmatter typed by the declared fields, then a markdown body. A method whose result is a doc type returns `ref<Doc>`; the runtime then validates the file. The six SDLC datatypes (`Intent`, `Spec`, `TaskList`, `Plan`, `Review`, `Decision`) and `Escalation` are **library code** in `std/`, not built-ins. Only `Decision`, `Escalation`, `Verdict` and `ErrorKind` are in `std/core.vis` because the runtime uses them.
+**Docs** (`doc Spec {…}`) are files: YAML frontmatter typed by the declared fields, then a markdown body. A method whose result is a doc type returns `ref<Doc>`; the runtime then validates the file. The six SDLC datatypes (`Intent`, `Spec`, `TaskList`, `Plan`, `Review`, `Decision`) and `Escalation` are **library code** in `std/`, not built-ins. Only `Decision`, `Escalation`, `Verdict` and `ErrorKind` are in `std/core.vis` because the runtime uses them (with the `Gate` and `Escalator` interfaces and their classes). In `std/sdlc.vis` (T17), `Intent`, `Spec`, `TaskList` and `Plan` are docs; `Task`, `Wave` and `Review` are plain types.
 
 ### 3.4 Example 1: `examples/hello.vis`
 ```vis
@@ -347,7 +349,7 @@ program Review(doc: ref<Doc>) {
 ### 3.6 Example 3 (the V0 proof): `examples/sdlc/sdlc.vis`
 The old hard-coded pipeline as an ordinary program. Stages are classes; the pipeline is the program; gates and escalation are language features.
 ```vis
-import "std/sdlc.vis"     // doc Intent, Spec, TaskList (waves of Task), Plan, Review; interface Revisable
+import "std/sdlc.vis"     // doc Intent, Spec, TaskList (waves of Task), Plan; type Review; interface Revisable
 
 abstract agent Stage implements Revisable {
   model: "sonnet"
@@ -377,27 +379,29 @@ agent Decomposer extends Stage {
   public state tasks: TaskList at "tasks.md"
   constructor(spec: ref<Spec>) """Your input is {{spec}}."""
   split() -> TaskList ensures valid(tasks)
-    """Split the spec into at most 12 tasks grouped into dependency waves."""
+    """Split the spec into at most 12 tasks grouped into dependency waves. Name each task's test files under tests/."""
 }
 
 agent Tester extends Stage {
   workspace: "write"
   commands: { test: "node --test" }              // exposed as the tool mcp__ultron__run(name: "test")
-  constructor(task: Task, repo: uri) """Task {{task}} in repo {{repo}}."""
+  constructor(task: Task, repo: text) """Task {{task}} in repo {{repo}}."""
   writeTests() -> Review """Write failing tests for each acceptance criterion. Run them; they must fail."""
 }
 
 agent Developer extends Stage {
-  workspace: "write"
+  // The repo is writable except the tester's acceptance tests (spec 4 Workspace row, decision 22).
+  workspace: { write: ["**"], deny: ["**/tests/acceptance/**"] }
   commands: { test: "node --test" }
   public state plan: Plan at "plan.md"
-  constructor(task: Task, repo: uri) """Task {{task}} in repo {{repo}}."""
+  constructor(task: Task, repo: text) """Task {{task}} in repo {{repo}}."""
   planWork() -> Plan ensures valid(plan) """Write plan.md: files, order, risks, proof."""
   build(lastError: text) -> Review
     """Implement the plan until the tests pass. Never edit the tests. Previous failure: {{lastError}}"""
 }
 
-program Sdlc(idea: text, repo: uri) {
+// `repo` is a path relative to the project root (where `ultron run` starts), so it is text, not a uri.
+program Sdlc(idea: text, repo: text) {
   bind Gate to HumanGate
   bind Escalator to JiraEscalator
 
@@ -422,23 +426,61 @@ program Sdlc(idea: text, repo: uri) {
   let tasks   = gated(stage: splitter, out: splitter.split(), by: owner)
 
   for wave in tasks.waves {
-    parallel for t in wave.tasks (max: 3) {        // a wave's tasks run in parallel (§4.1)
-      try (rounds: 3) {
-        let tester = new Tester(task: t, repo: repo)
-        tester.writeTests()
-        let dev = new Developer(task: t, repo: repo)
-        gated(stage: dev, out: dev.planWork(), by: owner)
-        dev.build(lastError: lastError)
-        let r = exec(cmd: "node --test", cwd: repo, timeout: "20m")   // only this run counts (L10)
-        if r.exitCode != 0 { raise CommandFailed(r.log) }
-      } escalate (e) to jira
+    // The end-of-wave gate shows this wave's escalations (decision 51). `changes` re-runs each task whose latest
+    // try escalated, in a fresh try, and asks again (at most 3 times); `approve` goes on to the next wave;
+    // `reject` (or sendBack, which has no stage to go back to inside a wave) ends the run with Rejected.
+    let log = new WaveLog(wave: wave, tasks: tasks)
+    // At most 3 `changes` re-runs per wave; a 4th stops the run (decision 52). Vision has no arithmetic, so the
+    // count is three flags: re-run 1, 2 and 3 were asked for.
+    let rerun1 = false
+    let rerun2 = false
+    let rerun3 = false
+    let again = true
+    while again {
+      // The whole wave is looped every time, so each task keeps its index [i]; only due tasks run.
+      parallel for t in wave.tasks (max: 3) {      // a wave's tasks run in parallel (§4.1)
+        if log.due(task: t.id) {
+          // A fresh try with new Tester and Developer objects in every round. The log records how it ended.
+          try (rounds: 3) {
+            // The try sets `round` and `lastError` in its block: "" in round 1, then the previous round's error.
+            let tester = new Tester(task: t, repo: repo)
+            tester.writeTests()
+            let dev = new Developer(task: t, repo: repo)
+            gated(stage: dev, out: dev.planWork(), by: owner)
+            dev.build(lastError: lastError)
+            // Only this run counts (L10). The command is the program's; the task only narrows it to its own
+            // test files, and exec refuses any file outside the repo's tests/ folder.
+            let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests,
+                         report: "node-test", timeout: "20m")
+            // A pass needs exit 0 and a TAP summary with at least one real test and no failure (decision 50).
+            if not r.passed { raise CommandFailed(r.log) }
+            log.passed(task: t.id)
+          } escalate (e) to jira {
+            // `e` names the escalation the try filed, so the wave gate can list it (decision 51).
+            log.escalated(task: t.id, escalation: e.id, kind: e.kind, doc: e.path)
+          }
+        }
+      }
+      // Escalations whose task passed later are resolved, so the run can still exit 0.
+      jira.resolve(ids: log.fixed(), note: "a later try of its task passed")
+      // A gate's subject is a doc ref: the WaveReport carries the TaskList ref and this wave's escalations.
+      let w = await approval(log.report(), by: owner, ask: "Wave done. Continue?")
+      if w.verdict == reject or w.verdict == sendBack { raise Rejected(w.comment) }
+      again = w.verdict == changes
+      if again and rerun3 { raise Rejected(log.limit(max: 3)) }
+      if again and rerun2 { rerun3 = true }
+      if again and rerun1 { rerun2 = true }
+      if again { rerun1 = true }
     }
-    await approval(wave, by: owner, ask: "Wave done. Continue?")
   }
+  return tasks
 }
 ```
 Run it: `ultron run examples/sdlc/sdlc.vis --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo`.
-Offline: `ultron run … --driver fake --fixtures examples/sdlc/fixtures --bind Gate=AutoGate --bind Escalator=FileEscalator`.
+Offline: `ultron run … --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator` (fixture sets `pass`, `fail`, `two-waves`, `fail-then-fix`).
+Loose ends of the first sketch, fixed in T17 (decisions 46-50; a test pass also needs a real TAP summary, decision 50): `lastError` is the one the `try` declares in each round; the wave gate's subject is a doc ref (since T27, the wave's `WaveReport`, below); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); the test command is the program's own `node --test`, and a task only narrows it to its own test files, which `exec` refuses outside the repo's `tests/` folder (`under`); an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.vis"` finds `<root>/std/sdlc.vis`. `ultron run` and `ultron resume` go through the T12 journal and one T13 write-claim table, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
+
+The end-of-wave gate (decision 51, T27). Vision has no list append, so the program cannot collect what a `parallel for` did; the std native class `WaveLog` (`std/sdlc.vis`, natives in `src/std/wavelog.ts`) keeps one wave's record in its own `public/report.md`, a `WaveReport` doc: the TaskList ref and a copy of its waves, the wave's task ids, which tasks passed and which are still escalated, and every escalation of the wave (`id`, `task`, `kind`, `status`: `open`, `retried` or `fixed`, and its doc path). The escalation handler's `e` names the escalation the try filed (`e.id`, `e.path`, and `e.issue` once filed), so the try's handler records it. The gate asks about `log.report()`; HumanGate prints the report's `notes`, one line per escalation, under the question. `approve` goes on to the next wave; `changes` loops the wave again and runs only the tasks `log.due` names (never tried, or latest try escalated), each in a fresh `try (rounds: 3)` with new objects, at most 3 times per wave (decision 52: a 4th `changes` raises `Rejected` with `log.limit(max: 3)`, which names the wave and says the re-run limit of 3 was reached; the count is three flags, since Vision has no arithmetic); `reject` and `sendBack` raise `Rejected` (exit 1). A task that passes after escalating makes its escalations `fixed`; the program resolves them (`jira.resolve(ids: log.fixed(), note: ..)`, a native on `FileEscalator` and `JiraEscalator` that writes `resolved:` into the Escalation doc), and a run whose escalations are all resolved exits 0, not 3. `JiraEscalator.resolve` leaves the Jira issue open in V0. All wave gates share the question id `owner@[]` (the sequential `for` adds no path entry); the journal replays in order, so resume still re-asks the right one (T27 unit test, two waves).
 
 ---
 
@@ -470,9 +512,9 @@ Rule: every row's "Enforced by" is code. Prompt text may *explain* a rule to the
 | Polymorphism: dispatch | A variable typed by an interface holds any implementing object; `x.m(...)` looks up `m` in the object's class method table (built by the compiler, inheritance resolved). `bind I to C` makes `new I(...)` construct `C`; `--bind I=C` on the CLI overrides it (tests use this) | compiler (vtable) + runtime |
 | Enums | JSON Schema `enum` everywhere they appear (args, outputs, frontmatter). `match` on an enum must cover all values or use `_` | schema + checker |
 | Encapsulation | Callers get the contract output only. Transcripts go to `.ultron/runs/<run>/transcripts/`, which no agent can read | runtime + path guard |
-| `try … escalate` | Run the block; on an error, record it, set `lastError`/`round`, rerun the block, up to `rounds` (default 1). After the last round: write an `Escalation` doc and call `target.escalate(e)` (an `Escalator`), then run the handler block if any, then continue after the `try` | interpreter |
+| `try … escalate` | Run the block; on an error, record it and rerun the block, up to `rounds` (default 1). Each round declares `round` (1, 2, ...) and `lastError` (`""` in round 1, then `Kind: message` of the previous round's error) in the block scope (decision 46). After the last round: write an `Escalation` doc and call `target.escalate(e)` (an `Escalator`), then run the handler block if any (its `e` has `kind`, `message`, `raisedAs?`, and, since T27, the filed escalation's `id`, `path` and `issue?`), then continue after the `try` | interpreter |
 | Errors (`ErrorKind`) | `ContractViolation`, `MaxTurns` (`error_max_turns`), `Budget` (`error_max_budget_usd`), `ApiError` (`error_during_execution`, `StopFailure` hook), `UsageLimit`, `Stalled`, `GuardViolation` (more than 5 hook denials in one call), `Rejected` (gate), `CommandFailed` (exec), `Raised` (program `raise`) | session manager maps SDK results; hooks count denials |
-| Escalation | `Escalation` doc in `.ultron/runs/<run>/escalations/E<n>.md` (class, object, method, kind, rounds with what each did, last errors, links). `JiraEscalator` creates a Bug (errors) or Story (`Rejected`) under the epic via Jira REST, logging in with `JIRA_EMAIL` + `JIRA_API_TOKEN` from env (never stored in the repo). If the epic is closed, it reopens it first (owner, 2026-11-24); `FileEscalator` only writes the doc. Issue key goes back into the doc | runtime + std native classes |
+| Escalation | `Escalation` doc in `.ultron/runs/<run>/escalations/E<n>.md` (class, object, method, kind, rounds with what each did, last errors, links). `JiraEscalator` creates a Bug (errors) or Story (`Rejected`) under the epic via Jira REST, logging in with `JIRA_EMAIL` + `JIRA_API_TOKEN` from env (never stored in the repo). If the epic is closed, it reopens it first (owner, 2026-11-24); `FileEscalator` only writes the doc. Issue key goes back into the doc. Both have a native `resolve(ids, note)` (T27, decision 51) that writes `resolved: <note>` into the doc when a later try passed; the Jira issue stays open in V0 | runtime + std native classes |
 | Gates | `await approval(s, by: g, ask: q)` compiles to `g.approve(subject: s, ask: q)` on interface `Gate` → `Decision {verdict: approve | changes | reject | sendBack, to?: text, comment: text}`. `HumanGate` (native): prints the subject path and question, reads the verdict and comment on stdin, writes a `Decision` doc. If the owner quits, the run pauses (exit 75) and `ultron resume <run>` asks again (owner, 2026-11-24). `AutoGate` (native): approves when the subject validates as its type, else `changes` with the errors. Any class implementing `Gate` is a gate | compiler (desugar) + runtime |
 | Native methods | `native` methods are implemented in TypeScript and registered by name (`std/core.vis` classes). They have contracts like any method | runtime registry |
 | Facts | Model aliases (`sonnet` → id), prices, Jira site/project come from `reference/facts.yaml` (dated). Injected into system prompts and used by the runtime; agents never guess them (L7) | runtime |
@@ -532,14 +574,14 @@ ultron run ──▶ interpreter ──new/call──▶ objects ──▶ Sessi
 - Cost: sum `costUsd` per run; print it in INR using the rate in `facts.yaml` (estimate only; Max plan usage is not billed per call).
 
 ### 5.4 Runtime-owned commands (L5, L10, L15)
-`exec(cmd, cwd, timeout)` in programs and `mcp__ultron__run(name)` for agents both use one runner: spawn in one fixed shell, stream to `.ultron/runs/<run>/exec/<n>.log`, enforce the timeout, return `{exitCode, log: uri, durationMs}`. A test that fails then passes on an immediate rerun is recorded as flaky in the journal. Only the program's own `exec` result decides pass/fail; agent-reported results are advisory.
+`exec(cmd, cwd, timeout)` in programs (plus `under` and `files`, decision 49: `files` narrows the program's command to files inside `<cwd>/<under>`; and `report: "node-test"`, decision 50: the result's `passed` also needs a TAP summary with real tests and no failure) and `mcp__ultron__run(name)` for agents both use one runner: spawn in one fixed shell, stream to `.ultron/runs/<run>/exec/<n>.log`, enforce the timeout, return `{exitCode, log: uri, durationMs}`. A test that fails then passes on an immediate rerun is recorded as flaky in the journal. Only the program's own `exec` result decides pass/fail; agent-reported results are advisory.
 
 ### 5.5 CLI
 | Command | Does | Exit codes |
 |---|---|---|
 | `ultron check app.vis` | parse + check | 0 ok, 2 errors |
 | `ultron build app.vis` | + compile to `.ultron/build/` | 0, 2 |
-| `ultron run app.vis --arg k=v … [--driver fake --fixtures dir] [--bind I=C] [--allow-api-key]` | build + run | 0 ok, 1 runtime error, 3 finished with escalations, 75 paused |
+| `ultron run app.vis --arg k=v … [--driver fake --fixtures dir] [--bind I=C] [--allow-api-key]` | build + run | 0 ok, 1 runtime error, 3 finished with escalations (not counting resolved ones, T27; a missing doc counts as open), 75 paused |
 | `ultron resume <runId>` | replay the journal, continue | as `run` |
 | `ultron objects` | list instances and session ids | 0 |
 Output is plain text, no colour or ANSI in V0 (avoids L1). `NO_COLOR` is honoured anyway.
@@ -689,6 +731,30 @@ Total ≈ 22 h.
 
 27. The Max-plan check also refuses when any other non-plan auth is configured: `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`, `CLAUDE_CODE_USE_FOUNDRY`, `ANTHROPIC_PROFILE`, or an `apiKeyHelper` setting, unless `--allow-api-key` (2026-11-25). Task T21, after ESC-10 is fixed.
 28. Consistent search rule: any read or write grant allows a Glob/Grep search from a folder that contains denied or ungranted paths; results are always filtered to allowed, non-denied files (supersedes T07's stricter rule for write grants; 2026-11-25). Task T22.
+29. A constructor that fails leaves its object folder marked `failed`. A later `new` with the same id moves that folder to `.agents/<Class>/.failed/<id>-<time>/` (kept for debugging) and builds a fresh object, so a `try` rerun works (owner, 2026-11-25). Task T09.
+30. Agent `commands:` runs are stopped after 20 minutes (from the §5.4 exec example). The agent gets `CommandFailed`; a session that stays stuck ends as `Stalled` (owner, 2026-11-25). Task T10.
+31. Stall watchdog: a session is stalled after 10 minutes with no SDK message, hook call or running command; one resume, then `Stalled`. Streaming text counts as activity (owner, 2026-11-25). Task T10.
+32. `SdkDriver` emits a progress event for every SDK message so the stall watchdog sees activity (owner, 2026-11-25). Task T10 (changes T06).
+33. `UsageLimit` only on the SDK's rejected `rate_limit_event` or Claude's own "usage limit reached" error; any other 429 or rate-limit text is `ApiError` (owner, 2026-11-25). Task T10.
+34. Wave 6 choices approved after research (owner, 2026-11-25): block-scoped `let`; a bare enum value is its name as text; a program bug (`ProgramError`, `LimitExceeded`, `Internal`) inside `try` is fatal (exit 1), not escalated; default limits 1M steps and call depth 200; user code may raise only `Rejected`, `CommandFailed`, `Raised`; gate pause (quit/EOF/cancel) exits 75 and resume re-asks; human gates have no timeout; parallel gates take turns on one terminal; T23's Windows rules (`.cmd`/`.bat` via System32 `cmd.exe /d /s /c` with `% ! ^ & | < > "` and CR/LF refused, PATH-only lookup, `NoDefaultCurrentDirectoryInExePath=1`).
+35. `Decision` is a plain `type` (so `d.verdict` works), not a `doc`; the decision `.md` files gates write get their own `doc` schema so the write hook can check them (owner, 2026-11-25; supersedes §3.3's doc wording). Task T25.
+36. A fatal program bug still writes its journal entry, so `ultron resume` continues after the code is fixed (like Temporal retrying a failed workflow task) (owner, 2026-11-25). Task T12.
+37. Each gate question shows a stable id (gate object + loop iteration path), and the journal records it, so resume re-asks in iteration order. On a TTY, lines typed before a question is printed are dropped; piped stdin keeps its buffer (owner, 2026-11-25). Tasks T12, T13, T25.
+38. Enum values may be qualified (`Verdict.approve`); a bare enum name that is ambiguous (two enums share it, or a variable shadows it) is an error (owner, 2026-11-25). Task T25.
+39. When a user `raise` is mapped to `Raised`, the original kind name is kept in its own field (`raisedAs`), not only in the message (owner, 2026-11-25). Task T25.
+40. CLI flags `--max-steps` and `--max-depth` set the interpreter limits (owner, 2026-11-25). Task T16.
+41. Lock `owner.json` records the process start time and host, so a reused pid cannot hold a stale lock; the tree kill snapshots all descendants (by parent pid) before `taskkill`, so fewer orphans survive. Job objects stay deferred (owner, 2026-11-25). Task T25.
+42. Resume rules (owner, 2026-11-25): source changes are accepted only when resuming a run that failed on a program bug, and only if no recorded effect before the failure changes; a paused run refuses any change. An uncaught failed effect is retried live on resume (checked against the journal); a `new` whose journal line was lost adopts the object only when this run created it (`createdByRun`) and class, classHash, args and ctor match. Task T12.
+43. Loop rules (owner, 2026-11-25): when iterations fail, the loop waits for all of them, then raises the lowest-index failure; each `parallel for` has its own cap (default 3); calls on one object take turns; a `UsageLimit` stops new iterations run-wide and the run pauses; a bad `max` is a `ProgramError`. Task T13.
+44. CLI rules (owner, 2026-11-25): usage errors and bad flag values exit 2; a missing or unknown program arg or run id exits 1; special characters in `result:` print as JSON unicode escapes; each file keeps its own package; duplicate type, enum, doc or interface names across files are compile errors. Task T16.
+45. Build tests run in temporary copies inside the gitignored `.t24-build/`, never in the working tree and never through a junction (owner, 2026-11-25). Task T24.
+46. `try` rounds declare `round` and `lastError` in the block scope (`""` in round 1, then `Kind: message` of the previous round's error), as T11 built it; §3.6 passes it to `dev.build(lastError: lastError)`, so no new syntax is needed (dev choice, approved by owner 2026-11-25, 2026-11-25). Task T17.
+47. A gate's subject is always a doc ref (the `Gate` contract). The §3.6 wave gate asks about the TaskList doc and raises `Rejected` unless the answer is `approve`. Consequences for the owner to decide: a `changes` (or `reject`/`sendBack`) answer on the wave gate ends the whole run with exit 1 (an uncaught `Rejected`, no revise loop and no escalation), and the gate sees only the TaskList, not the wave's escalations or results superseded by decision 51 (owner, 2026-11-25), 2026-11-25). Task T17.
+48. `FakeDriver` fills `{{self}}` in `structured` values with the calling object's `vis://<Class>/<id>`, so a static fixture can return a doc ref of an object made in a loop (random id). Tool-step paths never hold placeholders (dev choice, approved by owner 2026-11-25, 2026-11-25). Task T17.
+49. §3.6 repo and test rules (T17 round 2 replaces round 1's agent-chosen test command, which broke L10): `repo` is `text` (a path relative to the project root; `uri` needs a scheme and `--arg` gives text). The check command is the owner-written program's: `exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests)`. A task (written by the Decomposer, an agent) only narrows it to its own test files: `exec` appends `files` to the command and refuses any that is absolute, starts with `-`, holds whitespace or resolves outside `<cwd>/<under>` (realpath), and `files` needs `under`. `ultron run`/`resume` create one T13 `WriteClaims` for the SessionManager and the run, so each task writes only its own files; in the fixtures each call holds every task's steps marked `when: '"id":"T1"'`, which FakeDriver runs only in the session whose prompts name that task (calls of one key may reach any task). An import resolves relative to the importing file, else relative to the project root (dev choice, approved by owner 2026-11-25, 2026-11-25). Task T17.
+50. A trusted test run needs more than exit 0: `exec(..., report: "node-test")` adds `--test-reporter=tap`, and the result's `passed` is true only when the run exits 0, the last TAP summary reports `# tests` and `# pass` above 0 and `# fail 0`, and no test file shows up as a top-level test of its own (what Node reports when a file ends before its tests, e.g. `process.exit(0)` in the code it loads). A missing or zero-test summary is a failure; §3.6 raises `CommandFailed` unless `r.passed`. Write claims survive `ultron resume`: each `new` or call journals the claim keys it took (`claims`), and replay claims them again at the same iteration path before the run goes live; loop ends still release them (dev choice, approved by owner 2026-11-25, 2026-11-25). Task T17.
+51. The end-of-wave gate in §3.6 shows the wave's escalations in its subject (the TaskList plus the Escalation docs raised in that wave). Answering `changes` re-runs the escalated tasks of that wave (a fresh `try` for each) instead of exiting 1; `approve` continues; `reject` raises `Rejected` (owner, 2026-11-25; supersedes 47). Task T27.
+52. At most 3 `changes` re-runs per wave. A 4th `changes` stops the run as `Rejected` (exit 1); the message names the wave and says the re-run limit of 3 was reached. Resuming that run replays the recorded answers and stops again, so the way forward is a fresh `ultron run` after the fix (wording corrected 2026-11-25 after T27 round 2 verification) (owner, 2026-11-25). Task T27 round 2.
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.

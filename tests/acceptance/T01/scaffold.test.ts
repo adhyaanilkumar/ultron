@@ -3,19 +3,31 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { type BuildCopy, makeBuildCopy } from "../../support/build-copy.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 const read = (p: string) => readFileSync(join(root, p), "utf8");
+const repoRoot = root;
 
-function npmRun(script: string) {
+function npmRun(script: string, cwd: string) {
   // shell: true so Windows finds npm.cmd; the script name is a fixed literal.
-  return spawnSync(`npm run ${script}`, { cwd: root, encoding: "utf8", shell: true, timeout: 180_000 });
+  return spawnSync(`npm run ${script}`, { cwd, encoding: "utf8", shell: true, timeout: 180_000 });
 }
 
 describe("T01 criterion 1: npm run build / lint pass (npm test is run by the tester outside vitest)", () => {
+  // T24: build and lint run in a temp copy of the working tree, never in the repo, because other test files
+  // import dist/ and src/language/generated/ while this runs. `root` below is the copy.
+  let copy: BuildCopy | undefined;
+  let root = "";
+  beforeAll(() => {
+    copy = makeBuildCopy(repoRoot);
+    root = copy.dir;
+  }, 60_000);
+  afterAll(() => copy?.cleanup());
+
   it("npm run build exits 0 and emits dist/index.js and dist/facts.js", () => {
-    const res = npmRun("build");
+    const res = npmRun("build", root);
     expect(res.status, res.stdout + res.stderr).toBe(0);
     expect(existsSync(join(root, "dist", "index.js"))).toBe(true);
     expect(existsSync(join(root, "dist", "facts.js"))).toBe(true);
@@ -29,7 +41,7 @@ describe("T01 criterion 1: npm run build / lint pass (npm test is run by the tes
   });
 
   it("npm run lint exits 0 and prints the lint-chars clean line", () => {
-    const res = npmRun("lint");
+    const res = npmRun("lint", root);
     expect(res.status, res.stdout + res.stderr).toBe(0);
     expect(res.stdout).toMatch(/lint-chars: \d+ files clean/);
   }, 200_000);

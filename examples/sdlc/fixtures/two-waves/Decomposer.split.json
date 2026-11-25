@@ -1,0 +1,14 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/tasks.md",
+        "content": "---\ntitle: \"Tasks: add a slugify() helper\"\nwaves:\n  - tasks:\n      - id: T1\n        title: \"slugify() in src/slugify.js\"\n        criteria:\n          - \"lower-cases the words and joins them with dashes\"\n          - \"drops punctuation and extra spaces\"\n        tests:\n          - \"tests/acceptance/slugify.test.js\"\n      - id: T2\n        title: \"unslugify() in src/unslugify.js\"\n        criteria:\n          - \"turns dashes back into spaces\"\n        tests:\n          - \"tests/acceptance/unslugify.test.js\"\n  - tasks:\n      - id: T3\n        title: \"src/index.js exports every helper\"\n        criteria:\n          - \"exports slugify, unslugify and capitalize\"\n        tests:\n          - \"tests/acceptance/index.test.js\"\n        dependsOn:\n          - T1\n          - T2\n---\n# Tasks\n\nWave 1: T1, T2.\nWave 2: T3. Each task names its own test files under tests/; the program runs node --test on them.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/tasks.md"
+    }
+  ]
+]

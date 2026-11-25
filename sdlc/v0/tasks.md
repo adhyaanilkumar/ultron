@@ -14,17 +14,18 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 3 | T04, T18, T19, T20 | T02, T06, T07 | 3 + 2.5 + 0.5 + 2.5 |
 | 4 | T03, T05, T08, T22 | T04, T18, T20 | 4 + 4 + 2 + 1.5 |
 | 5 | T09, T10 | T05, T06, T07, T08 | 3 + 5 |
-| 6 | T11, T14 | T09, T10 | 5 + 2 |
-| 7 | T12, T13, T16 | T11 | 4 + 3 + 2 |
-| 8 | T17 | T12–T16 | 5 |
-Total ≈ 65 h over 8 waves, 22 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
+| 6 | T11, T14, T23 | T09, T10 | 5 + 2 + 2 |
+| 7 | T12, T13, T16, T24, T25 | T11 | 4 + 3 + 2 + 1 + 2 |
+| 8 | T17, T26 | T12–T16, T24 | 5 + 1.5 |
+| 9 | T19 (round 4), T27 | T17 | 1 + 2 |
+Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 waits for the owner's ESC-10 fix. Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
 |---|---|---|---|---|---|
 | T01 | Scaffold | — | yes | 1.5 | |
 | T02 | Grammar + parser | T01 | yes | 4 | |
-| T03 | Checker | T02, T18 | yes | 4 | |
+| T03 | Checker | T02, T18 | yes | 4 | ESC-11 (failed 3 rounds, 2026-11-25) |
 | T04 | Datatypes → JSON Schema | T02 | yes | 3 | |
 | T05 | Class and program IR compiler | T04, T18 | yes | 4 | |
 | T06 | Drivers + Max-plan guard | T01 | yes | 3 | |
@@ -40,10 +41,15 @@ Total ≈ 65 h over 8 waves, 22 tasks (T18–T20 added 2026-11-25 from wave 2 te
 | T16 | CLI | T11 | yes | 2 | |
 | T17 | SDLC as a Vision program (V0 proof) | T12, T13, T14, T15, T16 | no (the demo) | 5 | |
 | T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
-| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds, 2026-11-25) |
+| T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds; round 4 failed 2026-11-25 on `=` in env names; with the owner, branch `v0/T19r4-auth-token`) |
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
 | T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
+| T23 | Command runner, stale locks, cross-process cost | T09, T10 | yes | 2 | |
+| T24 | Build tests never touch shared generated files | T01, T02 | yes | 1 | |
+| T25 | Wave 6 research follow-ups | T11, T14, T23 | yes | 2 | |
+| T26 | Process-heavy tests stable under load | T24 | yes | 1.5 | |
+| T27 | Wave gate shows escalations; `changes` re-runs them | T17 | yes | 2 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -107,6 +113,7 @@ Runs `ProgramIR`: `let`, assign, `if`, `while`, `for`, `match`, `fn`, `bind` + `
 - `hello.vis` and `reviewers.vis` run end to end on fake fixtures. *verify_with: vitest*
 
 ### T12 — Journal + resume
+Also (decisions 36–37): a fatal program bug still journals, so resume continues after a fix; gate question ids are journaled so resume re-asks in iteration order.
 `journal.jsonl` per run (seq, iteration index, input hash, output); `resume` replays recorded effects without driver calls and goes live at the first unrecorded one; usage limit → exit 75.
 - Journal/resume row of §6.2. *verify_with: vitest*
 - A changed input hash on replay stops with a clear error instead of replaying stale output. *verify_with: vitest*
@@ -125,11 +132,13 @@ Runs `ProgramIR`: `let`, assign, `if`, `while`, `for`, `match`, `fn`, `bind` + `
 - No live Jira call in tests; one live test issue only after owner approval (§6.3).
 
 ### T16 — CLI
+Also (decision 40): `--max-steps` and `--max-depth` flags.
 `ultron check | build | run | resume | objects`, flags and exit codes per §5.5, plain text, no ANSI.
 - Exit codes per §5.5 on fixture programs. *verify_with: cli-output*
 - `--allow-api-key`, `--bind`, `--driver fake --fixtures` reach the runtime. *verify_with: vitest*
 
 ### T17 — SDLC as a Vision program (V0 proof)
+Also (wave 7 review): add `Escalator`, `FileEscalator`, `JiraEscalator` declarations to `std/core.vis` (spec §5.1) so `bind Escalator to ...` works. Runs on the fake driver without T03 (ESC-11). Resolve the §3.6 example's loose ends (`lastError` is undefined; `await approval(wave, ...)` passes a non-doc) and record the fix in the spec.
 `std/sdlc.vis`, `examples/sdlc/sdlc.vis`, plain-JS `toy-repo` with `node --test` (decision 21), fixtures for a pass run and a 3-round failure run.
 - SDLC e2e row of §6.2: pass run exits 0; failure run exits 3 with one escalation. *verify_with: cli-output*
 - A wave's tasks run through `parallel for` on the fake driver. *verify_with: vitest*
@@ -164,3 +173,29 @@ Waits for the owner's ESC-10 fix on T19. Refuse when `CLAUDE_CODE_USE_BEDROCK`, 
 Any read or write grant allows Glob/Grep from a folder containing denied or ungranted paths; results go through T20's filter. Climb, absolute-path and brace checks stay.
 - `write: ["**"], deny: ["tests/acceptance/**"]`: Glob/Grep from the root is allowed and never lists or shows content from `tests/acceptance/`. *verify_with: vitest*
 - All T07 and T20 acceptance tests still pass, except T07 cases that decision 28 supersedes, which the tester updates and lists. *verify_with: vitest*
+
+### T23 — Command runner, stale locks, cross-process cost (from wave 5 review, 2026-11-25)
+Gaps left by T09/T10. (1) A default `runCommand` for `SessionManager` (no shell: argv spawn in the object dir) that kills the whole process tree when its `AbortSignal` fires (decision 30's 20-minute limit), on Windows too. T11 uses it for agent `commands:`. (2) A stale `.lock-<id>` folder under `.agents/<Class>/` (its process is gone) is reclaimed by `new`, never a live one. (3) `SessionManager` cost is right when a session resumes in a new process: persist each session's last `total_cost_usd` in `object.json` and add only the increase.
+- A timed-out command's process tree is gone after the abort (no orphan child). *verify_with: vitest*
+- A stale lock is reclaimed; a lock held by a live process still raises `exists`. *verify_with: vitest*
+- Resuming a session in a fresh `SessionManager` adds only the cost increase. *verify_with: vitest*
+
+### T24 — Build tests never touch shared generated files (from wave 6 review, 2026-11-25)
+T01/T02 tests run `npm run build` inside the suite, which regenerates `src/language/generated/` while other test files import it, so a full run can fail dozens of suites (lessons T18-dev-1, wave 6). Run those build/lint checks against a temporary copy of the repo (or a separate sequential Vitest project that runs before the rest), so no test writes to the working tree.
+- Ten full `npm test` runs in a row pass with no build-related failure. *verify_with: vitest*
+- No test writes inside the repo outside temp dirs (checked by comparing the tree before and after a run). *verify_with: vitest*
+
+### T25 — Wave 6 research follow-ups (spec decisions 35, 37–39, 41; owner, 2026-11-25)
+(1) Qualified enum values `Verdict.approve`; an ambiguous bare enum name is a `ProgramError` naming both meanings. (2) A user raise mapped to `Raised` keeps `raisedAs: <original>`; T11's README is corrected to the 3 allowed kinds. (3) Gates print a stable question id (gate object + iteration path from the interpreter) and expose it for the journal (T12 records it); on a TTY, lines typed before the question is printed are dropped. (4) A `doc` schema for the decision `.md` files gates write. (5) Lock `owner.json` adds process start time and host; reclaim only when pid, start time and host all show the owner is gone. (6) The tree kill snapshots descendants by parent pid before `taskkill`.
+- Each item has an acceptance test; all T11, T14 and T23 tests still pass. *verify_with: vitest*
+- A reused pid (same pid, different start time) no longer holds a lock. *verify_with: vitest*
+
+### T26 — Process-heavy tests stable under load (from wave 7 review, 2026-11-25)
+Exec-timeout, tree-kill, crash-probe and temp-dir tests (T11, T23, T25, T24) fail about one full run in three under load, then pass alone. Put process-heavy suites in their own sequential Vitest group, replace fixed waits and timeouts with explicit signals, and retry temp-dir deletes on `EBUSY`/`EPERM` with a short bounded backoff. Never weaken an assertion.
+- Ten full `npm test` runs in a row pass. *verify_with: vitest*
+- No acceptance assertion is removed or loosened (diff reviewed by the tester). *verify_with: vitest*
+
+### T27 — Wave gate shows escalations (spec decision 51; owner, 2026-11-25)
+In `examples/sdlc/sdlc.vis` (and `std/sdlc.vis` if a doc type is needed), the end-of-wave gate's subject carries the TaskList plus the Escalation docs raised in that wave. `changes` re-runs the wave's escalated tasks (each in a fresh `try (rounds: 3)`), then asks again; `approve` continues; `reject` raises `Rejected`.
+- Fail fixture: the wave gate's subject lists the one escalation; `changes` re-runs that task once, then `approve` finishes. *verify_with: cli-output*
+- Pass fixture unchanged (exit 0); resume after a pause at the wave gate still works. *verify_with: vitest*

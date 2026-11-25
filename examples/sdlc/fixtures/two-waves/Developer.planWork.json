@@ -1,0 +1,110 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/plan.md",
+        "content": "---\nfiles:\n  - src/slugify.js\n  - src/unslugify.js\nrisks:\n  - \"none: small pure functions\"\n---\n# Plan\n\nWrite the helper the task names, then run its tests.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/plan.md"
+    }
+  ]
+]
