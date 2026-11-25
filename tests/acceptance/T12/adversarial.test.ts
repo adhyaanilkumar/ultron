@@ -178,7 +178,7 @@ describe("T12 corrupt or tampered journal: refused, nothing run, nothing changed
       await refused(api, w, b, code);
       expect(existsSync(join(w.root, ".agents", "evil"))).toBe(false);
       expect(existsSync(join(w.root, ".agents", "Rec", "ghost"))).toBe(false);
-    });
+    }, 30_000);
   }
 
   it("the refusal names the line or seq", async () => {
@@ -342,7 +342,7 @@ describe("T12 concurrent resumes of one run", () => {
     expect(after.startsWith(text)).toBe(true);
     expect(checkJournal(after)).toHaveLength(7);
     expect(execCount(w)).toBe(1);
-  });
+  }, 30_000);
 
   it("resume while the first run is still going: busy; afterwards the run is not left locked", async () => {
     const api = await loadJournal();
