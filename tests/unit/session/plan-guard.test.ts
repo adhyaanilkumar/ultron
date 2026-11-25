@@ -219,3 +219,76 @@ describe("round 4: the check reads one effective child env", () => {
     expect(query).not.toHaveBeenCalled();
   });
 });
+
+describe("round 5: a name containing '=' (the child splits name=value at the first '=')", () => {
+  const refusedOn = (platform: NodeJS.Platform, env: unknown): boolean => {
+    try {
+      assertPlanAuthOn(platform, { env });
+      return false;
+    } catch (e) {
+      if (e instanceof PlanAuthError) return true;
+      throw e;
+    }
+  };
+
+  it("'NAME=' with a value sets NAME in the child: refused on every platform", () => {
+    for (const platform of ["linux", "win32"] as const) {
+      expect(refusedOn(platform, { [`${TOKEN}=`]: "secret-v" })).toBe(true);
+      expect(refusedOn(platform, { [`${KEY}=`]: "secret-v" })).toBe(true);
+    }
+  });
+
+  it("'NAME=<secret>' with a blank value still sets NAME: refused", () => {
+    expect(refusedOn("linux", { [`${KEY}=secret-v`]: "" })).toBe(true);
+    expect(refusedOn("linux", { [`${TOKEN}=`]: "" })).toBe(true); // the child gets "="
+    expect(refusedOn("linux", { [`${TOKEN}=a=b`]: " " })).toBe(true);
+  });
+
+  it("win32: the part before the first '=' folds case; linux: it does not", () => {
+    expect(refusedOn("win32", { "anthropic_auth_token=": "secret-v" })).toBe(true);
+    expect(refusedOn("win32", Object.create({ "Anthropic_Api_Key=x": "" }))).toBe(true);
+    expect(refusedOn("linux", { "anthropic_auth_token=": "secret-v" })).toBe(false);
+  });
+
+  it("an undefined value is dropped by Node, so a '=' name with undefined sets nothing", () => {
+    expect(refusedOn("linux", { [`${TOKEN}=secret-v`]: undefined })).toBe(false);
+  });
+
+  it("other names are not refused: '=' first, a different prefix, or the name only after the '='", () => {
+    for (const platform of ["linux", "win32"] as const) {
+      expect(refusedOn(platform, { [`=${TOKEN}`]: "secret-v" })).toBe(false);
+      expect(refusedOn(platform, { [`X${TOKEN}=`]: "secret-v" })).toBe(false);
+      expect(refusedOn(platform, { [`FOO=${TOKEN}`]: "secret-v" })).toBe(false);
+      expect(refusedOn(platform, { FOO: `${TOKEN}=secret-v` })).toBe(false);
+    }
+  });
+
+  it("the message names the variable, never the secret part of the name", () => {
+    let err: unknown;
+    try {
+      assertPlanAuth({ env: { [`${KEY}=secret-v`]: "" } });
+    } catch (e) {
+      err = e;
+    }
+    expect(err).toBeInstanceOf(PlanAuthError);
+    expect((err as Error).message).toContain(`${KEY} is set`);
+    expect((err as Error).message).not.toContain("secret-v");
+  });
+
+  it("withPlanGuard and SdkDriver send zero requests for 'ANTHROPIC_AUTH_TOKEN='", async () => {
+    const env = { [`${TOKEN}=`]: "secret-v" };
+    const fake = new FakeDriver({ fixtures: { "Hello.greet": [[{ structured: { text: "hi" } }]] } });
+    const query = vi.fn();
+    for (const d of [withPlanGuard(fake), new SdkDriver({ query: query as never })]) {
+      let err: unknown;
+      try {
+        for await (const _ of d.run({ key: "Hello.greet", prompt: "x", options: { env } }));
+      } catch (e) {
+        err = e;
+      }
+      expect(err).toBeInstanceOf(PlanAuthError);
+    }
+    expect(fake.requests).toHaveLength(0);
+    expect(query).not.toHaveBeenCalled();
+  });
+});
