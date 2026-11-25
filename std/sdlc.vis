@@ -1,0 +1,64 @@
+// std/sdlc.vis: the AI-native SDLC datatypes as library code (spec 3.3, 3.6, 5.6). Not built-ins: a program
+// that runs the SDLC imports this file (`import "std/sdlc.vis"`). Each stage's output is a doc (a markdown file
+// with typed frontmatter) that the next stage reads and a gate approves.
+
+/// Stage 1 (Plan): the problem and the proposed outcome.
+doc Intent {
+  title: text
+  author: text
+  status: text
+  /// Questions the owner still has to answer in Design.
+  openQuestions?: text[]
+  body: markdown
+}
+
+/// Stage 2 (Design): the spec, with dated decisions.
+doc Spec {
+  title: text
+  status: text
+  decisions?: text[]
+  body: markdown
+}
+
+/// One task of a TaskList.
+type Task {
+  /// The task id, such as T1. Unique in its TaskList.
+  id: text
+  title: text
+  /// Acceptance criteria, one line each.
+  criteria: text[]
+  /// The command the program runs in the repo to check this task (only this run counts, L10).
+  test: text
+  dependsOn?: text[]
+}
+
+/// Tasks whose dependencies are all in earlier waves; they run in parallel.
+type Wave {
+  tasks: Task[]
+}
+
+/// Stage 3 (Tasks): the tasks, grouped into dependency waves.
+doc TaskList {
+  title: text
+  waves: Wave[]
+  body: markdown
+}
+
+/// Stage 4 (Build): one task's plan (the task is the Developer's constructor arg).
+doc Plan {
+  /// Files to add or change, relative to the repo.
+  files: text[]
+  risks?: text[]
+  body: markdown
+}
+
+/// What a tester or developer reports. Advisory only: the program's own exec decides (L10).
+type Review {
+  summary: text
+  passed: bool
+}
+
+/// A stage whose output a gate can send back with a comment.
+interface Revisable {
+  revise(comment: text) -> ref<Doc>
+}

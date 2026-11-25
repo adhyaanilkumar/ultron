@@ -1,0 +1,14 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/tasks.md",
+        "content": "---\ntitle: \"Tasks: add a slugify() helper\"\nwaves:\n  - tasks:\n      - id: T1\n        title: \"slugify() in src/slugify.js\"\n        criteria:\n          - \"lower-cases the words and joins them with dashes\"\n          - \"drops punctuation and extra spaces\"\n        test: \"node --test tests/acceptance/slugify.test.js\"\n      - id: T2\n        title: \"unslugify() in src/unslugify.js\"\n        criteria:\n          - \"turns dashes back into spaces\"\n        test: \"node --test tests/acceptance/unslugify.test.js\"\n---\n# Tasks\n\nWave 1: T1, T2. Each task names the command that checks it.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/tasks.md"
+    }
+  ]
+]

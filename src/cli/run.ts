@@ -116,9 +116,24 @@ export function wire(o: WiringOptions): Wiring {
   });
   const escalators: Record<string, (target: ObjectRef) => Escalator> = {
     FileEscalator: () => new FileEscalator(),
-    JiraEscalator: () => new JiraEscalator({ fetch: globalThis.fetch, env: o.env, facts: loadFacts(), log }),
+    JiraEscalator: (target) =>
+      new JiraEscalator({ fetch: globalThis.fetch, env: o.env, facts: loadFacts(), log, ...escalatorArgs(target) }),
   };
   return { runner, natives, escalators, log };
+}
+
+/** `project`/`epic` from the escalator object's constructor args (std/core.vis); facts fill what is missing. */
+export function escalatorArgs(target: ObjectRef): { project?: string; epic?: string } {
+  try {
+    const o = JSON.parse(readFileSync(join(target.dir, "object.json"), "utf8")) as { args?: Record<string, unknown> };
+    const a = o.args ?? {};
+    return {
+      ...(typeof a.project === "string" && a.project !== "" ? { project: a.project } : {}),
+      ...(typeof a.epic === "string" && a.epic !== "" ? { epic: a.epic } : {}),
+    };
+  } catch {
+    return {};
+  }
 }
 
 export function limitsOf(flags: RunFlags): { maxSteps?: number; maxCallDepth?: number } {

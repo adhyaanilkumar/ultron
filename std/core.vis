@@ -80,3 +80,19 @@ agent AutoGate implements Gate {
   constructor(name?: text, verdict?: Verdict)
   native approve(subject: ref<Doc>, ask?: text) -> Decision
 }
+
+/// Files an escalation when a `try` runs out of rounds (`try ... escalate (e) to x`, spec 4). The runtime writes
+/// the Escalation doc and calls the native escalator registered for x's class (src/escalation, T15), so the
+/// interface has no Vision methods. `bind Escalator to ...` (or `--bind Escalator=...`) picks the class.
+interface Escalator { }
+
+/// Only writes the Escalation doc (`.ultron/runs/<run>/escalations/E<n>.md`). For offline runs and tests.
+agent FileEscalator implements Escalator {
+  constructor(project?: text, epic?: text)
+}
+
+/// Writes the Escalation doc, then files a Jira issue under `epic` in `project` (defaults from
+/// reference/facts.yaml), logging in with JIRA_EMAIL and JIRA_API_TOKEN from the environment.
+agent JiraEscalator implements Escalator {
+  constructor(project?: text, epic?: text)
+}

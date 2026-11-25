@@ -1,0 +1,223 @@
+// T17: generates examples/sdlc/fixtures/{pass,fail,two-waves} (decision 49). Usage: node scripts/gen-sdlc-fixtures.mjs <repo root>
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const root = process.argv[2];
+const TOY = "../../../examples/sdlc/toy-repo";
+const q = (s) => JSON.stringify(s);
+
+const TESTS = {
+  slugify: `const test = require("node:test");
+const assert = require("node:assert");
+const { slugify } = require("../../src/slugify.js");
+
+test("slugify lower-cases the words and joins them with dashes", () => {
+  assert.equal(slugify("Hello World"), "hello-world");
+});
+
+test("slugify drops punctuation and extra spaces", () => {
+  assert.equal(slugify("  Add a slugify() helper!  "), "add-a-slugify-helper");
+});
+`,
+  unslugify: `const test = require("node:test");
+const assert = require("node:assert");
+const { unslugify } = require("../../src/unslugify.js");
+
+test("unslugify turns dashes back into spaces", () => {
+  assert.equal(unslugify("hello-world"), "hello world");
+});
+`,
+  index: `const test = require("node:test");
+const assert = require("node:assert");
+const lib = require("../../src/index.js");
+
+test("src/index.js exports slugify, unslugify and capitalize", () => {
+  assert.equal(lib.slugify("A B"), "a-b");
+  assert.equal(lib.unslugify("a-b"), "a b");
+  assert.equal(lib.capitalize("x"), "X");
+});
+`,
+};
+
+const CODE = {
+  slugify: `/** "Hello World!" -> "hello-world": lower case, words joined with dashes, everything else dropped. */
+function slugify(s) {
+  return s
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((w) => w.length > 0)
+    .join("-");
+}
+
+module.exports = { slugify };
+`,
+  unslugify: `/** "hello-world" -> "hello world". */
+function unslugify(s) {
+  return s.split("-").join(" ");
+}
+
+module.exports = { unslugify };
+`,
+  unslugifyBroken: `/** "hello-world" -> "hello world" (not yet: returns its input). */
+function unslugify(s) {
+  return s;
+}
+
+module.exports = { unslugify };
+`,
+  index: `const { capitalize } = require("./strings.js");
+const { slugify } = require("./slugify.js");
+const { unslugify } = require("./unslugify.js");
+
+module.exports = { capitalize, slugify, unslugify };
+`,
+};
+
+const TASKS = {
+  T1: {
+    id: "T1",
+    title: "slugify() in src/slugify.js",
+    criteria: ["lower-cases the words and joins them with dashes", "drops punctuation and extra spaces"],
+    test: "node --test tests/acceptance/slugify.test.js",
+    file: "slugify",
+  },
+  T2: {
+    id: "T2",
+    title: "unslugify() in src/unslugify.js",
+    criteria: ["turns dashes back into spaces"],
+    test: "node --test tests/acceptance/unslugify.test.js",
+    file: "unslugify",
+  },
+  T3: {
+    id: "T3",
+    title: "src/index.js exports every helper",
+    criteria: ["exports slugify, unslugify and capitalize"],
+    test: "node --test tests/acceptance/index.test.js",
+    dependsOn: ["T1", "T2"],
+    file: "index",
+  },
+};
+
+function taskYaml(t) {
+  const lines = [
+    `      - id: ${t.id}`,
+    `        title: ${q(t.title)}`,
+    "        criteria:",
+    ...t.criteria.map((c) => `          - ${q(c)}`),
+    `        test: ${q(t.test)}`,
+  ];
+  if (t.dependsOn) lines.push("        dependsOn:", ...t.dependsOn.map((d) => `          - ${d}`));
+  return lines.join("\n");
+}
+
+function taskList(waves) {
+  const body = waves.map((w) => ["  - tasks:", ...w.map((id) => taskYaml(TASKS[id]))].join("\n")).join("\n");
+  return `---
+title: ${q("Tasks: add a slugify() helper")}
+waves:
+${body}
+---
+# Tasks
+
+${waves.map((w, i) => `Wave ${i + 1}: ${w.join(", ")}.`).join("\n")} Each task names the command that checks it.
+`;
+}
+
+const INTENT = `---
+title: ${q("Add a slugify() helper")}
+author: Planner
+status: draft
+openQuestions: []
+---
+# Intent
+
+## Problem
+The toy repo has no way to turn a title into a URL slug.
+
+## Proposed outcome
+A \`slugify()\` helper (and its inverse), tested with \`node --test\`.
+
+## Affected users and systems
+Callers of \`toy-repo/src\`.
+
+## Constraints
+Plain JavaScript, no dependencies.
+
+## Open questions
+None.
+`;
+
+const SPEC = `---
+title: ${q("Spec: slugify() helper")}
+status: draft
+decisions:
+  - ${q("2026-11-25: one helper per file under src/")}
+---
+# Spec
+
+\`slugify(s)\` lower-cases \`s\`, splits it on anything that is not a letter or digit and joins the words with
+dashes. \`unslugify(s)\` turns dashes back into spaces.
+`;
+
+const PLAN = `---
+files:
+  - src/slugify.js
+  - src/unslugify.js
+risks:
+  - ${q("none: small pure functions")}
+---
+# Plan
+
+Write the helpers, then run the task's test command.
+`;
+
+const write = (rel, content) => ({ tool: "Write", input: { file_path: rel, content } });
+const empty = (n) => Array.from({ length: n }, () => []);
+
+function set(waves, { broken = false } = {}) {
+  const ids = waves.flat();
+  const files = Object.values(TASKS)
+    .filter((t) => ids.includes(t.id))
+    .map((t) => t.file);
+  const n = 3 * ids.length;
+  const testerCall = [
+    ...files.map((f) => write(`${TOY}/tests/acceptance/${f}.test.js`, TESTS[f])),
+    { structured: { summary: "Wrote a failing acceptance test for each criterion.", passed: false } },
+  ];
+  const devCall = [
+    ...files.map((f) => write(`${TOY}/src/${f}.js`, broken && f === "unslugify" ? CODE.unslugifyBroken : CODE[f])),
+    { structured: { summary: "Implemented the plan; the task's tests pass.", passed: true } },
+  ];
+  return {
+    "Planner.init": empty(1),
+    "Planner.plan": [[write("public/intent.md", INTENT), { structured: "{{self}}/public/intent.md" }]],
+    "SpecWriter.init": empty(1),
+    "SpecWriter.design": [[write("public/spec.md", SPEC), { structured: "{{self}}/public/spec.md" }]],
+    "Decomposer.init": empty(1),
+    "Decomposer.split": [[write("public/tasks.md", taskList(waves)), { structured: "{{self}}/public/tasks.md" }]],
+    "Tester.init": empty(n),
+    "Tester.writeTests": Array.from({ length: n }, () => testerCall),
+    "Developer.init": empty(n),
+    "Developer.planWork": Array.from({ length: n }, () => [
+      write("public/plan.md", PLAN),
+      { structured: "{{self}}/public/plan.md" },
+    ]),
+    "Developer.build": Array.from({ length: n }, () => devCall),
+  };
+}
+
+const sets = {
+  pass: set([["T1", "T2"]]),
+  fail: set([["T1", "T2"]], { broken: true }),
+  "two-waves": set([["T1", "T2"], ["T3"]]),
+};
+
+for (const [name, fx] of Object.entries(sets)) {
+  const dir = join(root, "examples", "sdlc", "fixtures", name);
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  for (const [key, calls] of Object.entries(fx)) {
+    writeFileSync(join(dir, `${key}.json`), `${JSON.stringify(calls, null, 2)}\n`, "utf8");
+  }
+}
+console.log("fixtures written");

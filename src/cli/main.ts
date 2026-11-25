@@ -5,14 +5,22 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { writeBuild } from "../compiler/index.js";
 import type { EscalationResult, Escalator } from "../escalation/index.js";
-import { type NativeRegistry, type ObjectRef, type RunResult, runProgram, VisionError } from "../runtime/index.js";
+import {
+  type NativeRegistry,
+  type ObjectRef,
+  type RunOutcome,
+  type RunResult,
+  resumeRun,
+  startRun,
+  VisionError,
+} from "../runtime/index.js";
 import type { AgentDriver, FakeStep, SessionRunner } from "../session/index.js";
 import { type Command, parseArgv, type RunFlags, USAGE, UsageError } from "./args.js";
 import { EXIT, errorLine, exitCodeOf, gatePauseOf } from "./exit.js";
 import { loadFixtures } from "./fixtures.js";
 import { type OutStream, plainWriter, resultLine } from "./output.js";
 import { type Built, type CheckFn, loadProject, resolveSource } from "./project.js";
-import { createRunDir, limitsOf, readRunRecord, runDirOf, wire, writeRunRecord } from "./run.js";
+import { limitsOf, newRunId, readRunRecord, runDirOf, wire, writeRunRecord } from "./run.js";
 
 export type { OutStream } from "./output.js";
 export type { CheckDiagnostic, CheckFn } from "./project.js";
@@ -52,15 +60,10 @@ export interface ResumeOutcome {
 export interface CliDeps {
   /** Builds the real-SDK driver (default: SdkDriver). Never called with `--driver fake`. */
   sdkDriver?: (o: { allowApiKey: boolean }) => AgentDriver;
-  /** T12's resume. Rejects like runProgram: a VisionError (kind) or a GatePaused. */
+  /** T12's resume (default: `journalResume`). Rejects like runProgram: a VisionError (kind) or a GatePaused. */
   resume?: (r: ResumeRequest) => Promise<ResumeOutcome | RunResult>;
   /** T03's checker (default: none, so only parse and compile diagnostics). */
   check?: CheckFn;
-}
-
-/** Until T12 is merged there is no journal replay. */
-async function noResume(r: ResumeRequest): Promise<never> {
-  throw new VisionError("Internal", `ultron resume ${r.runId}: resuming needs T12's journal replay, not built yet.`);
 }
 
 type Writer = ReturnType<typeof plainWriter>;
@@ -159,8 +162,10 @@ async function run(ctx: Ctx, file: string, flags: RunFlags): Promise<number> {
     return EXIT.usage;
   }
   if (!(await build(ctx, l.built))) return EXIT.usage;
-  const { runId, runDir } = createRunDir(ctx.io.cwd);
-  writeRunRecord(runDir, abs);
+  // T17: the run goes through T12's journal (`.ultron/runs/<runId>/journal.jsonl`), so `ultron resume` can replay
+  // it. startRun makes the run dir itself; cli.json (the source, for resume) is written there before anything runs.
+  const runId = freeRunId(ctx.io.cwd);
+  const runDir = runDirOf(ctx.io.cwd, runId);
   ctx.out.line(`run: ${runId}`);
   try {
     const w = wire({
@@ -174,14 +179,15 @@ async function run(ctx: Ctx, file: string, flags: RunFlags): Promise<number> {
       stdout: ctx.out,
       env: ctx.io.env,
     });
-    const result = await runProgram({
+    const outcome = await startRun({
+      runId,
+      prepare: (dir) => writeRunRecord(dir, abs),
       program,
       classes: l.built.classes,
       enums: l.built.enums,
       args: flags.args,
       root: ctx.io.cwd,
       workspaceRoot: ctx.io.cwd,
-      runDir,
       runner: w.runner,
       natives: w.natives,
       binds: flags.binds,
@@ -190,10 +196,46 @@ async function run(ctx: Ctx, file: string, flags: RunFlags): Promise<number> {
       limits: limitsOf(flags),
       log: w.log,
     });
-    return finished(ctx, result);
+    return ended(ctx, runId, outcome);
   } catch (e) {
     return failed(ctx, runId, e);
   }
+}
+
+/** A run id with no run dir yet (startRun refuses an existing one). */
+function freeRunId(root: string): string {
+  for (;;) {
+    const id = newRunId();
+    if (!existsSync(runDirOf(root, id))) return id;
+  }
+}
+
+/** A T12 outcome as the CLI's lines and exit code: finished 0 or 3, paused 75, failed 1. */
+function ended(ctx: Ctx, runId: string, o: RunOutcome): number {
+  if (o.status === "finished") return finished(ctx, { value: o.value, escalations: o.escalations });
+  return failed(ctx, runId, o.error ?? new VisionError("Internal", `run ${runId} ended as ${o.status}`));
+}
+
+/** T12's resumeRun behind T16's `deps.resume` (the default): rejects like runProgram unless the run finishes. */
+export async function journalResume(r: ResumeRequest): Promise<ResumeOutcome> {
+  const b = r.build;
+  if (!b?.program) throw new VisionError("ProgramError", `run ${r.runId}: its source has no program to resume.`);
+  const o = await resumeRun({
+    runId: r.runId,
+    program: b.program,
+    classes: b.classes,
+    enums: b.enums,
+    root: r.root,
+    workspaceRoot: r.root,
+    runner: r.runner,
+    ...(r.natives ? { natives: r.natives } : {}),
+    binds: r.binds,
+    ...(r.escalators ? { escalators: r.escalators } : {}),
+    allowApiKey: r.allowApiKey,
+    ...(r.limits ? { limits: r.limits } : {}),
+  });
+  if (o.status !== "finished") throw o.error ?? new VisionError("Internal", `run ${r.runId} ended as ${o.status}`);
+  return { value: o.value, escalations: o.escalations };
 }
 
 async function resume(ctx: Ctx, runId: string, flags: RunFlags): Promise<number> {
@@ -227,7 +269,7 @@ async function resume(ctx: Ctx, runId: string, flags: RunFlags): Promise<number>
       stdout: ctx.out,
       env: ctx.io.env,
     });
-    const outcome = await (ctx.deps.resume ?? noResume)({
+    const outcome = await (ctx.deps.resume ?? journalResume)({
       runId,
       root: ctx.io.cwd,
       runDir,

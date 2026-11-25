@@ -71,6 +71,12 @@ export interface JournalEntry {
 /** startRun: T11's options without runDir (derived from runId). */
 export interface RunOptions extends Omit<RunProgramOptions, "runDir" | "effects" | "objectStamp"> {
   runId?: string;
+  /**
+   * T17: called once the new run dir exists (locked, with run.json and an empty journal.jsonl), before the program
+   * runs, so a caller can add its own files there (the CLI's cli.json). If it throws, the run is marked failed
+   * and startRun rejects with that error; nothing has run.
+   */
+  prepare?: (runDir: string) => void;
 }
 
 /** resumeRun: args come from run.json, never from the caller. */
@@ -779,7 +785,7 @@ export async function startRun(o: RunOptions): Promise<RunOutcome> {
   }
   const release = await lockRun(runDir, runId);
   try {
-    const { runId: _id, ...rest } = o;
+    const { runId: _id, prepare, ...rest } = o;
     const hash = programHash(o);
     const now = iso();
     const record: RunRecord = {
@@ -795,6 +801,14 @@ export async function startRun(o: RunOptions): Promise<RunOutcome> {
     writeRun(runDir, record);
     writeFileSync(join(runDir, "journal.jsonl"), "", { encoding: "utf8", flag: "wx" });
     const parsed: Parsed = { entries: [], validBytes: 0, size: 0 };
+    if (prepare !== undefined) {
+      try {
+        prepare(runDir);
+      } catch (e) {
+        writeRun(runDir, { ...record, status: "failed", exitCode: EXIT_FAILED, updatedAt: iso() });
+        throw e;
+      }
+    }
     // The caller's args go to the interpreter as given (it checks them); run.json keeps them for resume.
     return await execute({
       o: rest,

@@ -73,6 +73,7 @@ agent Writer {
   write() -> Note ensures valid(note) """Write note.md."""
 }
 program Gated() {
+  bind Gate to HumanGate
   let g = new Gate(name: "owner")
   let w = new Writer()
   let n = w.write()
@@ -201,10 +202,38 @@ describe("CLI run and resume through the T12 journal", () => {
   it("a run that fails on a missing fixture exits 1 naming the key, and its journal stays readable", async () => {
     const root = project();
     mkdirSync(join(root, "none"));
-    const r = await cli(root, ["run", "gated.vis", "--driver", "fake", "--fixtures", "none", "--bind", "Gate=AutoGate"]);
+    const r = await cli(root, [
+      "run",
+      "gated.vis",
+      "--driver",
+      "fake",
+      "--fixtures",
+      "none",
+      "--bind",
+      "Gate=AutoGate",
+    ]);
     expect(r.code).toBe(1);
     expect(r.err).toContain("Writer.write");
     const id = runIdOf(r.out) as string;
     expect(readJournal(join(root, ".ultron", "runs", id)).at(-1)?.error?.kind).toBe("ApiError");
+  });
+});
+
+describe("imports fall back to the project root (decision 49)", () => {
+  it('`import "std/x.vis"` from a sub folder finds <root>/std/x.vis; a file next to the importer wins', async () => {
+    const root = tmp();
+    mkdirSync(join(root, "std"));
+    mkdirSync(join(root, "app", "std"), { recursive: true });
+    writeFileSync(join(root, "std", "x.vis"), "type FromRoot {\n  a: text\n}\n", "utf8");
+    writeFileSync(join(root, "app", "main.vis"), 'import "std/x.vis"\nprogram M() {\n  return 1\n}\n', "utf8");
+    const a = await loadProject(root, join(root, "app", "main.vis"));
+    expect(a.errors).toEqual([]);
+    expect(a.built?.schemas.types.FromRoot).toBeDefined();
+    writeFileSync(join(root, "app", "std", "x.vis"), "type FromApp {\n  a: text\n}\n", "utf8");
+    const b = await loadProject(root, join(root, "app", "main.vis"));
+    expect(b.built?.schemas.types.FromApp).toBeDefined();
+    expect(b.built?.schemas.types.FromRoot).toBeUndefined();
+    writeFileSync(join(root, "app", "main.vis"), 'import "std/none.vis"\nprogram M() {\n  return 1\n}\n', "utf8");
+    expect((await loadProject(root, join(root, "app", "main.vis"))).errors.join("\n")).toMatch(/import-missing/);
   });
 });

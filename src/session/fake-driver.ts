@@ -2,7 +2,7 @@
 // through the same PreToolUse hooks the SDK would call. Never touches the network.
 import { randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { basename, dirname, resolve } from "node:path";
 import { prepareFailClosedHooks, runPreToolUse } from "./hooks.js";
 import type {
   AgentDriver,
@@ -91,12 +91,45 @@ export class FakeDriver implements AgentDriver {
         });
         return;
       }
-      yield result({ sessionId, subtype: "success", structured: step.structured, errors: [], costUsd: 0, turns });
+      const structured = hasSelf(step.structured) ? fillSelf(step.structured, selfRef(cwd)) : step.structured;
+      yield result({ sessionId, subtype: "success", structured, errors: [], costUsd: 0, turns });
       return;
     }
     // Step list ended without a final step: a success with no structured output.
     yield result({ sessionId, subtype: "success", errors: [], costUsd: 0, turns });
   }
+}
+
+const SELF = "{{self}}";
+
+/** `vis://<Class>/<id>` of the calling object: its instance dir (the request's cwd) is `.agents/<Class>/<id>`. */
+function selfRef(cwd: string): string {
+  const dir = resolve(cwd);
+  return `vis://${basename(dirname(dir))}/${basename(dir)}`;
+}
+
+function hasSelf(v: unknown): boolean {
+  if (typeof v === "string") return v.includes(SELF);
+  if (Array.isArray(v)) return v.some(hasSelf);
+  if (v !== null && typeof v === "object") return Object.values(v).some(hasSelf);
+  return false;
+}
+
+/**
+ * T17 (decision 48): `{{self}}` in a structured string becomes the calling object's ref, so a static fixture can
+ * return a doc ref of an object made inside a loop (random id). Returns a copy; the fixture stays unchanged.
+ */
+function fillSelf(v: unknown, self: string): unknown {
+  if (typeof v === "string") return v.includes(SELF) ? v.split(SELF).join(self) : v;
+  if (Array.isArray(v)) return v.map((x) => fillSelf(x, self));
+  if (v !== null && typeof v === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v)) {
+      Object.defineProperty(out, k, { value: fillSelf(x, self), enumerable: true, writable: true, configurable: true });
+    }
+    return out;
+  }
+  return v;
 }
 
 function result(r: SessionResult): DriverEvent {
