@@ -1,0 +1,14 @@
+export { type NativeImpl, NativeRegistry } from "./natives.js";
+export {
+  ACCESS_DIRS,
+  chooseConstructor,
+  classHash,
+  classNameProblem,
+  idProblem,
+  MAX_ID_LENGTH,
+  type NewObjectOptions,
+  newObject,
+  ObjectError,
+  type ObjectErrorCode,
+  type ObjectRef,
+} from "./objects.js";

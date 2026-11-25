@@ -21,10 +21,10 @@ doc Note { title: text }
 agent A {
   model: "haiku"
   tools: ["Read"]
-  state memo: text = "hi"
+  private state memo: text = "hi"
   private state box: Box
   public state note: Note
-  protected state flag: boolean = true
+  protected state flag: bool = true
   constructor(name: text) """Hello {{name}}"""
   constructor quiet(n?: number)
 }

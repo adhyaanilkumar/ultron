@@ -7,6 +7,7 @@ Reads: `sdlc/v0/tasks.md` T09; `sdlc/v0/spec.md` §3.3, §3.5, §4 (Object, Cons
 |---|---|
 | `src/runtime/ajv.ts` | One shared Ajv 2020 + formats instance; `validatorFor(schema)` cached by schema text; a schema that does not compile gives `undefined` (callers fail closed) |
 | `src/runtime/objects.ts` | `ObjectRef`, `NewObjectOptions`, `ObjectError` (+ codes), `chooseConstructor`, `classHash`, `newObject`, name checks (`classNameProblem`, `idProblem`) |
+| `src/runtime/classhash.ts` | Byte-for-byte copy of `sdlc/v0/tasks/shared/classhash.ts` (orchestrator, 2026-11-25), shared with T10 so both compute one hash; re-exported from `objects.ts` |
 | `src/runtime/natives.ts` | `NativeRegistry` (`register`, `get`, `invoke` with Ajv input/output checks) |
 | `src/runtime/index.ts` | Re-exports |
 | `tests/unit/runtime-objects.test.ts`, `tests/unit/runtime-natives.test.ts` | Developer unit tests (TDD) |
@@ -18,7 +19,7 @@ Reads: `sdlc/v0/tasks.md` T09; `sdlc/v0/spec.md` §3.3, §3.5, §4 (Object, Cons
 - Generated id: `o-` + 16 random hex chars, retried on a clash.
 - Layout: `public/ protected/ private/`, then state templates (written with flag `wx`): `init` string = file text, other `init` = JSON; `markdown`/`text` without init = empty file; doc fields (schema `x-vision-ref` equal to the field type, or a non-text field at a `.md` path) = `---\n---\n` frontmatter skeleton; other (struct/list/number) fields without `init` are not created.
 - `object.json` = `{ class, id, package, classChain, ctor, args, sessionId: null, classHash, createdAt }` (args deep-copied), written before the constructor call. A prompted constructor runs once via `runner.call({ objectDir, className, method: "init", args, allowApiKey? })`; success saves `sessionId` in `object.json`; a non-success subtype, a missing session id or a throw raises `constructor-failed` and `object.json` records `failed` (the dir is kept for inspection).
-- `classHash` = SHA-256 hex of the IR as JSON with sorted keys.
+- `classHash` = SHA-256 hex of the IR as JSON with sorted keys, from the shared `classhash.ts` (orchestrator note: T10 checks the same hash before resume, so T09 does not write its own algorithm).
 - Natives: `register` refuses duplicates (`duplicate-native`); `invoke` reads `methods[method]` with an own-property check (`not-native` when missing or not native), finds the impl under `definedIn` (`missing-native`), Ajv-checks args (`bad-args`, impl not called) and the result (`contract-violation`).
 - No git, Bash or network in `src/runtime/`.
 
@@ -32,6 +33,8 @@ Reads: `sdlc/v0/tasks.md` T09; `sdlc/v0/spec.md` §3.3, §3.5, §4 (Object, Cons
 - Case-variant race on case-sensitive file systems may fail both calls (fail closed, never two objects).
 - A junction planted at `.agents/<Class>` would redirect writes; the guard keeps agents out of `.agents/`, and T10 re-checks paths. Not re-checked here.
 - Segment length (over 255) is not checked here; Windows refuses the write (fails closed).
+
+- The shared `classhash.ts` builds its sorted copy with `out[key] = ..`, so an IR key named `__proto__` would be dropped from the hash; the compiler and Ajv refuse that name today.
 
 ## Proof
 `npm run build`, `npm run lint`, `npm test` all green; `tests/acceptance/T09/*` pass unchanged.
