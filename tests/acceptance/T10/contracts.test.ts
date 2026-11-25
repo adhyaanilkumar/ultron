@@ -364,12 +364,15 @@ describe("T10 Max-plan check (spec 5.3, 6.2 Max plan guard row)", () => {
 });
 
 describe("T10 cost in INR (spec 5.3 Cost)", () => {
-  it("sums costUsd over every driver result, repairs included, and converts with facts.inr.usd_rate", async () => {
+  // Round 1 (tester): SDK 0.3.331 total_cost_usd is a running total per session ("a resumed or forked session
+  // continues from the total its transcript saved, so the first result already carries the earlier turns"),
+  // so a repair (a resume) reports the session total, not a delta. Round 0 summed raw totals; corrected here.
+  it("counts every driver result once per session (SDK totals are cumulative on resume) and converts to INR", async () => {
     const dir = w.objectDir("Writer", "w1");
     const d = new ScriptedDriver([
       finish({ sessionId: "s1", structured: { title: "T" }, costUsd: 0.25 }),
-      finish({ sessionId: "s1", structured: VALID_SUMMARY, costUsd: 0.5 }),
-      finish({ sessionId: "s1", structured: VALID_SUMMARY, costUsd: 0.125 }),
+      finish({ sessionId: "s1", structured: VALID_SUMMARY, costUsd: 0.75 }),
+      finish({ sessionId: "s2", structured: VALID_SUMMARY, costUsd: 0.125 }),
     ]);
     const m = manager(d);
     await m.call(call(dir));
