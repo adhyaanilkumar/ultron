@@ -24,6 +24,9 @@ import {
   VALID_SUMMARY,
   type World,
 } from "../../acceptance/T10/helpers.js";
+import { isolateSettings } from "./isolated-settings.js";
+
+isolateSettings();
 
 const MIN = 60_000;
 let w: World;

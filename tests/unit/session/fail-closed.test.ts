@@ -10,6 +10,9 @@ import {
   type SessionRequest,
   withPlanGuard,
 } from "../../../src/session/index.js";
+import { isolateSettings } from "./isolated-settings.js";
+
+isolateSettings();
 
 const KEY = "ANTHROPIC_API_KEY";
 let saved: string | undefined;

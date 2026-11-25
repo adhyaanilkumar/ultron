@@ -8,6 +8,9 @@ import {
   withPlanGuard,
 } from "../../../src/session/plan-guard.js";
 import { SdkDriver } from "../../../src/session/sdk-driver.js";
+import { isolateSettings } from "./isolated-settings.js";
+
+isolateSettings();
 
 const KEY = "ANTHROPIC_API_KEY";
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
@@ -108,7 +111,8 @@ describe("platform cannot be overridden through a public entry point (round 3)",
       return e instanceof PlanAuthError;
     }
   };
-  const expected = refused(() => assertPlanAuth({ env }));
+  // Runs at collection time, before isolateSettings: settingSources [] keeps it off the real settings files.
+  const expected = refused(() => assertPlanAuth({ env, settingSources: [] }));
 
   async function driverRefused(run: () => AsyncIterable<unknown>): Promise<boolean> {
     try {

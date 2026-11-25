@@ -1,5 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type DriverEvent, SdkDriver, type SessionRequest } from "../../../src/session/index.js";
+import { isolateSettings } from "./isolated-settings.js";
+
+isolateSettings();
 
 const KEY = "ANTHROPIC_API_KEY";
 let saved: string | undefined;
