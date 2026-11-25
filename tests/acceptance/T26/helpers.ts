@@ -15,8 +15,14 @@ import { fileURLToPath } from "node:url";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** The commit T26 starts from (v0-lang after the wave 7 review). */
-export const BASE_COMMIT = "c6e59d4";
+/**
+ * The guard base: v0-lang at the T17 merge (2e4f95d). T26 started from c6e59d4; the owner merged T17 into the
+ * T26 branch in round 2, and T17 changed earlier tests under its own review (round2-verify pins exactly those).
+ */
+export const BASE_COMMIT = "2e4f95d";
+
+/** Where T26 started (v0-lang after the wave 7 review). */
+export const START_COMMIT = "c6e59d4";
 
 /** This task's own folder: excluded from the guard, the token counter and child runs. */
 export const SELF_DIR = "tests/acceptance/T26/";

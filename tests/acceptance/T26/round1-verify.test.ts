@@ -39,6 +39,7 @@ interface ProjectConfig {
     include?: string[];
     exclude?: string[];
     fileParallelism?: boolean;
+    maxWorkers?: number;
     sequence?: { groupOrder?: number };
   };
 }
@@ -74,11 +75,13 @@ describe.skipIf(inChild)("T26 round 1: every test file still runs, exactly once"
     expect(seen.get("tests/acceptance/T26/stability.test.ts")).toEqual(["load"]);
   }, 120_000);
 
-  it("process files run one at a time and first; the T26 load check runs last", async () => {
+  it("process files run at most 2 at a time and first; the T26 load check runs last", async () => {
     const ps = await projects();
     const by = new Map(ps.map((p) => [p.test.name, p.test]));
     expect([...by.keys()].sort()).toEqual(["default", "load", "process"]);
-    expect(by.get("process")?.fileParallelism).toBe(false);
+    // Round 2 (owner-approved): at most 2 process files at a time (fileParallelism false, or maxWorkers <= 2).
+    const proc = by.get("process");
+    expect(proc?.fileParallelism === false || (proc?.maxWorkers ?? Number.POSITIVE_INFINITY) <= 2).toBe(true);
     const order = (n: string) => by.get(n)?.sequence?.groupOrder ?? Number.NaN;
     expect(order("process")).toBeLessThan(order("default"));
     expect(order("default")).toBeLessThan(order("load"));
