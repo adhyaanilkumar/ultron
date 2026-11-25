@@ -106,6 +106,8 @@ agent WaveLog {
   native fixed() -> text[]
   /// This wave's report, the gate's subject.
   native report() -> ref<WaveReport>
+  /// The message that stops the run when the wave's `changes` re-runs pass `max` (decision 52): names the wave.
+  native limit(max: number) -> text
 }
 
 /// A stage whose output a gate can send back with a comment.

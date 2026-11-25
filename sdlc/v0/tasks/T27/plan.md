@@ -33,6 +33,8 @@ The wave loop is written in Vision (`examples/sdlc/sdlc.vis`). Four things it ne
 
 - **Program shape (departure, round 0).** A first version had `fn build` and a `for` over the fixed ids; T02's acceptance test pins `sdlc.vis` to one fn (`gated`), two `for`s and one `while`, so the try stays inline and `resolve` takes the id list. The wave gate's `changes` loop is a second `while`, which T02 still counts as wrong (it pins T17's shape; decision 51 needs an unbounded loop and Vision has no other).
 
+- **Re-run limit (decision 52, owner, round 2).** At most 3 `changes` re-runs per wave. The count is in Vision: three bool flags in the wave's `while` (no arithmetic in V0). A 4th `changes` raises `Rejected(log.limit(max: 3))`; the new native `WaveLog.limit` returns `Wave <i> of <n> (<task ids>): the re-run limit of 3 was reached ...` (only a native can build text). The run ends `failed` (exit 1), which `ultron resume` accepts; a resume replays the recorded answers, so it stops at the same place unless the cause was fixed outside the journal. This supersedes the tester's round-1 probe that expected the step limit (`LimitExceeded`) to stop an always-`changes` gate.
+
 ## Order
 1. Commit this plan.
 2. Commit failing unit tests.
@@ -40,7 +42,7 @@ The wave loop is written in Vision (`examples/sdlc/sdlc.vis`). Four things it ne
 
 ## Risks
 - `JiraEscalator.resolve` leaves the Jira issue open (only the doc says resolved). Closing it needs a Jira transition: a later task.
-- With `--bind Gate=AutoGate`, an invalid `WaveReport` would make AutoGate answer `changes` forever (until the step limit). The report is runtime-written and validated in unit tests.
+- With `--bind Gate=AutoGate`, an invalid `WaveReport` makes AutoGate answer `changes`; decision 52 stops it at the 4th (exit 1).
 - Duplicate wave-gate ids (see Decisions).
 - `notes` is a convention a doc type opts into; a doc type with an unrelated `notes` field would also be shown at HumanGate.
 

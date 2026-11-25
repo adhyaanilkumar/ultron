@@ -187,6 +187,17 @@ export function registerWaveLog(registry: NativeRegistry): void {
       .escalations.filter((e) => e.status === "fixed")
       .map((e) => e.id),
   );
+  registry.register("WaveLog", "limit", (self, args) => {
+    const r = load(self);
+    const ids = (w: unknown) =>
+      isObj(w) && Array.isArray(w.tasks) ? w.tasks.map((t) => (isObj(t) ? String(t.id) : "")).join(",") : "";
+    const i = r.waves.findIndex((w) => ids(w) === r.wave.join(","));
+    const which = i >= 0 ? `Wave ${i + 1} of ${r.waves.length}` : "Wave";
+    return cleanText(
+      `${which} (${r.wave.join(", ")}): the re-run limit of ${String(args.max)} was reached (decision 52); ` +
+        "fix the cause, then resume or start the run again.",
+    );
+  });
   registry.register("WaveLog", "report", (self) => {
     save(self, load(self));
     return `vis://${self.class}/${self.id}/public/${FILE}`;

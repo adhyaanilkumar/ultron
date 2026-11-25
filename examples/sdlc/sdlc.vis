@@ -76,9 +76,14 @@ program Sdlc(idea: text, repo: text) {
 
   for wave in tasks.waves {
     // The end-of-wave gate shows this wave's escalations (decision 51). `changes` re-runs each task whose latest
-    // try escalated, in a fresh try, and asks again; `approve` goes on to the next wave; `reject` (or sendBack,
-    // which has no stage to go back to inside a wave) ends the run with Rejected.
+    // try escalated, in a fresh try, and asks again (at most 3 times); `approve` goes on to the next wave;
+    // `reject` (or sendBack, which has no stage to go back to inside a wave) ends the run with Rejected.
     let log = new WaveLog(wave: wave, tasks: tasks)
+    // At most 3 `changes` re-runs per wave; a 4th stops the run (decision 52). Vision has no arithmetic, so the
+    // count is three flags: re-run 1, 2 and 3 were asked for.
+    let rerun1 = false
+    let rerun2 = false
+    let rerun3 = false
     let again = true
     while again {
       // The whole wave is looped every time, so each task keeps its index [i]; only due tasks run.
@@ -111,6 +116,10 @@ program Sdlc(idea: text, repo: text) {
       let w = await approval(log.report(), by: owner, ask: "Wave done. Continue?")
       if w.verdict == reject or w.verdict == sendBack { raise Rejected(w.comment) }
       again = w.verdict == changes
+      if again and rerun3 { raise Rejected(log.limit(max: 3)) }
+      if again and rerun2 { rerun3 = true }
+      if again and rerun1 { rerun2 = true }
+      if again { rerun1 = true }
     }
   }
   return tasks

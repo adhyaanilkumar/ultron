@@ -122,8 +122,7 @@ describe("decision 52: at most 3 `changes` re-runs per wave", () => {
         src
           .replace(
             'let owner = new Gate(name: "owner")',
-            'let owner = new Gate(name: "owner")
-  let bot = new AutoGate(name: "bot", verdict: changes)',
+            `let owner = new Gate(name: "owner")${String.fromCodePoint(0x0a)}  let bot = new AutoGate(name: "bot", verdict: changes)`,
           )
           .replace(ask, "await approval(log.report(), by: bot,"),
         "utf8",
