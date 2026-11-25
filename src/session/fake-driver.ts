@@ -16,7 +16,9 @@ import type {
 export type FakeStep =
   | { tool: string; input: Record<string, unknown> }
   | { structured: unknown }
-  | { error: ErrorSubtype; message?: string };
+  | { error: ErrorSubtype; message?: string }
+  /** The plan's usage limit stopped the turn (for T10/T12 tests): an error result flagged `usageLimit`. */
+  | { usageLimit: true; message?: string };
 
 export interface FakeDriverOptions {
   /** key `<Class>.<method>` -> one step list per call index. */
@@ -67,6 +69,17 @@ export class FakeDriver implements AgentDriver {
         executeFileTool(step.tool, input, cwd);
         yield { type: "tool_use", tool: step.tool, input, decision: "allow" };
         continue;
+      }
+      if ("usageLimit" in step) {
+        yield result({
+          sessionId,
+          subtype: "error_during_execution",
+          errors: [step.message ?? "Claude AI usage limit reached"],
+          costUsd: 0,
+          turns,
+          usageLimit: true,
+        });
+        return;
       }
       if ("error" in step) {
         yield result({
