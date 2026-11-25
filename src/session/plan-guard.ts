@@ -34,13 +34,24 @@ function childValue(value: unknown): string | undefined {
   }
 }
 
+/**
+ * A key as the child reads it. Node writes each pair as `${key}=${value}` and the OS splits that
+ * text at the first '=', so the key `NAME=a` with value `b` gives the child NAME = `a=b`. A '=' at
+ * index 0 belongs to the name (Windows `=C:` style names), so the search starts at index 1.
+ */
+function childPair(key: string, value: string): [name: string, value: string] {
+  const cut = key.indexOf("=", 1);
+  return cut === -1 ? [key, value] : [key.slice(0, cut), `${key.slice(cut + 1)}=${value}`];
+}
+
 /** Every value per (folded) name that `for...in` sees on `env`, own and inherited keys alike, as Node copies env. */
 function layer(env: object, fold: (name: string) => string): Map<string, string[]> {
   const out = new Map<string, string[]>();
   for (const key in env) {
-    const name = fold(key);
+    const raw = childValue((env as Record<string, unknown>)[key]);
+    const [rawName, v] = raw === undefined ? [key, undefined] : childPair(key, raw);
+    const name = fold(rawName);
     const values = out.get(name) ?? [];
-    const v = childValue((env as Record<string, unknown>)[key]);
     if (v !== undefined) values.push(v);
     out.set(name, values);
   }
@@ -53,8 +64,9 @@ function layer(env: object, fold: (name: string) => string): Map<string, string[
  * `options.env` never hides a set value in `process.env`), so the view is a superset of every way
  * the child env can be built: SDK 0.3.331 `query()` uses `{...options.env}` instead of `process.env`
  * when given (own keys only), a merge `{...process.env, ...env}` keeps both, and a direct
- * `spawn(..., { env })` copies inherited keys too. On win32 names fold to upper case, since Windows
- * env names are case-insensitive. A superset can only fail closed.
+ * `spawn(..., { env })` copies inherited keys too. A key holding '=' counts under the name the child
+ * reads (the text before the first '='; see childPair). On win32 names fold to upper case, since
+ * Windows env names are case-insensitive. A superset can only fail closed.
  */
 export function effectiveChildEnv(sessionEnv: unknown, platform: NodeJS.Platform): Map<string, string[]> {
   const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;

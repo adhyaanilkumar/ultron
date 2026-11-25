@@ -55,3 +55,10 @@ Departure from the first draft: it let a name in `options.env` shadow `process.e
 Risks: a Proxy or getter whose value changes between our read and the SDK's read (needs hostile code in-process; out of scope, lesson T19-tester-4).
 Proof: `npm run build`, `npm run lint`, `npm test`, `npm run test:stress`.
 MCPs used: none.
+
+## Round 5 (tester round 4 failed: 0812826)
+Bug: a key in `options.env` that contains '=' got past the check. Node writes each env pair as `${key}=${value}` and the OS splits that text at the first '=', so `{ "ANTHROPIC_AUTH_TOKEN=": "x" }` gives the child `ANTHROPIC_AUTH_TOKEN` = `=x`, and `{ "ANTHROPIC_API_KEY=sk": "" }` gives it `ANTHROPIC_API_KEY` = `sk=`. The round 4 view looked names up by the whole key, so it never matched.
+Fix (`src/session/plan-guard.ts`): still the one view, now keyed by the name the child reads. `childPair(key, value)` cuts the key at its first '=' (searching from index 1): the name is the text before it, the value is the rest of the key + `=` + the given value. `layer` uses that pair, then folds the name on win32 as before. So the value of such a key always holds a '=' and is never blank. An `undefined` value is still dropped (Node drops the whole pair).
+A key that starts with '=' is not cut at index 0: on Windows a leading '=' belongs to the name (`=C:`), on POSIX the name is empty; neither is a billing variable, so `=ANTHROPIC_AUTH_TOKEN` is not refused (the tester's real-child probe shows the child does not see it).
+Unit tests first (`tests/unit/session/plan-guard.test.ts`, "round 5"): `NAME=` with a value and `NAME=<secret>` with a blank value refused on linux and win32 rules, case folded on win32 only, `undefined` value dropped, `=NAME` / `XNAME=` / `FOO=NAME` / a value holding `NAME=` not refused, message names the variable and never the secret part of the key, withPlanGuard and SdkDriver send zero requests.
+Risks: a name with a NUL byte (Node's spawn throws on it, so no child starts). Proof and MCPs: as round 4.
