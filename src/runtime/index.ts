@@ -1,3 +1,4 @@
+export { cmdLine, killTree, LOG_TAIL_BYTES, resolveExecutable, runCommand, splitCommand } from "./exec.js";
 export { type NativeImpl, NativeRegistry } from "./natives.js";
 export {
   ACCESS_DIRS,

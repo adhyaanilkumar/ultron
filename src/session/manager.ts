@@ -2,7 +2,7 @@
 // driver. Builds the SDK options, checks the Max plan, resumes the object's session (after a classHash check),
 // validates args and outputs, repairs up to twice, maps SDK errors to ErrorKind, logs a heartbeat, and
 // watches for stalls. Design and open-item decisions: sdlc/v0/tasks/T10/plan.md.
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClassIR, ConstructorIR, JsonSchema, MethodIR } from "../compiler/index.js";
 import { type Facts, loadFacts } from "../facts.js";
@@ -82,15 +82,21 @@ export class SessionManager implements SessionRunner {
    * Adds the increase of the session's running total. An unknown session counts in full (a `--rebind` gives a
    * new session id); a lower total (a cleared session) also counts in full. No session id: count it as is.
    */
-  private addCost(r: SessionResult): void {
+  private addCost(r: SessionResult, objectDir: string): void {
     const total = Number.isFinite(r.costUsd) && r.costUsd > 0 ? r.costUsd : 0;
     if (!r.sessionId) {
       this.spentUsd += total;
       return;
     }
-    const prev = this.sessionTotals.get(r.sessionId);
+    // T23: a session first seen by this process is seeded from object.json, so a resume adds only the increase.
+    const prev = this.sessionTotals.get(r.sessionId) ?? savedSessionCost(objectDir, r.sessionId);
     this.spentUsd += prev === undefined || total < prev ? total : total - prev;
     this.sessionTotals.set(r.sessionId, total);
+    try {
+      saveSessionCost(objectDir, r.sessionId, total);
+    } catch (e) {
+      this.opts.log?.(`cost: could not save the session total in ${objectDir}: ${(e as Error).message}`);
+    }
   }
 
   /** Estimate only: the Max plan is not billed per call (spec section 5.3 Cost). */
@@ -289,7 +295,7 @@ export class SessionManager implements SessionRunner {
       assertPlanAuth({ allowApiKey: c.allowApiKey === true, env: options.env });
 
       const out = await this.drive(p.key, text, options, ac, act, () => violation);
-      if (!out.stalled) this.addCost(out.result);
+      if (!out.stalled) this.addCost(out.result, c.objectDir);
       if (violation) throw violation;
       if (out.stalled) {
         stalls++;
@@ -403,6 +409,36 @@ function repairPrompt(problems: string[]): string {
     ...problems.map((x) => `- ${x}`),
     "Fix every problem above, then answer again with output that matches the output JSON schema exactly.",
   ].join("\n");
+}
+
+function isPlainObject(v: unknown): v is Record<string, unknown> {
+  if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  return proto === Object.prototype || proto === null;
+}
+
+/** The saved running total of `sessionId` (object.json `sessionCostUsd`), or undefined when absent or bad. */
+function savedSessionCost(dir: string, sessionId: string): number | undefined {
+  const map = readObjectJson(dir)?.sessionCostUsd;
+  if (!isPlainObject(map) || !Object.hasOwn(map, sessionId)) return undefined;
+  const v = map[sessionId];
+  return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : undefined;
+}
+
+/** Sets `sessionCostUsd[sessionId]` in object.json, keeping every other field. No object.json: nothing. */
+function saveSessionCost(dir: string, sessionId: string, total: number): void {
+  const file = join(dir, "object.json");
+  let o: unknown;
+  try {
+    o = JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return;
+  }
+  if (!isPlainObject(o)) return;
+  const map: Record<string, unknown> = isPlainObject(o.sessionCostUsd) ? o.sessionCostUsd : {};
+  Object.defineProperty(map, sessionId, { value: total, enumerable: true, writable: true, configurable: true });
+  Object.defineProperty(o, "sessionCostUsd", { value: map, enumerable: true, writable: true, configurable: true });
+  writeFileSync(file, `${JSON.stringify(o, null, 2)}\n`, "utf8");
 }
 
 function readObjectJson(dir: string): Record<string, unknown> | undefined {
