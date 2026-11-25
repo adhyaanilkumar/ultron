@@ -96,7 +96,7 @@ describe("loadProject", () => {
     writeFileSync(join(root, "g.vis"), "program G() {\n  let g = new HumanGate()\n  return 1\n}\n");
     const p = await loadProject(root, join(root, "g.vis"));
     expect(p.errors).toEqual([]);
-    expect(p.built?.program.name).toBe("G");
+    expect(p.built?.program?.name).toBe("G");
     expect(Object.keys(p.built?.classes ?? {})).toContain("HumanGate");
     expect(p.built?.enums.Verdict).toEqual(["approve", "changes", "reject", "sendBack"]);
     expect(p.built?.schemas.types.Decision).toBeDefined();
@@ -113,7 +113,7 @@ describe("loadProject", () => {
     expect(coreLineCount()).toBeGreaterThan(10);
   });
 
-  it("compile errors name their code; the checker runs only on parsed files, lines mapped back", async () => {
+  it("compile errors name their code; the checker gets the user's module and its lines", async () => {
     const root = tmp();
     const two = join(root, "two.vis");
     writeFileSync(two, "program A() {\n  return 1\n}\nprogram B() {\n  return 2\n}\n");
@@ -121,16 +121,18 @@ describe("loadProject", () => {
     expect(p.errors.join("\n")).toContain("multiple-programs");
     const ok = join(root, "ok.vis");
     writeFileSync(ok, "program A() {\n  return 1\n}\n");
-    const off = coreLineCount();
     let seen = "";
-    const q = await loadProject(root, ok, (_ast, f) => {
+    let decls: string[] = [];
+    const q = await loadProject(root, ok, (ast, f) => {
       seen = f;
+      decls = ast.decls.map((d) => (d as { name?: string }).name ?? "");
       return [
-        { severity: "error", code: "c1", message: "in user", line: off + 2, column: 3 },
+        { severity: "error", code: "c1", message: "in user", line: 2, column: 3 },
         { severity: "warning", code: "w1", message: "careful" },
       ];
     });
     expect(seen).toBe(ok);
+    expect(decls, "the checker sees the user's own module").toEqual(["A"]);
     expect(q.errors).toEqual([`${ok}:2:3: error: in user [c1]`]);
     expect(q.warnings.join("\n")).toContain("careful");
   });

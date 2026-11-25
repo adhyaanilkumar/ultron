@@ -7,6 +7,9 @@
   "engines": {
     "node": ">=20"
   },
+  "bin": {
+    "ultron": "dist/cli/bin.js"
+  },
   "scripts": {
     "build": "langium generate && tsc -p tsconfig.json",
     "lint": "biome check . && tsc -p tsconfig.check.json && node scripts/lint-chars.mjs",
