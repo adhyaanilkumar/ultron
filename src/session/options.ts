@@ -4,7 +4,14 @@
 // abortController.
 import type { ClassIR, JsonSchema } from "../compiler/index.js";
 import type { Facts } from "../facts.js";
-import { createDocValidator, createGuard, type HookCallback, type JournalEntry } from "../guard/index.js";
+import {
+  createDocValidator,
+  createGuard,
+  type Guard,
+  type HookCallback,
+  type JournalEntry,
+  type WriteClaims,
+} from "../guard/index.js";
 import { type Schemas, stateFiles } from "./contracts.js";
 import { ULTRON_RUN_TOOL } from "./ultron-mcp.js";
 
@@ -79,6 +86,11 @@ export interface BuildOptionsInput {
   recorder: HookRecorder;
   /** The in-process `ultron` server config, for classes with `commands:`. */
   ultronServer?: Record<string, unknown>;
+  /** T13: the run's write-claim table and the call's iteration path, for the path guard. */
+  claims?: WriteClaims;
+  iteration?: readonly number[];
+  /** Receives the path guard made for this request (T13: the manager reads its write conflicts). */
+  onGuard?: (g: Guard) => void;
 }
 
 export function hasCommands(ir: ClassIR): boolean {
@@ -151,7 +163,10 @@ export function buildOptions(x: BuildOptionsInput): Record<string, unknown> {
     workspace: (ir.workspace ?? "none") as Parameters<typeof createGuard>[0]["workspace"],
     tools: allowed,
     ...(x.journal ? { journal: x.journal } : {}),
+    ...(x.claims ? { claims: x.claims } : {}),
+    ...(x.iteration ? { iteration: [...x.iteration] } : {}),
   });
+  x.onGuard?.(guard);
   const docs = createDocValidator({
     cwd: x.objectDir,
     stateFiles: stateFiles(ir, x.objectDir, x.schemas),

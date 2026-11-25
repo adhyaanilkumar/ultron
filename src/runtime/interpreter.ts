@@ -9,10 +9,12 @@ import type { ClassIR, ExprIR, FnIR, ProgramIR, StmtIR } from "../compiler/index
 import { parseRef } from "../compiler/schema.js";
 import type { ErrorKind, EscalationInput, EscalationResult, EscalationRound, Escalator } from "../escalation/index.js";
 import { parseState } from "../guard/docparse.js";
+import type { WriteClaims } from "../guard/index.js";
 import { kindOfSubtype, type SessionCall, type SessionResult, type SessionRunner } from "../session/index.js";
 import { errorsText, isValid } from "./ajv.js";
 import type { NativeRegistry } from "./natives.js";
 import { classNameProblem, hasNonFinite, idProblem, newObject, ObjectError, type ObjectRef } from "./objects.js";
+import { checkMax, currentFrame, currentIteration, runInFrame, runParallel, TurnLock } from "./parallel.js";
 import { execRequest, spawnExec } from "./program-exec.js";
 import {
   type CallSite,
@@ -59,6 +61,8 @@ export interface RunProgramOptions {
   allowApiKey?: boolean;
   limits?: Limits;
   log?: (line: string) => void;
+  /** T13: the write-claim table; the same object as the SessionManager's. Each `parallel for` end releases it. */
+  claims?: WriteClaims;
 }
 
 export interface RunResult {
@@ -170,13 +174,15 @@ const USER_KINDS = new Set(["Rejected", "CommandFailed", "Raised"]);
 class Interpreter {
   readonly escalations: EscalationResult[] = [];
   private steps = 0;
-  private depth = 0;
   private readonly maxSteps: number;
   private readonly maxDepth: number;
   private readonly enumValues = new Set<string>();
   private readonly fns = new Map<string, FnIR>();
-  /** The object whose method ran last in the current try round (the object a `raise` is about). */
-  private lastObject: ObjectRef | undefined;
+  /** T13: prompt calls on one object take turns (one session per object). Keyed by instance dir. */
+  private readonly turns = new TurnLock();
+  /** The latest session id per instance dir, whichever handle of the object made the call. */
+  private readonly sessions = new Map<string, string>();
+  // The object a `raise` is about, the fn depth and the iteration path live in the frame (parallel.ts).
 
   constructor(
     private readonly o: RunProgramOptions,
@@ -242,7 +248,7 @@ class Interpreter {
         const coll = await this.expr(s.coll, scope);
         if (!Array.isArray(coll))
           throw programError(`for ${s.item} in ...: the collection is ${typeName(coll)}, not a list.`);
-        // `parallel for` runs one iteration at a time until T13 adds concurrency and write claims.
+        if (s.parallel) return this.parallelFor(s, [...coll], scope);
         for (const item of [...coll]) {
           await this.step();
           const inner = new Scope(scope);
@@ -269,7 +275,7 @@ class Interpreter {
         const err = USER_KINDS.has(s.error)
           ? new VisionError(s.error as ErrorKind, text)
           : new VisionError("Raised", `${s.error}: ${text}`);
-        const obj = this.lastObject;
+        const obj = currentFrame().lastObject;
         err.call = {
           className: obj?.class ?? this.o.program.name,
           method: "raise",
@@ -296,7 +302,7 @@ class Interpreter {
       const inner = new Scope(scope);
       inner.declare("round", round);
       inner.declare("lastError", last ? errorText(last) : "");
-      this.lastObject = undefined;
+      currentFrame().lastObject = undefined;
       try {
         return await this.block(s.body, inner);
       } catch (e) {
@@ -346,6 +352,33 @@ class Interpreter {
     const h = new Scope(scope);
     h.declare(s.err, { kind: err.kind, message: err.message });
     return this.block(s.handler, new Scope(h));
+  }
+
+  /**
+   * T13 `parallel for` (spec 4.1): at most `max` iterations at once, each in its own frame with its iteration
+   * path. No iteration is cancelled; after all end, the lowest-index error is raised (kind kept), else the
+   * lowest-index `return` leaves the loop. The loop's end releases its write claims (or passes them up).
+   */
+  private async parallelFor(s: Extract<StmtIR, { kind: "for" }>, items: unknown[], scope: Scope): Promise<Completion> {
+    const max = checkMax(s.max);
+    const parent = currentFrame();
+    const path = [...parent.iteration];
+    try {
+      const outcomes = await runParallel(items.length, max, (i) =>
+        runInFrame({ iteration: [...path, i], depth: parent.depth }, async () => {
+          await this.step();
+          const inner = new Scope(scope);
+          inner.declare(s.item, items[i]);
+          return this.block(s.body, inner);
+        }),
+      );
+      const failed = outcomes.find((o) => !o.ok);
+      if (failed && !failed.ok) throw failed.error;
+      for (const o of outcomes) if (o.ok && o.value) return o.value;
+      return undefined;
+    } finally {
+      this.o.claims?.endLoop(path);
+    }
   }
 
   private bool(v: unknown, where: string): boolean {
@@ -507,10 +540,11 @@ class Interpreter {
     }
     const args = toData(await this.namedArgs(e.args, scope, `new ${e.class}(..)`)) as Record<string, unknown>;
     let ctorError: unknown;
+    const iteration = currentIteration();
     const runner: SessionRunner = {
       call: async (c: SessionCall) => {
         try {
-          return await this.o.runner.call(c);
+          return await this.o.runner.call(iteration ? { ...c, iteration } : c);
         } catch (err) {
           ctorError = err;
           throw err;
@@ -551,12 +585,13 @@ class Interpreter {
     if (!m) throw programError(`${ir.name} has no method '${method}'.`);
     if (m.abstract) throw programError(`${ir.name}.${method} is abstract and has no implementation.`);
     const site: CallSite = { className: ir.name, method, objectId: ref.id };
-    this.lastObject = ref;
+    currentFrame().lastObject = ref;
     const data = toData(args) as Record<string, unknown>;
+    const iteration = currentIteration();
     if (m.native) {
       if (!this.o.natives) throw programError(`${ir.name}.${method} is native, but this run has no native registry.`);
       try {
-        return await this.o.natives.invoke(ir, { ...ref }, method, data);
+        return await this.o.natives.invoke(ir, { ...ref }, method, data, iteration ? { iteration } : {});
       } catch (err) {
         throw asVision(err, site);
       }
@@ -567,9 +602,30 @@ class Interpreter {
       );
     }
     if (typeof m.prompt !== "string") throw programError(`${ir.name}.${method} has no prompt.`);
+    // T13: calls on one object take turns; the session id is read after the turn starts, so a call queued
+    // behind another resumes the session that call made.
+    const release = await this.turns.acquire(ref.dir);
+    try {
+      return await this.promptCall(ref, ir, method, data, site, iteration);
+    } finally {
+      release();
+    }
+  }
+
+  private async promptCall(
+    ref: ObjectRef,
+    ir: ClassIR,
+    method: string,
+    data: Record<string, unknown>,
+    site: CallSite,
+    iteration: number[] | undefined,
+  ): Promise<unknown> {
+    const sessionId = this.sessions.get(ref.dir) ?? ref.sessionId;
+    if (sessionId) ref.sessionId = sessionId;
     const call: SessionCall = { objectDir: ref.dir, className: ir.name, method, args: data };
     if (ref.sessionId) call.sessionId = ref.sessionId;
     if (this.o.allowApiKey !== undefined) call.allowApiKey = this.o.allowApiKey;
+    if (iteration) call.iteration = iteration;
     let r: SessionResult;
     try {
       r = await this.o.runner.call(call);
@@ -587,6 +643,7 @@ class Interpreter {
       ref.sessionId = r.sessionId;
       this.saveSession(ref);
     }
+    if (typeof ref.sessionId === "string" && ref.sessionId !== "") this.sessions.set(ref.dir, ref.sessionId);
     return copyValue(r.structured);
   }
 
@@ -628,18 +685,19 @@ class Interpreter {
       }
       local.declare(p.name, Object.hasOwn(args, p.name) ? copyValue(args[p.name]) : null);
     }
-    if (this.depth >= this.maxDepth) {
+    const frame = currentFrame();
+    if (frame.depth >= this.maxDepth) {
       throw new VisionError(
         "LimitExceeded",
         `The run hit the call depth limit (${this.maxDepth}) in fn ${e.name}: runaway recursion? Raise limits.maxCallDepth if it is not.`,
       );
     }
-    this.depth++;
+    frame.depth++;
     try {
       const c = await this.block(fn.body, local);
       return c?.value;
     } finally {
-      this.depth--;
+      frame.depth--;
     }
   }
 }
@@ -689,7 +747,7 @@ export async function runProgram(o: RunProgramOptions): Promise<RunResult> {
     for (const p of o.program.params) {
       scope.declare(p.name, Object.hasOwn(args, p.name) ? copyValue(args[p.name]) : null);
     }
-    const c = await interp.block(o.program.body, scope);
+    const c = await runInFrame({ iteration: [], depth: 0 }, () => interp.block(o.program.body, scope));
     return { value: toResult(c?.value), escalations: interp.escalations };
   } catch (e) {
     throw asVision(e);

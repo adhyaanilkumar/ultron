@@ -27,7 +27,7 @@ MCPs used: none.
 - `endLoop(parent)`: every holder strictly below `parent` becomes `parent`; for `[]` those claims are dropped.
 - The guard claims only when the policy allowed a Write/Edit/NotebookEdit, the target is in the workspace and not in the own instance dir, `.agents/` or `.ultron/`, and the call has a non-empty iteration path. Key = `canonical()` key (case-folded, junctions and `..` resolved). Reads are never blocked.
 - A conflict is a denial (counts toward `MAX_DENIALS`), journalled with the iteration path; reason starts `WriteConflict:`.
-- SessionManager: after each driver request, a guard with a conflict makes the call reject with `SessionError("WriteConflict")`, whatever the agent answered.
+- SessionManager: after each driver request, a guard with a conflict makes the call reject with `SessionError("WriteConflict")`, whatever the agent answered. `buildOptions` hands the request's guard back through `onGuard`; the guard exposes `conflicts`. Every journal entry of a call in a loop (doc validator ones too) gets the call's iteration path.
 
 ### Loop
 - `max`: absent = 3; else a safe integer >= 1, or `ProgramError` naming `max` before any iteration.
@@ -35,7 +35,7 @@ MCPs used: none.
 - Each iteration runs in its own frame: path = parent path + `[i]`, its own `lastObject` (a `raise` blames its own iteration's object) and fn depth. `try` rounds/`lastError` are per iteration because each iteration has its own scope.
 - Errors: no iteration is cancelled. After all end, the lowest-index error is thrown (kind kept). A `return` inside an iteration ends that iteration; after all end the lowest-index return leaves the loop (no error first).
 - `finally`: `claims.endLoop(parent path)`, also when the loop failed.
-- Calls on one object (prompt methods) take turns through a per-object-dir FIFO lock, and read the object's session id after taking the turn, so later calls resume the first call's session. Natives are not serialized.
+- Calls on one object (prompt methods) take turns through a per-object-dir FIFO lock, and read the object's session id after taking the turn (from a per-dir map, so any handle of the object sees it), so later calls resume the first call's session. Natives are not serialized.
 - The frame lives in `AsyncLocalStorage`, so T12 reads `currentFrame().iteration` without new parameters through the interpreter.
 
 ## Risks
@@ -45,3 +45,7 @@ MCPs used: none.
 
 ## Proof
 All `tests/acceptance/T13/` tests plus the developer unit tests; every earlier suite stays green.
+
+## Departures found while building (2026-11-25)
+- Acceptance test "nested loops: paths are [i, j] ... (2 x 2 = 4 calls in flight)" cannot pass with any scheduler that keeps both caps: with 3 x 3 items, releasing the second of an outer iteration's first two inner calls starts nothing (that outer iteration still runs its third inner call, the other outer slot is busy), but the test waits for a new call after every release. Reported to the tester; not changed.
+- Tests that wait a bounded number of event-loop turns for `new` objects (T09 `newObject` does about 20 async fs calls, about 2000 turns each in isolation) time out under full-suite load: the 6.2 FakeDriver sessions test fails in `npm test` and passes alone. Reported as a flaky harness; T09's I/O is not changed in T13.

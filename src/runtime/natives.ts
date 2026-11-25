@@ -4,7 +4,17 @@ import type { ClassIR } from "../compiler/index.js";
 import { errorsText, isValid } from "./ajv.js";
 import { hasNonFinite, ObjectError, type ObjectRef } from "./objects.js";
 
-export type NativeImpl = (self: ObjectRef, args: Record<string, unknown>) => unknown | Promise<unknown>;
+/** What a native call knows about where it runs (T13, decision 37): its `parallel for` iteration path. */
+export interface NativeCallContext {
+  /** [i] inside a parallel for, [i, j] nested; absent outside any loop. */
+  iteration?: number[];
+}
+
+export type NativeImpl = (
+  self: ObjectRef,
+  args: Record<string, unknown>,
+  ctx?: NativeCallContext,
+) => unknown | Promise<unknown>;
 
 export class NativeRegistry {
   private readonly impls = new Map<string, Map<string, NativeImpl>>();
@@ -25,7 +35,13 @@ export class NativeRegistry {
     return this.impls.get(className)?.get(method);
   }
 
-  async invoke(classIr: ClassIR, self: ObjectRef, method: string, args: Record<string, unknown>): Promise<unknown> {
+  async invoke(
+    classIr: ClassIR,
+    self: ObjectRef,
+    method: string,
+    args: Record<string, unknown>,
+    ctx: NativeCallContext = {},
+  ): Promise<unknown> {
     const m = Object.hasOwn(classIr.methods, method) ? classIr.methods[method] : undefined;
     if (m?.native !== true) {
       throw new ObjectError("not-native", `${classIr.name}.${method} is not a native method.`);
@@ -45,7 +61,7 @@ export class NativeRegistry {
           : errorsText(m.input);
       throw new ObjectError("bad-args", `Bad args for ${classIr.name}.${method}: ${why}.`);
     }
-    const result = await impl(self, args);
+    const result = await impl(self, args, ctx);
     if (hasNonFinite(result) || !isValid(m.output, result)) {
       throw new ObjectError(
         "contract-violation",

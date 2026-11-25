@@ -10,6 +10,7 @@ export const ERROR_KINDS = [
   "Rejected",
   "CommandFailed",
   "Raised",
+  "WriteConflict",
 ] as const;
 
 export type ErrorKind = (typeof ERROR_KINDS)[number];
