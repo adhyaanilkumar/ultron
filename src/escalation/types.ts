@@ -29,6 +29,8 @@ export interface EscalationInput {
   objectId?: string;
   method: string;
   kind: ErrorKind;
+  /** For kind `Raised` from a user `raise K(..)` of another kind: K (decision 39). */
+  raisedAs?: string;
   rounds: EscalationRound[];
   lastErrors: string[];
   links?: string[];

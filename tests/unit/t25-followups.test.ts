@@ -12,6 +12,7 @@ import * as execMod from "../../src/runtime/exec.js";
 import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
 import * as objects from "../../src/runtime/objects.js";
+import { descendantsIn, SnapshotHelper } from "../../src/runtime/procs.js";
 import { VisionError } from "../../src/runtime/values.js";
 import type { SessionRunner } from "../../src/session/index.js";
 import { lineReader } from "../../src/std/lines.js";
@@ -59,7 +60,11 @@ async function run(program: string, args: Record<string, unknown> = {}, natives?
   return runProgram({
     program: b.program,
     classes: b.classes,
-    enums: { Tone: ["plain", "formal"], Verdict: ["approve", "changes", "reject", "sendBack"], Choice: ["approve", "skip"] },
+    enums: {
+      Tone: ["plain", "formal"],
+      Verdict: ["approve", "changes", "reject", "sendBack"],
+      Choice: ["approve", "skip"],
+    },
     args,
     root,
     runDir,
@@ -250,4 +255,27 @@ describe("T25 snapshotTree (unit)", () => {
       child.kill("SIGKILL");
     }
   }, 30_000);
+
+  it.runIf(process.platform === "win32")(
+    "the pre-started helper gives one listing once ready, then is done",
+    async () => {
+      const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
+      const helper = new SnapshotHelper();
+      try {
+        const end = Date.now() + 20_000;
+        while (!helper.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+        expect(helper.ready).toBe(true);
+        const t = Date.now();
+        const list = await helper.take();
+        expect(Date.now() - t).toBeLessThan(3_000);
+        expect(descendantsIn(list, process.pid)).toContain(child.pid);
+        expect(helper.ready).toBe(false);
+        expect(await helper.take()).toEqual([]);
+      } finally {
+        helper.close();
+        child.kill("SIGKILL");
+      }
+    },
+    30_000,
+  );
 });

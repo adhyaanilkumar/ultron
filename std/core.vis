@@ -29,6 +29,14 @@ type Decision {
   comment: text
 }
 
+/// The frontmatter of the decision files a gate writes (`<gate>/public/decisions/decision-<time>.md`,
+/// decision 35). `Decision` stays a plain type, so `d.verdict` works on the returned value.
+doc DecisionDoc {
+  verdict: Verdict
+  to?: text
+  comment: text
+}
+
 /// One `try` round: what the object did and the error it ended with.
 type EscalationRound {
   round: number
@@ -44,6 +52,8 @@ doc Escalation {
   object?: text
   method: text
   kind: ErrorKind
+  /// The kind a user `raise` named when it was mapped to Raised (decision 39).
+  raisedAs?: text
   rounds: EscalationRound[]
   lastErrors: text[]
   links: text[]

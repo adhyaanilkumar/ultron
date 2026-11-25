@@ -16,6 +16,7 @@ MCPs used: none.
 | `src/std/lines.ts` | `LineReader.drop()`: clears buffered bytes and synchronously drains `stream.read()` |
 | `src/runtime/objects.ts` | `processStartTime(pid)`, `lockOwner()`; `makeLock` writes `lockOwner()`; `lockIsStale` checks host and start time |
 | `src/runtime/exec.ts` | `snapshotTree(pid)`, `killTree(pid, snapshot?)`; `runCommand` snapshots on abort before the kill |
+| `src/runtime/procs.ts` (new; departure) | one OS process listing (pid, ppid, start ms) shared by objects.ts and exec.ts: `listProcesses`, `processStartTime`, `descendantsIn`, `SnapshotHelper` |
 | `tests/unit/t25-*.test.ts` | developer unit tests (TDD) |
 
 ## Order
@@ -36,15 +37,20 @@ MCPs used: none.
 - Interpreter passes `{iteration: []}` (T13 fills loop paths). HumanGate: `questionId(self, ctx?.iteration)`.
 - TTY (`input.isTTY === true`): `lineReader(input).drop()` right before the question is printed; piped input keeps its buffer.
 ### 5. Locks
-- `processStartTime(pid)`: Windows one PowerShell CIM query (`Win32_Process.CreationDate` as Unix ms); POSIX `ps -o lstart= -p`. Undefined when not found.
-- `lockOwner()`: `{pid, createdAt, startedAt, host}`; own start time from `performance.timeOrigin` (no process spawn on every `new`).
+- `processStartTime(pid)` (in `procs.ts`, re-exported by `objects.ts`): Windows `OpenProcess` + `GetProcessTimes` (C# through PowerShell `Add-Type`, script passed as `-EncodedCommand`); POSIX `ps -o lstart= -p`. Undefined when the pid is not alive.
+- Departure: the plan said a CIM query. A cold CIM query took 2-3 s (WMI connection), which broke T11's 1 s exec-timeout test (the abort waits for the snapshot); the Toolhelp/`GetProcessTimes` helper takes about 0.4 s. It reads the same kernel creation time CIM reports.
+- `lockOwner()`: `{pid, createdAt, startedAt, host}`; own start time from `Date.now() - process.uptime()` at load (process-wide even in worker threads; no process spawn on every `new`). A lock held by this pid is compared with that value directly, with no OS query.
 - Stale: `host` set and not ours: never stale. Valid pid dead: stale. Live and `startedAt` parses and the OS start time differs by more than 2 s: stale (reused pid). Otherwise held. No pid: T23 grace rule.
 ### 6. Tree kill
-- `snapshotTree(pid)`: one process list (Windows CIM `ProcessId, ParentProcessId, CreationDate`; POSIX `ps`), walked by parent pid; a child created before its parent is skipped (pid reuse cannot form a false edge or a cycle).
-- `killTree(pid, snapshot?)`: snapshot first when missing, then `taskkill /T /F` on `pid` and each snapshot pid (POSIX: SIGKILL group and each).
+- `snapshotTree(pid)`: one process list (Windows a Toolhelp32 snapshot, point in time; POSIX `ps -A`), walked by parent pid; a child created before its parent is skipped (pid reuse cannot form a false edge or a cycle).
+- `killTree(pid, snapshot?)`: snapshot first when missing, then one `taskkill /T /F /PID <pid> /PID <each snapshot pid>` (POSIX: SIGKILL group and each).
+- Departure (`runCommand`, Windows): a snapshot taken by a fresh PowerShell at abort time took 0.4 s idle and 5-9 s under the full test load, so T11's exec-timeout tests (1 s timeout, 2.9 s budget, no late write) failed. `runCommand` now starts a `SnapshotHelper` with the command: it loads the C# helper and waits on stdin, so the abort-time snapshot takes milliseconds. If the helper is not ready yet when the abort fires (a very short timeout or a busy machine), the kill does not wait: it falls back to `taskkill /T` alone (T23 behaviour). The helper ends with the command (stdin closed). POSIX takes the `ps` snapshot directly.
 
 ## Risks
-- PowerShell CIM costs about 1 s per call; only stale-lock checks and aborts pay it.
+- `runCommand` on Windows runs one extra PowerShell process per command for the command's lifetime (the snapshot helper), and an abort before it is ready gets no snapshot.
+- The Windows process helper costs about 0.4 s per call (PowerShell start plus an `Add-Type` compile); only stale-lock checks of other pids and aborts pay it. Under heavy load an abort may take longer than T11's 2.9 s budget.
+- Snapshot pids could be reused between the snapshot and the kill (sub-second window).
+- `helpers-proof.test.ts` "the qualified match case labels do not parse yet" asserts today's grammar fails; it cannot stay green once the grammar takes qualified labels (reported to the orchestrator; the folder is the tester's).
 - A grandchild whose parent exited before the abort still survives (out of scope; job objects deferred).
 - T13 edits the same `invoke` signature; shapes match so the merge is textual only.
 

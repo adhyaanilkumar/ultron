@@ -3,10 +3,11 @@
 // Windows PATHEXT), and it is spawned in `req.cwd`. Windows .cmd/.bat shims need cmd.exe; they run through
 // `cmd.exe /d /s /c` with every argument quoted, and any argument cmd could still interpret is refused first
 // (plan.md Decisions). An aborted signal kills the whole process tree. No git or network here.
-import { type ChildProcess, spawn, spawnSync } from "node:child_process";
+import { type ChildProcess, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { delimiter, extname, isAbsolute, join, resolve } from "node:path";
 import type { CommandResult, RunCommand } from "../session/ultron-mcp.js";
+import { descendantsIn, listProcesses, SnapshotHelper } from "./procs.js";
 
 /** Bytes of combined stdout/stderr kept (the tail); older output is dropped with a note. */
 export const LOG_TAIL_BYTES = 1024 * 1024;
@@ -108,11 +109,29 @@ function systemExe(name: string): string {
   return join(root, "System32", name);
 }
 
-/** Kills `pid` and all its descendants. Windows: taskkill /T /F. POSIX: the group plus every descendant. */
-export async function killTree(pid: number): Promise<void> {
+/**
+ * Every live descendant of `pid` by parent pid, at call time (decision 41). Not `pid` itself; `[]` when it has
+ * none or the process list cannot be read.
+ */
+export async function snapshotTree(pid: number): Promise<number[]> {
+  if (!Number.isSafeInteger(pid) || pid <= 0) return [];
+  return descendantsIn(await listProcesses(), pid);
+}
+
+const okPid = (p: unknown): p is number => typeof p === "number" && Number.isSafeInteger(p) && p > 0;
+
+/**
+ * Kills `pid`, its tree, and every pid in `snapshot` (taken first when not given), so a grandchild whose
+ * parent exits during the kill still dies. Windows: one `taskkill /T /F` naming every pid. POSIX: SIGKILL to
+ * the group and to each pid. A parent that exited before the snapshot leaves an orphan (job objects deferred).
+ */
+export async function killTree(pid: number, snapshot?: number[]): Promise<void> {
+  const snap = Array.isArray(snapshot) ? snapshot : await snapshotTree(pid);
+  const victims = [...new Set([pid, ...snap].filter(okPid))];
+  if (victims.length === 0) return;
   if (process.platform === "win32") {
     await new Promise<void>((done) => {
-      const k = spawn(systemExe("taskkill.exe"), ["/pid", String(pid), "/T", "/F"], {
+      const k = spawn(systemExe("taskkill.exe"), ["/T", "/F", ...victims.flatMap((p) => ["/PID", String(p)])], {
         stdio: "ignore",
         windowsHide: true,
       });
@@ -121,7 +140,6 @@ export async function killTree(pid: number): Promise<void> {
     });
     return;
   }
-  const victims = [pid, ...descendants(pid)];
   try {
     process.kill(-pid, "SIGKILL");
   } catch {
@@ -134,31 +152,6 @@ export async function killTree(pid: number): Promise<void> {
       // already gone
     }
   }
-}
-
-/** POSIX: every descendant of `pid`, from `ps` (grandchildren that called setsid leave the process group). */
-function descendants(pid: number): number[] {
-  const r = spawnSync("ps", ["-A", "-o", "pid=", "-o", "ppid="], { encoding: "utf8" });
-  if (r.status !== 0 || typeof r.stdout !== "string") return [];
-  const kids = new Map<number, number[]>();
-  for (const line of r.stdout.split("\n")) {
-    const [a, b] = line.trim().split(/\s+/).map(Number);
-    if (!Number.isSafeInteger(a) || !Number.isSafeInteger(b)) continue;
-    const list = kids.get(b as number) ?? [];
-    list.push(a as number);
-    kids.set(b as number, list);
-  }
-  const out: number[] = [];
-  const stack = [pid];
-  while (stack.length > 0) {
-    for (const k of kids.get(stack.pop() as number) ?? []) {
-      if (!out.includes(k)) {
-        out.push(k);
-        stack.push(k);
-      }
-    }
-  }
-  return out;
 }
 
 /** Keeps the last LOG_TAIL_BYTES of output. */
@@ -243,9 +236,20 @@ export const runCommand: RunCommand = (req) =>
     let killing: Promise<void> | undefined;
     let exitCode: number | null = null;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
+    // Windows: a process-list helper loads while the command runs, so the abort-time snapshot is instant.
+    const helper = win ? new SnapshotHelper() : undefined;
     const onAbort = () => {
       if (done || typeof child.pid !== "number") return;
-      killing = killTree(child.pid);
+      const pid = child.pid;
+      // The snapshot is taken now, at abort time, before taskkill (decision 41). POSIX: `ps` is fast. Windows:
+      // from the ready helper; if it is still loading (a short timeout, a busy machine), killing at once wins
+      // over waiting for a snapshot, so this falls back to `taskkill /T` alone (T23).
+      if (!helper) killing = killTree(pid);
+      else if (helper.ready) killing = helper.take().then((list) => killTree(pid, descendantsIn(list, pid)));
+      else {
+        helper.close();
+        killing = killTree(pid, []);
+      }
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     const finish = (err?: Error) => {
@@ -253,6 +257,8 @@ export const runCommand: RunCommand = (req) =>
       done = true;
       if (graceTimer !== undefined) clearTimeout(graceTimer);
       signal?.removeEventListener("abort", onAbort);
+      if (killing) killing.finally(() => helper?.close());
+      else helper?.close();
       child.stdout?.destroy();
       child.stderr?.destroy();
       const settle = () => {

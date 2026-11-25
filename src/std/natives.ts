@@ -10,7 +10,7 @@ import addFormatsModule from "ajv-formats";
 import type { ClassIR, StateIR } from "../compiler/index.js";
 import type { JsonSchema } from "../compiler/schema.js";
 import { parseState } from "../guard/docparse.js";
-import type { NativeRegistry } from "../runtime/natives.js";
+import type { NativeContext, NativeRegistry } from "../runtime/natives.js";
 import { classNameProblem, idProblem, type ObjectRef } from "../runtime/objects.js";
 import { InputAborted, lineReader } from "./lines.js";
 import { QueueDrained, questionQueue } from "./queue.js";
@@ -33,12 +33,27 @@ export class GatePaused extends Error {
   readonly exitCode: 75 = EXIT_PAUSED;
   readonly subject: string;
   readonly ask?: string;
-  constructor(subject: string, ask: string | undefined, why: string) {
+  /** The question's stable id (`questionId`), so the journal (T12) can record which question paused. */
+  readonly questionId?: string;
+  constructor(subject: string, ask: string | undefined, why: string, questionId?: string) {
     super(`Gate paused (${why}) while asking about ${cleanText(subject)}; run \`ultron resume\` to answer it.`);
     this.name = "GatePaused";
     this.subject = subject;
     if (ask !== undefined) this.ask = ask;
+    if (questionId !== undefined) this.questionId = questionId;
   }
+}
+
+/**
+ * A gate question's stable id (decision 37, shared with T12 and T13): `<gate object id>@[i,j,..]`, the loop
+ * iteration path outermost first, `@[]` outside loops. Path entries must be whole numbers >= 0.
+ */
+export function questionId(self: { class: string; id: string }, iteration: number[] = []): string {
+  for (const i of iteration) {
+    if (!Number.isSafeInteger(i) || i < 0)
+      throw new Error(`questionId: iteration index ${String(i)} is not a whole number >= 0`);
+  }
+  return `${self.id}@[${iteration.join(",")}]`;
 }
 
 export interface GateOptions {
@@ -59,7 +74,7 @@ export interface GateOptions {
 /** Registers `HumanGate.approve` and `AutoGate.approve`. Reads nothing at registration time. */
 export function registerGates(registry: NativeRegistry, options: GateOptions): void {
   const auto = new AutoChecker(options);
-  registry.register("HumanGate", "approve", (self, args) => humanApprove(options, self, args));
+  registry.register("HumanGate", "approve", (self, args, ctx) => humanApprove(options, self, args, ctx));
   registry.register("AutoGate", "approve", (self, args) => auto.approve(self, args));
 }
 
@@ -129,19 +144,25 @@ function stamp(): string {
  * Waits for this stream's turn (one question at a time, FIFO), asks, and gives the turn back. A pause also
  * pauses every call still queued on the stream, so none of them reads an answer meant for a later run.
  */
-async function humanApprove(o: GateOptions, self: ObjectRef, args: Record<string, unknown>): Promise<Decision> {
+async function humanApprove(
+  o: GateOptions,
+  self: ObjectRef,
+  args: Record<string, unknown>,
+  ctx?: NativeContext,
+): Promise<Decision> {
   const subject = str(args.subject) ?? "";
   const ask = str(args.ask);
+  const qid = questionId(self, ctx?.iteration ?? []);
   const queue = questionQueue(o.input ?? process.stdin);
   try {
     await queue.acquire(o.signal);
   } catch (e) {
     const why = e instanceof QueueDrained ? "an earlier question paused the run" : "the run was stopped";
-    throw new GatePaused(subject, ask, why);
+    throw new GatePaused(subject, ask, why, qid);
   }
   let paused = false;
   try {
-    return await humanAsk(o, self, args);
+    return await humanAsk(o, self, args, qid);
   } catch (e) {
     paused = e instanceof GatePaused;
     throw e;
@@ -150,11 +171,16 @@ async function humanApprove(o: GateOptions, self: ObjectRef, args: Record<string
   }
 }
 
-async function humanAsk(o: GateOptions, self: ObjectRef, args: Record<string, unknown>): Promise<Decision> {
+async function humanAsk(
+  o: GateOptions,
+  self: ObjectRef,
+  args: Record<string, unknown>,
+  qid: string,
+): Promise<Decision> {
   const subject = str(args.subject) ?? "";
   const ask = str(args.ask);
   const signal = o.signal;
-  const paused = (why: string) => new GatePaused(subject, ask, why);
+  const paused = (why: string) => new GatePaused(subject, ask, why, qid);
   if (signal?.aborted) throw paused("the run was stopped");
 
   const input = o.input ?? process.stdin;
@@ -175,8 +201,12 @@ async function humanAsk(o: GateOptions, self: ObjectRef, args: Record<string, un
   const name = cleanText(str(argsOf(self.dir).name) ?? self.id);
   const ref = parseRef(subject);
   const file = ref ? join(o.root, ".agents", ref.cls, ref.id, ref.access, ...ref.path.split("/")) : undefined;
+  // On a terminal, lines typed before this question (or left over from the last one) are not answers to it
+  // (decision 37). Piped input keeps its buffer: it was written as answers in order.
+  if ((input as { isTTY?: unknown }).isTTY === true) reader.drop();
   print("");
   print(`Gate "${name}" asks for a decision.`);
+  print(`  Question id: ${cleanText(qid)}`);
   print(`  Subject: ${cleanText(subject)}`);
   if (file) print(`  File:    ${cleanText(file)}`);
   if (ask !== undefined) print(`  Question: ${cleanText(ask)}`);
@@ -216,18 +246,19 @@ async function humanAsk(o: GateOptions, self: ObjectRef, args: Record<string, un
   const commentLine = await read();
   const comment = cleanText(commentLine ?? "");
   const decision: Decision = to !== undefined ? { verdict, to, comment } : { verdict, comment };
-  writeDecisionDoc(self.dir, decision, subject, ask);
+  writeDecisionDoc(self.dir, decision, subject, ask, qid);
   print(`Recorded: ${verdict}.`);
   return decision;
 }
 
 /** `<gate dir>/public/decisions/decision-<time>-<hex>.md`; frontmatter = the decision; passes lint-chars. */
-function writeDecisionDoc(dir: string, d: Decision, subject: string, ask: string | undefined): string {
+function writeDecisionDoc(dir: string, d: Decision, subject: string, ask: string | undefined, qid: string): string {
   const folder = join(dir, "public", "decisions");
   mkdirSync(folder, { recursive: true });
   const lines = ["---", `verdict: ${d.verdict}`];
   if (d.to !== undefined) lines.push(`to: ${yamlString(d.to)}`);
-  lines.push(`comment: ${yamlString(d.comment)}`, "---", "# Decision", "", `Subject: ${safeBody(subject)}`);
+  lines.push(`comment: ${yamlString(d.comment)}`, "---", "# Decision", "", `Question id: ${safeBody(qid)}`);
+  lines.push("", `Subject: ${safeBody(subject)}`);
   if (ask !== undefined) lines.push("", `Question: ${safeBody(ask)}`);
   lines.push("");
   for (let i = 0; ; i++) {

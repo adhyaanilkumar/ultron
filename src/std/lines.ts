@@ -43,6 +43,20 @@ export class LineReader {
     }
   }
 
+  /**
+   * Drops every byte already buffered here and everything the stream holds unread, synchronously (a TTY
+   * question must not take a line typed before it was printed, decision 37). EOF and errors are kept.
+   */
+  drop(): void {
+    this.parts = [];
+    this.buf = Buffer.alloc(0);
+    const s = this.stream as Source & { readableLength?: number };
+    if (s.readableEnded === true || s.destroyed === true) return;
+    for (let i = 0; i < 10_000 && (s.readableLength ?? 0) > 0; i++) {
+      if (s.read() === null) break;
+    }
+  }
+
   private take(): string | undefined {
     const i = this.buf.indexOf(LF);
     if (i < 0) return undefined;

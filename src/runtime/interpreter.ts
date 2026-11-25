@@ -173,7 +173,10 @@ class Interpreter {
   private depth = 0;
   private readonly maxSteps: number;
   private readonly maxDepth: number;
-  private readonly enumValues = new Set<string>();
+  /** Enum value -> the enums that hold it (decision 38: two or more make the bare name ambiguous). */
+  private readonly enumsOf = new Map<string, string[]>();
+  /** Enum name -> its values. */
+  private readonly enumByName = new Map<string, Set<string>>();
   private readonly fns = new Map<string, FnIR>();
   /** The object whose method ran last in the current try round (the object a `raise` is about). */
   private lastObject: ObjectRef | undefined;
@@ -184,8 +187,17 @@ class Interpreter {
   ) {
     this.maxSteps = positiveInt(o.limits?.maxSteps, DEFAULT_MAX_STEPS, "maxSteps");
     this.maxDepth = positiveInt(o.limits?.maxCallDepth, DEFAULT_MAX_CALL_DEPTH, "maxCallDepth");
-    for (const values of Object.values(o.enums ?? {})) {
-      if (Array.isArray(values)) for (const v of values) if (typeof v === "string") this.enumValues.add(v);
+    for (const [name, values] of Object.entries(o.enums ?? {})) {
+      if (!Array.isArray(values)) continue;
+      const set = new Set<string>();
+      for (const v of values) {
+        if (typeof v !== "string" || set.has(v)) continue;
+        set.add(v);
+        const list = this.enumsOf.get(v) ?? [];
+        list.push(name);
+        this.enumsOf.set(v, list);
+      }
+      this.enumByName.set(name, set);
     }
     for (const fn of o.program.fns) {
       if (this.fns.has(fn.name)) throw programError(`fn ${fn.name} is declared twice.`);
@@ -218,6 +230,7 @@ class Interpreter {
     await this.step();
     switch (s.kind) {
       case "let":
+        this.notEnumValue(s.name, "let");
         scope.declare(s.name, await this.expr(s.value, scope));
         return undefined;
       case "assign": {
@@ -239,6 +252,7 @@ class Interpreter {
           if (c) return c;
         }
       case "for": {
+        this.notEnumValue(s.item, "for");
         const coll = await this.expr(s.coll, scope);
         if (!Array.isArray(coll))
           throw programError(`for ${s.item} in ...: the collection is ${typeName(coll)}, not a list.`);
@@ -255,7 +269,7 @@ class Interpreter {
       case "match": {
         const subject = await this.expr(s.subject, scope);
         const hit =
-          s.cases.find((c) => !c.default && c.value !== undefined && deepEqual(subject, c.value)) ??
+          s.cases.find((c) => !c.default && c.value !== undefined && deepEqual(subject, this.caseLabel(c.value))) ??
           s.cases.find((c) => c.default);
         if (!hit) throw programError(`match: no case matches ${describe(subject)} and there is no _ case.`);
         return this.block(hit.body, new Scope(scope));
@@ -269,6 +283,7 @@ class Interpreter {
         const err = USER_KINDS.has(s.error)
           ? new VisionError(s.error as ErrorKind, text)
           : new VisionError("Raised", `${s.error}: ${text}`);
+        if (!USER_KINDS.has(s.error)) err.raisedAs = s.error;
         const obj = this.lastObject;
         err.call = {
           className: obj?.class ?? this.o.program.name,
@@ -290,6 +305,7 @@ class Interpreter {
 
   private async tryStmt(s: Extract<StmtIR, { kind: "try" }>, scope: Scope): Promise<Completion> {
     const rounds = positiveInt(s.rounds, 1, "rounds (try)");
+    this.notEnumValue(s.err, "escalate");
     const history: EscalationRound[] = [];
     let last: VisionError | undefined;
     for (let round = 1; round <= rounds; round++) {
@@ -324,6 +340,7 @@ class Interpreter {
       ...(err.call?.objectId !== undefined ? { objectId: err.call.objectId } : {}),
       method: err.call?.method ?? "",
       kind: err.kind as EscalationInput["kind"],
+      ...(err.raisedAs !== undefined ? { raisedAs: err.raisedAs } : {}),
       rounds: history,
       lastErrors: err.errors.length > 0 ? [...err.errors] : [err.message],
     };
@@ -344,8 +361,57 @@ class Interpreter {
     this.o.log?.(`escalated ${err.kind} as ${result.id}${result.issueKey ? ` (${result.issueKey})` : ""}`);
     if (!s.handler) return undefined;
     const h = new Scope(scope);
-    h.declare(s.err, { kind: err.kind, message: err.message });
+    h.declare(s.err, {
+      kind: err.kind,
+      message: err.message,
+      ...(err.raisedAs !== undefined ? { raisedAs: err.raisedAs } : {}),
+    });
     return this.block(s.handler, new Scope(h));
+  }
+
+  // ---------------------------------------------------------------- enums (decision 38)
+
+  /** A variable may not take an enum value's name: the bare name would mean two things. */
+  notEnumValue(name: string, what: string): void {
+    const enums = this.enumsOf.get(name);
+    if (!enums) return;
+    const q = enums.map((n) => `${n}.${name}`).join(" and ");
+    throw programError(
+      `The ${what} variable '${name}' has the name of the enum value ${q}; rename the variable (a bare '${name}' would mean both).`,
+    );
+  }
+
+  /** The text of a bare enum value, or a ProgramError when no enum or two enums have it. */
+  private bareEnum(name: string): string {
+    const enums = this.enumsOf.get(name);
+    if (!enums) throw programError(`Unknown name '${name}': no variable, param or enum value has that name.`);
+    if (enums.length > 1) {
+      const q = enums.map((n) => `${n}.${name}`).join(" or ");
+      throw programError(`'${name}' is ambiguous: it may be ${q}. Write the qualified name.`);
+    }
+    return name;
+  }
+
+  /** `Enum.value` as text; a ProgramError when the enum has no such value. */
+  private qualifiedEnum(enumName: string, value: string): string {
+    const values = this.enumByName.get(enumName);
+    if (!values) {
+      throw programError(
+        `Unknown name '${enumName}' in ${enumName}.${value}: no variable, param or enum has that name.`,
+      );
+    }
+    if (!values.has(value)) {
+      throw programError(
+        `${enumName}.${value}: the enum ${enumName} has no value '${value}' (it has ${[...values].join(", ")}).`,
+      );
+    }
+    return value;
+  }
+
+  /** A match case label: bare labels are text; `Enum.value` must name a value of that enum. */
+  private caseLabel(label: string): string {
+    const dot = label.indexOf(".");
+    return dot < 0 ? label : this.qualifiedEnum(label.slice(0, dot), label.slice(dot + 1));
   }
 
   private bool(v: unknown, where: string): boolean {
@@ -367,8 +433,7 @@ class Interpreter {
       case "var": {
         const hit = scope.lookup(e.name);
         if (hit.found) return hit.value;
-        if (this.enumValues.has(e.name)) return e.name;
-        throw programError(`Unknown name '${e.name}': no variable, param or enum value has that name.`);
+        return this.bareEnum(e.name);
       }
       case "lit":
         return e.value;
@@ -379,8 +444,14 @@ class Interpreter {
       }
       case "object":
         return this.namedArgs(e.entries, scope, "object literal");
-      case "access":
-        return this.member(await this.expr(e.receiver, scope), e.member);
+      case "access": {
+        const r = e.receiver;
+        if (r.kind === "var" && !scope.lookup(r.name).found) {
+          // `Enum.value` (decision 38); an unknown receiver name fails in qualifiedEnum, naming it.
+          if (this.enumByName.has(r.name) || !this.enumsOf.has(r.name)) return this.qualifiedEnum(r.name, e.member);
+        }
+        return this.member(await this.expr(r, scope), e.member);
+      }
       case "call": {
         const recv = await this.expr(e.receiver, scope);
         const args = await this.namedArgs(e.args, scope, `${e.method}(..)`);
@@ -556,7 +627,8 @@ class Interpreter {
     if (m.native) {
       if (!this.o.natives) throw programError(`${ir.name}.${method} is native, but this run has no native registry.`);
       try {
-        return await this.o.natives.invoke(ir, { ...ref }, method, data);
+        // T13 fills the iteration path inside loops; outside loops it is empty.
+        return await this.o.natives.invoke(ir, { ...ref }, method, data, { iteration: [] });
       } catch (err) {
         throw asVision(err, site);
       }
@@ -623,6 +695,7 @@ class Interpreter {
     }
     const local = new Scope();
     for (const p of fn.params) {
+      this.notEnumValue(p.name, `${e.name}(..) param`);
       if (!Object.hasOwn(args, p.name) && !p.optional) {
         throw programError(`${e.name}(..) is missing the arg '${p.name}'.`);
       }
@@ -687,6 +760,7 @@ export async function runProgram(o: RunProgramOptions): Promise<RunResult> {
     const interp = new Interpreter(o, binds);
     const scope = new Scope();
     for (const p of o.program.params) {
+      interp.notEnumValue(p.name, "program param");
       scope.declare(p.name, Object.hasOwn(args, p.name) ? copyValue(args[p.name]) : null);
     }
     const c = await interp.block(o.program.body, scope);
