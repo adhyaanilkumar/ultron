@@ -53,3 +53,6 @@ All `tests/acceptance/T13/` tests plus the developer unit tests; every earlier s
 ## Round 2 (2026-11-25, tester round 1 findings)
 - `src/compiler/contract.ts`: `errorsOf(method, ir)` appends `WriteConflict` to a prompt method's errors when its class may write the workspace (a Write/Edit/NotebookEdit tool and `workspace: "write"` or non-empty `write` globs). Natives and classes that cannot write the workspace are unchanged, so `PROMPT_METHOD_ERRORS` itself stays as it was. Unit tests: `tests/unit/compiler-contract-errors.test.ts`.
 - `runParallel(n, max, run, stop)`: after an error matching `stop` no further item starts; running ones finish. `parallel for` stops on `UsageLimit` and raises it ahead of other iteration errors, so the run pauses (exit 75) instead of starting sessions that would hit the limit too.
+
+## Round 3 (2026-11-25, tester round 2 finding)
+- The UsageLimit stop is run-wide: one `paused` flag per `runProgram` (on the Interpreter), set where a call or constructor fails with UsageLimit and when an iteration ends with one. `runParallel` takes `halted()` and checks it before every start, so every `parallel for` at any depth stops starting iterations; running ones still finish.

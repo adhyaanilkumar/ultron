@@ -53,19 +53,21 @@ export type Outcome<T> = { ok: true; value: T } | { ok: false; error: unknown };
 /**
  * Runs `run(0..n-1)` with at most `max` in flight, starting them in index order; the next starts when one
  * ends. Never cancels a running item: resolves with every outcome, by index, once all started ones have ended.
- * When an error matches `stop` (a UsageLimit: the run pauses), no further item starts; those stay undefined.
+ * When an error matches `stop` (a UsageLimit: the run pauses), or `halted()` (a run-wide flag, so every loop at
+ * any depth sees a pause raised anywhere) is true before a start, no further item starts; those stay undefined.
  */
 export async function runParallel<T>(
   n: number,
   max: number,
   run: (i: number) => Promise<T>,
   stop?: (error: unknown) => boolean,
+  halted?: () => boolean,
 ): Promise<(Outcome<T> | undefined)[]> {
   const out: (Outcome<T> | undefined)[] = new Array(n).fill(undefined);
   let next = 0;
   let stopped = false;
   const worker = async (): Promise<void> => {
-    while (next < n && !stopped) {
+    while (next < n && !stopped && !halted?.()) {
       const i = next++;
       try {
         out[i] = { ok: true, value: await run(i) };

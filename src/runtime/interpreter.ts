@@ -362,6 +362,15 @@ class Interpreter {
    * is raised first, else the lowest-index error (kind kept), else the
    * lowest-index `return` leaves the loop. The loop's end releases its write claims (or passes them up).
    */
+  /** Run-wide: a UsageLimit anywhere means no `parallel for` at any depth starts another iteration. */
+  private paused = false;
+
+  /** Records a UsageLimit (the run will pause); true when `e` is one. */
+  private notePause(e: unknown): boolean {
+    if (isUsageLimit(e)) this.paused = true;
+    return isUsageLimit(e);
+  }
+
   private async parallelFor(s: Extract<StmtIR, { kind: "for" }>, items: unknown[], scope: Scope): Promise<Completion> {
     const max = checkMax(s.max);
     const parent = currentFrame();
@@ -377,7 +386,8 @@ class Interpreter {
             inner.declare(s.item, items[i]);
             return this.block(s.body, inner);
           }),
-        isUsageLimit,
+        (e) => this.notePause(e),
+        () => this.paused,
       );
       // A UsageLimit pauses the run: no later iteration started, and it wins over other errors.
       const errors = outcomes.flatMap((o) => (o && !o.ok ? [o.error] : []));
@@ -575,8 +585,10 @@ class Interpreter {
     } catch (err) {
       if (err instanceof ObjectError && err.code === "constructor-failed" && ctorError !== undefined) {
         const inner = asVision(ctorError, site);
+        this.notePause(inner);
         throw new VisionError(inner.kind, err.message, inner.errors, { cause: ctorError });
       }
+      this.notePause(err);
       throw asVision(err, site);
     }
   }
@@ -602,6 +614,7 @@ class Interpreter {
       try {
         return await this.o.natives.invoke(ir, { ...ref }, method, data, iteration ? { iteration } : {});
       } catch (err) {
+        this.notePause(err);
         throw asVision(err, site);
       }
     }
@@ -639,6 +652,7 @@ class Interpreter {
     try {
       r = await this.o.runner.call(call);
     } catch (err) {
+      this.notePause(err);
       throw asVision(err, site);
     }
     if (r?.subtype !== "success") {
