@@ -51,10 +51,10 @@ describe("std/core.vis gates", () => {
     }
   });
 
-  it("Escalation's issue field is optional and the rest are required", () => {
+  it("Escalation's issue and object fields are optional and the rest are required (wave 6)", () => {
     const e = core().schemas.docs.Escalation;
     expect([...((e?.required as string[]) ?? [])].sort()).toEqual(
-      ["class", "id", "kind", "lastErrors", "links", "method", "object", "rounds"].sort(),
+      ["class", "id", "kind", "lastErrors", "links", "method", "rounds"].sort(),
     );
   });
 });

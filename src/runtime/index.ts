@@ -27,7 +27,6 @@ export {
   DEFAULT_EXEC_TIMEOUT_MS,
   type ExecRequest,
   type ExecResult,
-  execArgv,
   execRequest,
   parseTimeout,
   SPAWN_FAILED_EXIT,

@@ -94,9 +94,9 @@ describe("values", () => {
 });
 
 describe("exec helpers", () => {
-  it("execArgv splits on whitespace and refuses an empty command", () => {
-    expect(execArgv("  node  a.js\tb ")).toEqual(["node", "a.js", "b"]);
-    expect(() => execArgv("   ")).toThrow(/empty/);
+  it("execRequest splits with T23's splitCommand (quotes group) and refuses an empty command", () => {
+    expect(execRequest({ cmd: '  node  "a b"\tc ' }, "/w").argv).toEqual(["node", "a b", "c"]);
+    expect(() => execRequest({ cmd: "   " }, "/w")).toThrow(/empty/);
   });
 
   it("parseTimeout reads ms, s, m and h and refuses anything else", () => {

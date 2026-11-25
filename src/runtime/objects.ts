@@ -7,14 +7,14 @@ import { randomBytes } from "node:crypto";
 import { realpathSync } from "node:fs";
 import { lstat, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { statePathProblem } from "../compiler/classes.js";
 import type { ClassIR, ConstructorIR, StateIR } from "../compiler/index.js";
+import { classNameProblem, idProblem, MAX_ID_LENGTH, statePathProblem } from "../compiler/names.js";
 import { canonical, foldKey } from "../guard/paths.js";
 import type { SessionCall, SessionResult, SessionRunner } from "../session/index.js";
 import { errorsText, isValid } from "./ajv.js";
 import { classHash } from "./classhash.js";
 
-export { classHash };
+export { classHash, classNameProblem, idProblem, MAX_ID_LENGTH };
 
 export interface ObjectRef {
   class: string;
@@ -63,30 +63,6 @@ export class ObjectError extends Error {
 
 export const ACCESS_DIRS = ["public", "protected", "private"] as const;
 const ACCESS = new Set<string>(ACCESS_DIRS);
-const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
-const CLASS_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const ID = /^[A-Za-z0-9_-][A-Za-z0-9_.-]*$/;
-export const MAX_ID_LENGTH = 64;
-const MAX_CLASS_LENGTH = 128;
-
-/** Why `name` cannot be a class dir name, or undefined when it can. */
-export function classNameProblem(name: unknown): string | undefined {
-  if (typeof name !== "string" || !CLASS_NAME.test(name)) return "is not an ASCII identifier";
-  if (name.length > MAX_CLASS_LENGTH) return `is longer than ${MAX_CLASS_LENGTH} characters`;
-  if (DEVICE.test(name)) return "is a Windows device name";
-  return undefined;
-}
-
-/** Why `id` cannot be an object id (one safe path segment), or undefined when it can. */
-export function idProblem(id: unknown): string | undefined {
-  if (typeof id !== "string" || id.length === 0) return "is empty";
-  if (id.length > MAX_ID_LENGTH) return `is longer than ${MAX_ID_LENGTH} characters`;
-  if (!ID.test(id)) return "may use only A-Z, a-z, 0-9, '_', '-' and '.', and may not start with '.'";
-  if (id.endsWith(".")) return "ends with a dot";
-  if (DEVICE.test(id.split(".")[0] ?? "")) return "is a Windows device name";
-  return undefined;
-}
-
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
   const proto = Object.getPrototypeOf(v);

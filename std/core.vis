@@ -40,7 +40,8 @@ type EscalationRound {
 doc Escalation {
   id: text
   class: text
-  object: text
+  /// The object that failed; absent for a program `raise` with no object call in its round.
+  object?: text
   method: text
   kind: ErrorKind
   rounds: EscalationRound[]

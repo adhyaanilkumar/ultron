@@ -7,6 +7,7 @@
 import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
 import type { DocDecl, Enum, Field, Literal, Module, TypeDecl, TypeRef } from "../language/generated/ast.js";
+import { classNameProblem, idProblem, statePathProblem } from "./names.js";
 
 export type JsonSchema = Record<string, unknown>;
 export type SchemaMode = "validate" | "output";
@@ -85,8 +86,11 @@ export interface ParsedRef {
 export function parseRef(value: unknown): ParsedRef | undefined {
   if (typeof value !== "string" || !REF_RE.test(value)) return undefined;
   const [qualified = "", id = "", access = "", ...segments] = value.slice("vis://".length).split("/");
+  const className = qualified.split(".").pop() ?? "";
+  // The same allowlists that name the files (T05 state paths, T09 ids and class dirs): no Windows aliases.
+  if (classNameProblem(className) || idProblem(id) || statePathProblem(segments.join("/"))) return undefined;
   return {
-    className: qualified.split(".").pop() ?? "",
+    className,
     qualified,
     id,
     access: access as ParsedRef["access"],
