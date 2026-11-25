@@ -140,9 +140,9 @@ export function programHash(o: Pick<RunProgramOptions, "program" | "classes" | "
   return sha({ program: o.program, classes: o.classes, enums: o.enums ?? {}, binds: o.binds ?? {} });
 }
 
-/** Decision 37: the gate object plus the `parallel for` iteration path. */
-export function gateQuestionId(gateClass: string, gateId: string, iteration: number[]): string {
-  return iteration.length > 0 ? `${gateClass}/${gateId}@${iteration.join(".")}` : `${gateClass}/${gateId}`;
+/** Decision 37: the gate object plus the `parallel for` iteration path, `<objectId>@[i,j]` (shared with T13, T25). */
+export function gateQuestionId(gateId: string, iteration: number[]): string {
+  return `${gateId}@[${iteration.join(",")}]`;
 }
 
 function newRunId(): string {
@@ -445,7 +445,7 @@ class Journal implements EffectHook {
     const cls = e.key.slice(0, dot);
     const ir = Object.hasOwn(this.c.classes, cls) ? this.c.classes[cls] : undefined;
     if (e.key.slice(dot + 1) !== "approve" || !ir?.implements?.includes("Gate")) return undefined;
-    return gateQuestionId(cls, e.object, iteration);
+    return gateQuestionId(e.object, iteration);
   }
 
   private refuse(code: RunErrorCode, message: string): never {

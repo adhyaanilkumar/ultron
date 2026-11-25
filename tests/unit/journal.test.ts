@@ -129,8 +129,9 @@ describe("input hash and program hash", () => {
 
 describe("gate question ids", () => {
   it("name the gate object and the iteration path", () => {
-    expect(gateQuestionId("HumanGate", "owner", [])).toBe("HumanGate/owner");
-    expect(gateQuestionId("HumanGate", "owner", [2, 0])).toBe("HumanGate/owner@2.0");
+    expect(gateQuestionId("owner", [])).toBe("owner@[]");
+    expect(gateQuestionId("g1", [0])).toBe("g1@[0]");
+    expect(gateQuestionId("g1", [0, 2])).toBe("g1@[0,2]");
   });
 });
 

@@ -15,7 +15,7 @@ The interpreter wraps the five effects in `this.effect(e, live)`; without a hook
 - `native`: same key/object/args; live is `natives.invoke`.
 - `exec`: key `exec`, args = exec's named args; live is `execRequest` + `spawnExec`.
 - `escalate`: key `<EscalatorClass>.escalate`, object id, args = the `EscalationInput`; live calls the escalator.
-Replayed errors are re-wrapped with the same call site (`asVision(err, site)`), so `lastError` and Escalation inputs match a live run. `iteration` is left unset (T13 fills it; the journal uses `[]`); `question` is left unset (T25 may fill it; the journal otherwise computes `<GateClass>/<id>[@i.j]` for `approve` on a class that implements `Gate`).
+Replayed errors are re-wrapped with the same call site (`asVision(err, site)`), so `lastError` and Escalation inputs match a live run. `iteration` is left unset (T13 fills it; the journal uses `[]`); `question` is left unset (T25 may fill it; the journal otherwise computes `<objectId>@[<iteration joined by ",">]` (for example `g1@[0,2]`, `g1@[]` outside loops; format shared with T13 and T25) for `approve` on a class that implements `Gate`).
 
 ### Journal (`journal.ts`)
 - `startRun`: check `RUN_ID` (or generate `<UTC stamp>-<hex>`), `mkdir` `.ultron/runs/<id>` non-recursively (`EEXIST` → `exists`), take the run lock, write `run.json` (status `running`) and an empty `journal.jsonl`, run.
