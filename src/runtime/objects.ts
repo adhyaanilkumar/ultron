@@ -315,6 +315,120 @@ function stamp(): string {
   return `${iso}-${randomBytes(2).toString("hex")}`;
 }
 
+/** A lock with no usable pid is stale only when it and its owner.json are older than this (T23). */
+export const LOCK_GRACE_MS = 10 * 60_000;
+const RETRY_CODES = new Set(["EPERM", "EACCES", "EBUSY"]);
+const pause = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** True when a process with this pid exists (EPERM: it exists but is not ours). */
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (err) {
+    return errCode(err) === "EPERM";
+  }
+}
+
+const olderThanGrace = (mtimeMs: number) => Date.now() - mtimeMs > LOCK_GRACE_MS;
+
+/**
+ * `mkdir` the lock (EEXIST passes through), then write `owner.json` = {pid, createdAt} at once. A folder in
+ * the middle of being deleted (Windows EPERM) is retried briefly.
+ */
+async function makeLock(lock: string): Promise<void> {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await mkdir(lock);
+      break;
+    } catch (err) {
+      if (!RETRY_CODES.has(errCode(err) ?? "") || attempt >= 5) throw err;
+      await pause(20);
+    }
+  }
+  try {
+    await writeFile(join(lock, "owner.json"), json({ pid: process.pid, createdAt: new Date().toISOString() }), {
+      encoding: "utf8",
+      flag: "wx",
+    });
+  } catch (err) {
+    await rm(lock, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 }).catch(() => {});
+    throw err;
+  }
+}
+
+/**
+ * True when the lock folder exists and its owner is gone (T23): a valid pid that no process has, or no usable
+ * pid and both the folder and owner.json older than LOCK_GRACE_MS. A live pid (any process, this one too)
+ * holds the lock: a reused pid cannot be told apart in V0, so this fails closed.
+ */
+export async function lockIsStale(lock: string): Promise<boolean> {
+  let dirTime: number;
+  try {
+    dirTime = (await lstat(lock)).mtimeMs;
+  } catch {
+    return false;
+  }
+  const file = join(lock, "owner.json");
+  let pid: unknown;
+  let fileTime: number | undefined;
+  try {
+    fileTime = (await lstat(file)).mtimeMs;
+    const o: unknown = JSON.parse(await readFile(file, "utf8"));
+    if (isPlainObject(o)) pid = o.pid;
+  } catch {
+    // missing or not JSON: no usable pid
+  }
+  if (typeof pid === "number" && Number.isSafeInteger(pid) && pid > 0) return !pidAlive(pid);
+  return olderThanGrace(dirTime) && (fileTime === undefined || olderThanGrace(fileTime));
+}
+
+/**
+ * Replaces a stale lock with ours. Only the holder of the mutex `.reclaim-<id>` (an atomic mkdir; ids never
+ * start with ".") may touch it: it re-checks staleness, renames the stale lock into the mutex folder (never an
+ * rmdir others may race on, lesson T23-tester-1), makes a fresh lock, then removes the mutex. False: someone
+ * else won (the caller raises exists). A mutex older than the grace period (a crashed reclaimer) is removed
+ * and this attempt still returns false.
+ */
+async function reclaim(classDir: string, folded: string, lock: string): Promise<boolean> {
+  const mutex = join(classDir, `.reclaim-${folded}`);
+  try {
+    await mkdir(mutex);
+  } catch (err) {
+    if (errCode(err) === "EEXIST") {
+      try {
+        if (olderThanGrace((await lstat(mutex)).mtimeMs)) {
+          await rm(mutex, { recursive: true, force: true, maxRetries: 5, retryDelay: 20 });
+        }
+      } catch {
+        // another caller is clearing it
+      }
+    }
+    return false;
+  }
+  try {
+    if (!(await lockIsStale(lock))) return false;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await rename(lock, join(mutex, "old"));
+        break;
+      } catch (err) {
+        if (!RETRY_CODES.has(errCode(err) ?? "") || attempt >= 10) return false;
+        await pause(20);
+      }
+    }
+    try {
+      await makeLock(lock);
+    } catch (err) {
+      if (errCode(err) === "EEXIST") return false;
+      throw err;
+    }
+    return true;
+  } finally {
+    await rm(mutex, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 }).catch(() => {});
+  }
+}
+
 /**
  * Creates the instance dir for `id` or throws "exists". Ids compare ignoring case. A folder whose constructor
  * failed is moved to `.failed/<name>-<time>/` first (spec decision 29). The whole step holds a lock dir
@@ -324,10 +438,12 @@ async function claim(classDir: string, classReal: string, id: string): Promise<s
   const folded = id.toLowerCase();
   const lock = join(classDir, `.lock-${folded}`);
   try {
-    await mkdir(lock);
+    await makeLock(lock);
   } catch (err) {
-    if (errCode(err) === "EEXIST") throw exists(id, `${classDir} (another new holds ${lock})`);
-    throw err;
+    if (errCode(err) !== "EEXIST") throw err;
+    if (!(await lockIsStale(lock)) || !(await reclaim(classDir, folded, lock))) {
+      throw exists(id, `${classDir} (another new holds ${lock})`);
+    }
   }
   try {
     for (const name of await listDir(classDir)) {
@@ -348,7 +464,7 @@ async function claim(classDir: string, classReal: string, id: string): Promise<s
     await checkDir(dir, join(classReal, id), true);
     return dir;
   } finally {
-    await rm(lock, { recursive: true, force: true });
+    await rm(lock, { recursive: true, force: true, maxRetries: 10, retryDelay: 20 });
   }
 }
 
@@ -364,6 +480,17 @@ async function claimGenerated(classDir: string, classReal: string): Promise<{ id
 }
 
 const json = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+
+/** `sessionCostUsd` from object.json when it is a plain object, else undefined. */
+async function savedCosts(file: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const o: unknown = JSON.parse(await readFile(file, "utf8"));
+    const c = isPlainObject(o) ? o.sessionCostUsd : undefined;
+    return isPlainObject(c) ? c : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 /** `new C(..)`: checks everything, creates the object, runs a prompted constructor. */
 export async function newObject(o: NewObjectOptions): Promise<ObjectRef> {
@@ -449,6 +576,9 @@ export async function newObject(o: NewObjectOptions): Promise<ObjectRef> {
   }
   const sessionId = typeof result?.sessionId === "string" && result.sessionId.length > 0 ? result.sessionId : null;
   record.sessionId = sessionId;
+  // The session manager saved the constructor session's cost total in object.json (T23); keep it.
+  const costs = await savedCosts(objectJson);
+  if (costs !== undefined) record.sessionCostUsd = costs;
   if (failure !== undefined) {
     record.failed = failure;
     await writeFile(objectJson, json(record), "utf8");

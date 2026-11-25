@@ -1,3 +1,4 @@
+export { cmdLine, killTree, LOG_TAIL_BYTES, resolveExecutable, runCommand, splitCommand } from "./exec.js";
 export {
   asVision,
   DEFAULT_MAX_CALL_DEPTH,
