@@ -15,7 +15,8 @@ enum ErrorKind {
   GuardViolation,
   Rejected,
   CommandFailed,
-  Raised
+  Raised,
+  WriteConflict
 }
 
 /// Any document. `ref<Doc>` names a doc file of any doc type.

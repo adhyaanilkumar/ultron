@@ -57,6 +57,8 @@ export interface SessionCall {
   sessionId?: string;
   /** Skip the Max-plan guard (`--allow-api-key`). */
   allowApiKey?: boolean;
+  /** T13: the `parallel for` iteration path of the call ([i], [i, j] nested); absent outside any loop. */
+  iteration?: number[];
 }
 
 /**

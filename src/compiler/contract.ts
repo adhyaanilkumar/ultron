@@ -19,15 +19,33 @@ export const NATIVE_METHOD_ERRORS = ["ContractViolation", "Raised"];
 export const CARD_VERSION = "0.0.1";
 const JSON_MODE = "application/json";
 
-export function errorsOf(method: MethodIR): string[] {
-  return [...(method.native ? NATIVE_METHOD_ERRORS : PROMPT_METHOD_ERRORS)];
+/** T13: tools that write files, so a `parallel for` write claim can deny them. */
+const WRITE_TOOLS = new Set(["Write", "Edit", "NotebookEdit"]);
+
+/** True when the class may write workspace files: a write tool and a workspace rule that grants writes. */
+export function mayWriteWorkspace(ir: Pick<ClassIR, "tools" | "workspace">): boolean {
+  if (!ir.tools.some((t) => WRITE_TOOLS.has(t))) return false;
+  const w = ir.workspace as unknown;
+  if (w === "write") return true;
+  if (w === null || typeof w !== "object" || Array.isArray(w)) return false;
+  const globs = (w as { write?: unknown }).write;
+  return Array.isArray(globs) && globs.length > 0;
+}
+
+/**
+ * Error kinds of one method. A prompt method of a class that may write the workspace can also raise
+ * WriteConflict (T13: the path guard denies a write another `parallel for` iteration claimed).
+ */
+export function errorsOf(method: MethodIR, ir?: Pick<ClassIR, "tools" | "workspace">): string[] {
+  if (method.native) return [...NATIVE_METHOD_ERRORS];
+  return ir && mayWriteWorkspace(ir) ? [...PROMPT_METHOD_ERRORS, "WriteConflict"] : [...PROMPT_METHOD_ERRORS];
 }
 
 export function contractOf(ir: ClassIR): Contract {
   const methods: Contract["methods"] = {};
   for (const m of Object.values(ir.methods)) {
     Object.defineProperty(methods, m.name, {
-      value: { input: structuredClone(m.input), output: structuredClone(m.output), errors: errorsOf(m) },
+      value: { input: structuredClone(m.input), output: structuredClone(m.output), errors: errorsOf(m, ir) },
       enumerable: true,
       writable: true,
       configurable: true,

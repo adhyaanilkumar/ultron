@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ClassIR, ConstructorIR, JsonSchema, MethodIR } from "../compiler/index.js";
 import { type Facts, loadFacts } from "../facts.js";
-import { type JournalEntry, MAX_DENIALS } from "../guard/index.js";
+import { type Guard, type JournalEntry, MAX_DENIALS, type WriteClaims } from "../guard/index.js";
 import { classHash } from "../runtime/classhash.js";
 import { checkDocRef, checkEnsures, renderPrompt, type Schemas, Validator } from "./contracts.js";
 import { kindOfSubtype, SessionError } from "./errors.js";
@@ -32,6 +32,8 @@ export interface SessionManagerOptions {
   journal?: (e: JournalEntry) => void;
   runCommand?: RunCommand;
   rebind?: boolean;
+  /** T13: the run's write-claim table (the same object as RunProgramOptions.claims). */
+  claims?: WriteClaims;
 }
 
 interface Prepared {
@@ -277,6 +279,11 @@ export class SessionManager implements SessionRunner {
             onBusy: (b) => act.busy(b),
           })
         : undefined;
+      let guard: Guard | undefined;
+      const iteration = Array.isArray(c.iteration) && c.iteration.length > 0 ? [...c.iteration] : undefined;
+      const sink = this.opts.journal;
+      const journal =
+        sink && iteration ? (e: JournalEntry) => sink(e.iteration ? e : { ...e, iteration: [...iteration] }) : sink;
       const options = buildOptions({
         ir: p.ir,
         objectDir: c.objectDir,
@@ -287,15 +294,27 @@ export class SessionManager implements SessionRunner {
         ...(p.method ? { output: p.method.output } : {}),
         ...(target !== undefined ? { resume: target } : {}),
         abortController: ac,
-        ...(this.opts.journal ? { journal: this.opts.journal } : {}),
+        ...(journal ? { journal } : {}),
         recorder,
         ...(ultronServer ? { ultronServer } : {}),
+        ...(this.opts.claims ? { claims: this.opts.claims } : {}),
+        ...(iteration ? { iteration } : {}),
+        onGuard: (g: Guard) => {
+          guard = g;
+        },
       });
       // Max plan only (spec 5.3): checked in code before every driver request, repairs and resumes too.
       assertPlanAuth({ allowApiKey: c.allowApiKey === true, env: options.env });
 
       const out = await this.drive(p.key, text, options, ac, act, () => violation);
       if (!out.stalled) this.addCost(out.result, c.objectDir);
+      // T13: a write denied for another iteration's claim fails the call, whatever the agent answered after it.
+      if (guard && guard.conflicts > 0) {
+        throw new SessionError(
+          "WriteConflict",
+          `${p.key}: ${guard.conflicts} workspace write(s) denied because another iteration of the parallel for claimed the file; the iterations are not independent`,
+        );
+      }
       if (violation) throw violation;
       if (out.stalled) {
         stalls++;
