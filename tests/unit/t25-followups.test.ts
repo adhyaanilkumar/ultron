@@ -12,7 +12,7 @@ import * as execMod from "../../src/runtime/exec.js";
 import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
 import * as objects from "../../src/runtime/objects.js";
-import { descendantsIn, SnapshotHelper } from "../../src/runtime/procs.js";
+import { acquireSnapshotHelper, descendantsIn, releaseSnapshotHelper } from "../../src/runtime/procs.js";
 import { VisionError } from "../../src/runtime/values.js";
 import type { SessionRunner } from "../../src/session/index.js";
 import { lineReader } from "../../src/std/lines.js";
@@ -97,12 +97,25 @@ describe("T25 enums (unit)", () => {
     expect(m.cases[0]?.value).toBe("Verdict.approve");
   });
 
-  it("a variable named like an enum wins over the enum for member access", async () => {
-    const out = await run(`program P() {
+  it("a variable named like an enum (let or for) is a ProgramError naming the enum (round 2)", async () => {
+    const e1 = await failure(
+      run(`program P() {
   let Tone = { plain: 5 }
   return Tone.plain
-}`);
-    expect(out.value).toBe(5);
+}`),
+    );
+    expect(e1.kind).toBe("ProgramError");
+    expect(e1.message).toContain("enum Tone");
+    const e2 = await failure(
+      run(
+        `program P(xs: text[]) {
+  for Choice in xs { }
+  return 1
+}`,
+        { xs: ["a"] },
+      ),
+    );
+    expect(e2.message).toContain("enum Choice");
   });
 
   it("a qualified case label of an unknown enum is a ProgramError", async () => {
@@ -257,24 +270,34 @@ describe("T25 snapshotTree (unit)", () => {
   }, 30_000);
 
   it.runIf(process.platform === "win32")(
-    "the pre-started helper gives one listing once ready, then is done",
+    "the shared helper is one per process, serves many listings, and closes when idle (round 2)",
     async () => {
       const child = spawn(process.execPath, ["-e", "setTimeout(() => {}, 30000)"], { stdio: "ignore" });
-      const helper = new SnapshotHelper();
+      const a = acquireSnapshotHelper();
+      const b = acquireSnapshotHelper();
       try {
+        expect(b).toBe(a);
         const end = Date.now() + 20_000;
-        while (!helper.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
-        expect(helper.ready).toBe(true);
+        while (!a.ready && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+        expect(a.ready).toBe(true);
         const t = Date.now();
-        const list = await helper.take();
+        const [l1, l2] = await Promise.all([a.take(), a.take()]);
         expect(Date.now() - t).toBeLessThan(3_000);
-        expect(descendantsIn(list, process.pid)).toContain(child.pid);
-        expect(helper.ready).toBe(false);
-        expect(await helper.take()).toEqual([]);
+        expect(descendantsIn(l1, process.pid)).toContain(child.pid);
+        expect(l2).toEqual(l1);
+        expect(a.ready).toBe(true);
+        expect(descendantsIn(await a.take(), process.pid)).toContain(child.pid);
       } finally {
-        helper.close();
+        releaseSnapshotHelper();
+        releaseSnapshotHelper();
         child.kill("SIGKILL");
       }
+      const end = Date.now() + 10_000;
+      while (!a.closed && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+      expect(a.closed, "closed after the idle time").toBe(true);
+      const c = acquireSnapshotHelper();
+      expect(c).not.toBe(a);
+      releaseSnapshotHelper();
     },
     30_000,
   );
