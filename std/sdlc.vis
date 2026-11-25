@@ -27,8 +27,9 @@ type Task {
   title: text
   /// Acceptance criteria, one line each.
   criteria: text[]
-  /// The command the program runs in the repo to check this task (only this run counts, L10).
-  test: text
+  /// This task's test files, relative to the repo. The program's own `node --test` runs only these, and the
+  /// runtime refuses any path outside the repo's tests/ folder (exec `under`, L10). The command is never the agent's.
+  tests: text[]
   dependsOn?: text[]
 }
 

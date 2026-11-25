@@ -4,6 +4,7 @@
 // the same way: never a shell for plain executables, metacharacters reach the process as plain args.
 import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { canonical, isWithin } from "../guard/paths.js";
 import { runCommand, splitCommand } from "./exec.js";
 import { isPlainObject, programError } from "./values.js";
 
@@ -20,7 +21,7 @@ export const TIMEOUT_EXIT = 124;
 /** Exit code reported when the command could not start (missing binary, bad cwd). */
 export const SPAWN_FAILED_EXIT = 127;
 const MAX_TIMEOUT_MS = 24 * 3_600_000;
-const EXEC_ARGS = new Set(["cmd", "cwd", "timeout"]);
+const EXEC_ARGS = new Set(["cmd", "cwd", "timeout", "under", "files"]);
 
 /** `500ms`, `30s`, `20m`, `1h`: a positive whole number and a unit. */
 export function parseTimeout(t: string): number {
@@ -47,7 +48,9 @@ export function execRequest(args: Record<string, unknown>, base: string): ExecRe
   if (!isPlainObject(args)) throw programError("exec: args must be named.");
   for (const k of Object.keys(args)) {
     if (!EXEC_ARGS.has(k)) {
-      throw programError(`exec: unknown option ${JSON.stringify(k)}; exec takes only cmd, cwd and timeout.`);
+      throw programError(
+        `exec: unknown option ${JSON.stringify(k)}; exec takes only cmd, cwd, timeout, under and files.`,
+      );
     }
   }
   const { cmd, cwd, timeout } = args;
@@ -57,12 +60,43 @@ export function execRequest(args: Record<string, unknown>, base: string): ExecRe
   const argv = splitCommand(cmd);
   if (argv.length === 0 || (argv[0] ?? "").trim() === "") throw programError("exec: cmd is empty.");
   const dir = cwd === undefined || cwd === "" ? base : isAbsolute(cwd) ? cwd : resolve(base, cwd);
+  const files = narrowFiles(args.under, args.files, dir);
   return {
-    command: cmd,
-    argv,
+    command: files.length === 0 ? cmd : [cmd, ...files].join(" "),
+    argv: [...argv, ...files],
     cwd: dir,
     timeoutMs: timeout === undefined ? DEFAULT_EXEC_TIMEOUT_MS : parseTimeout(timeout),
   };
+}
+
+/**
+ * T17 round 2 (decision 49, L10): `files` narrows an owner-written command to some files, which may come from an
+ * agent (a TaskList). Each must be a plain relative path (no leading `-`, no spaces) that resolves inside
+ * `<cwd>/<under>`, where `under` is a relative folder inside cwd chosen by the program. The command itself never
+ * comes from an agent.
+ */
+function narrowFiles(under: unknown, files: unknown, cwd: string): string[] {
+  if (under === undefined && files === undefined) return [];
+  if (typeof under !== "string" || under === "" || isAbsolute(under)) {
+    throw programError('exec: files needs under, a folder relative to cwd (e.g. under: "tests").');
+  }
+  const root = canonical(cwd, ".");
+  const folder = canonical(cwd, under);
+  if (!root.ok || !folder.ok || !isWithin(folder.key, root.key)) {
+    throw programError(`exec: under ${JSON.stringify(under)} is not a folder inside cwd.`);
+  }
+  if (files === undefined) return [];
+  if (!Array.isArray(files)) throw programError("exec: files must be a list of paths.");
+  return files.map((f) => {
+    if (typeof f !== "string" || f === "" || f.startsWith("-") || /\s/.test(f) || isAbsolute(f)) {
+      throw programError(`exec: file ${JSON.stringify(f)} must be a plain relative path.`);
+    }
+    const c = canonical(cwd, f);
+    if (!c.ok || !isWithin(c.key, folder.key) || c.key === folder.key) {
+      throw programError(`exec: file ${JSON.stringify(f)} is not inside ${under}.`);
+    }
+    return f;
+  });
 }
 
 /** Writes a new `<runDir>/exec/<n>.log` exclusively (never overwrites another exec's log). */

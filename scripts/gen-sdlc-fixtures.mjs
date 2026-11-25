@@ -1,4 +1,4 @@
-// T17: generates examples/sdlc/fixtures/{pass,fail,two-waves} (decision 49). Usage: node scripts/gen-sdlc-fixtures.mjs <repo root>
+// T17: generates examples/sdlc/fixtures/{pass,fail,two-waves} (decision 49): each task writes only its own files, chosen by FakeDriver `when` on the task id. Usage: node scripts/gen-sdlc-fixtures.mjs <repo root>
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -78,21 +78,21 @@ const TASKS = {
     id: "T1",
     title: "slugify() in src/slugify.js",
     criteria: ["lower-cases the words and joins them with dashes", "drops punctuation and extra spaces"],
-    test: "node --test tests/acceptance/slugify.test.js",
+    tests: ["tests/acceptance/slugify.test.js"],
     file: "slugify",
   },
   T2: {
     id: "T2",
     title: "unslugify() in src/unslugify.js",
     criteria: ["turns dashes back into spaces"],
-    test: "node --test tests/acceptance/unslugify.test.js",
+    tests: ["tests/acceptance/unslugify.test.js"],
     file: "unslugify",
   },
   T3: {
     id: "T3",
     title: "src/index.js exports every helper",
     criteria: ["exports slugify, unslugify and capitalize"],
-    test: "node --test tests/acceptance/index.test.js",
+    tests: ["tests/acceptance/index.test.js"],
     dependsOn: ["T1", "T2"],
     file: "index",
   },
@@ -104,7 +104,8 @@ function taskYaml(t) {
     `        title: ${q(t.title)}`,
     "        criteria:",
     ...t.criteria.map((c) => `          - ${q(c)}`),
-    `        test: ${q(t.test)}`,
+    "        tests:",
+    ...t.tests.map((x) => `          - ${q(x)}`),
   ];
   if (t.dependsOn) lines.push("        dependsOn:", ...t.dependsOn.map((d) => `          - ${d}`));
   return lines.join("\n");
@@ -119,7 +120,7 @@ ${body}
 ---
 # Tasks
 
-${waves.map((w, i) => `Wave ${i + 1}: ${w.join(", ")}.`).join("\n")} Each task names the command that checks it.
+${waves.map((w, i) => `Wave ${i + 1}: ${w.join(", ")}.`).join("\n")} Each task names its own test files under tests/; the program runs node --test on them.
 `;
 }
 
@@ -168,24 +169,29 @@ risks:
 ---
 # Plan
 
-Write the helpers, then run the task's test command.
+Write the helper the task names, then run its tests.
 `;
 
 const write = (rel, content) => ({ tool: "Write", input: { file_path: rel, content } });
+// A step for one task only: it runs in the session whose constructor prompt names that task (FakeDriver `when`).
+const forTask = (id, step) => ({ ...step, when: `"id":${q(id)}` });
 const empty = (n) => Array.from({ length: n }, () => []);
 
 function set(waves, { broken = false } = {}) {
   const ids = waves.flat();
-  const files = Object.values(TASKS)
-    .filter((t) => ids.includes(t.id))
-    .map((t) => t.file);
+  const tasks = Object.values(TASKS).filter((t) => ids.includes(t.id));
   const n = 3 * ids.length;
   const testerCall = [
-    ...files.map((f) => write(`${TOY}/tests/acceptance/${f}.test.js`, TESTS[f])),
+    ...tasks.map((t) => forTask(t.id, write(`${TOY}/tests/acceptance/${t.file}.test.js`, TESTS[t.file]))),
     { structured: { summary: "Wrote a failing acceptance test for each criterion.", passed: false } },
   ];
   const devCall = [
-    ...files.map((f) => write(`${TOY}/src/${f}.js`, broken && f === "unslugify" ? CODE.unslugifyBroken : CODE[f])),
+    ...tasks.map((t) =>
+      forTask(
+        t.id,
+        write(`${TOY}/src/${t.file}.js`, broken && t.file === "unslugify" ? CODE.unslugifyBroken : CODE[t.file]),
+      ),
+    ),
     { structured: { summary: "Implemented the plan; the task's tests pass.", passed: true } },
   ];
   return {

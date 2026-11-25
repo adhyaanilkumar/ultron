@@ -14,7 +14,11 @@ import type {
 } from "./types.js";
 
 export type FakeStep =
-  | { tool: string; input: Record<string, unknown> }
+  /**
+   * A tool call. With `when` (T17), it runs only when a prompt of this session (this call or an earlier one, such
+   * as the constructor prompt that names the object's task) contains that text; otherwise it is skipped.
+   */
+  | { tool: string; input: Record<string, unknown>; when?: string }
   | { structured: unknown }
   | { error: ErrorSubtype; message?: string }
   /** The plan's usage limit stopped the turn (for T10/T12 tests): an error result flagged `usageLimit`. */
@@ -29,6 +33,8 @@ export class FakeDriver implements AgentDriver {
   readonly requests: SessionRequest[] = [];
   private readonly fixtures: Record<string, FakeStep[][]>;
   private readonly callCounts = new Map<string, number>();
+  /** Session id -> every prompt sent in it, for `when` steps. */
+  private readonly prompts = new Map<string, string>();
 
   constructor(opts: FakeDriverOptions) {
     this.fixtures = opts.fixtures;
@@ -46,12 +52,15 @@ export class FakeDriver implements AgentDriver {
     prepareFailClosedHooks(opts);
     const sessionId = typeof opts.resume === "string" && opts.resume !== "" ? opts.resume : `fake-${randomUUID()}`;
     const cwd = typeof opts.cwd === "string" ? opts.cwd : process.cwd();
+    const seen = [this.prompts.get(sessionId) ?? "", req.prompt].join("\n");
+    this.prompts.set(sessionId, seen);
     const hooks = readPreToolUse(opts.hooks);
     let turns = 0;
 
     for (const step of steps) {
       turns++;
       if ("tool" in step) {
+        if (typeof step.when === "string" && !seen.includes(step.when)) continue;
         const decision = await runPreToolUse(hooks, {
           tool_name: step.tool,
           tool_input: step.input,

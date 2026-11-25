@@ -28,7 +28,7 @@ agent Decomposer extends Stage {
   public state tasks: TaskList at "tasks.md"
   constructor(spec: ref<Spec>) """Your input is {{spec}}."""
   split() -> TaskList ensures valid(tasks)
-    """Split the spec into at most 12 tasks grouped into dependency waves. Give each task the command that checks it."""
+    """Split the spec into at most 12 tasks grouped into dependency waves. Name each task's test files under tests/."""
 }
 
 agent Tester extends Stage {
@@ -83,7 +83,9 @@ program Sdlc(idea: text, repo: text) {
         let dev = new Developer(task: t, repo: repo)
         gated(stage: dev, out: dev.planWork(), by: owner)
         dev.build(lastError: lastError)
-        let r = exec(cmd: t.test, cwd: repo, timeout: "20m")   // only this run counts (L10)
+        // Only this run counts (L10). The command is the program's; the task only narrows it to its own test
+        // files, and exec refuses any file outside the repo's tests/ folder.
+        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests, timeout: "20m")
         if r.exitCode != 0 { raise CommandFailed(r.log) }
       } escalate (e) to jira
     }

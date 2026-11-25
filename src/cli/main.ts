@@ -5,6 +5,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { writeBuild } from "../compiler/index.js";
 import type { EscalationResult, Escalator } from "../escalation/index.js";
+import type { WriteClaims } from "../guard/index.js";
 import {
   type NativeRegistry,
   type ObjectRef,
@@ -50,6 +51,8 @@ export interface ResumeRequest {
   build?: Built;
   natives?: NativeRegistry;
   escalators?: Record<string, (target: ObjectRef) => Escalator>;
+  /** T13 write claims, the same table as the runner's (T17 round 2). */
+  claims?: WriteClaims;
 }
 
 export interface ResumeOutcome {
@@ -192,6 +195,7 @@ async function run(ctx: Ctx, file: string, flags: RunFlags): Promise<number> {
       natives: w.natives,
       binds: flags.binds,
       escalators: w.escalators,
+      claims: w.claims,
       allowApiKey: flags.allowApiKey,
       limits: limitsOf(flags),
       log: w.log,
@@ -231,6 +235,7 @@ export async function journalResume(r: ResumeRequest): Promise<ResumeOutcome> {
     ...(r.natives ? { natives: r.natives } : {}),
     binds: r.binds,
     ...(r.escalators ? { escalators: r.escalators } : {}),
+    ...(r.claims ? { claims: r.claims } : {}),
     allowApiKey: r.allowApiKey,
     ...(r.limits ? { limits: r.limits } : {}),
   });
@@ -280,6 +285,7 @@ async function resume(ctx: Ctx, runId: string, flags: RunFlags): Promise<number>
       build: l.built,
       natives: w.natives,
       escalators: w.escalators,
+      claims: w.claims,
     });
     return finished(ctx, outcome);
   } catch (e) {

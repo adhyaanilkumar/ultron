@@ -379,7 +379,7 @@ agent Decomposer extends Stage {
   public state tasks: TaskList at "tasks.md"
   constructor(spec: ref<Spec>) """Your input is {{spec}}."""
   split() -> TaskList ensures valid(tasks)
-    """Split the spec into at most 12 tasks grouped into dependency waves. Give each task the command that checks it."""
+    """Split the spec into at most 12 tasks grouped into dependency waves. Name each task's test files under tests/."""
 }
 
 agent Tester extends Stage {
@@ -434,7 +434,9 @@ program Sdlc(idea: text, repo: text) {
         let dev = new Developer(task: t, repo: repo)
         gated(stage: dev, out: dev.planWork(), by: owner)
         dev.build(lastError: lastError)
-        let r = exec(cmd: t.test, cwd: repo, timeout: "20m")   // only this run counts (L10)
+        // Only this run counts (L10). The command is the program's; the task only narrows it to its own test
+        // files, and exec refuses any file outside the repo's tests/ folder.
+        let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests, timeout: "20m")
         if r.exitCode != 0 { raise CommandFailed(r.log) }
       } escalate (e) to jira
     }
@@ -447,7 +449,7 @@ program Sdlc(idea: text, repo: text) {
 ```
 Run it: `ultron run examples/sdlc/sdlc.vis --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo`.
 Offline: `ultron run … --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator` (fixture sets `pass`, `fail`, `two-waves`).
-Loose ends of the first sketch, fixed in T17 (decisions 46-49): `lastError` is the one the `try` declares in each round; the wave gate's subject is the TaskList doc (a gate's subject is always a doc ref); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); each `Task` names the command that checks it (`t.test`), so parallel tasks never fail on each other's unfinished tests; an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.vis"` finds `<root>/std/sdlc.vis`. `ultron run` and `ultron resume` go through the T12 journal, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
+Loose ends of the first sketch, fixed in T17 (decisions 46-49): `lastError` is the one the `try` declares in each round; the wave gate's subject is the TaskList doc (a gate's subject is always a doc ref); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); the test command is the program's own `node --test`, and a task only narrows it to its own test files, which `exec` refuses outside the repo's `tests/` folder (`under`); an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.vis"` finds `<root>/std/sdlc.vis`. `ultron run` and `ultron resume` go through the T12 journal and one T13 write-claim table, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
 
 ---
 
@@ -541,7 +543,7 @@ ultron run ──▶ interpreter ──new/call──▶ objects ──▶ Sessi
 - Cost: sum `costUsd` per run; print it in INR using the rate in `facts.yaml` (estimate only; Max plan usage is not billed per call).
 
 ### 5.4 Runtime-owned commands (L5, L10, L15)
-`exec(cmd, cwd, timeout)` in programs and `mcp__ultron__run(name)` for agents both use one runner: spawn in one fixed shell, stream to `.ultron/runs/<run>/exec/<n>.log`, enforce the timeout, return `{exitCode, log: uri, durationMs}`. A test that fails then passes on an immediate rerun is recorded as flaky in the journal. Only the program's own `exec` result decides pass/fail; agent-reported results are advisory.
+`exec(cmd, cwd, timeout)` in programs (plus `under` and `files`, decision 49: `files` narrows the program's command to files inside `<cwd>/<under>`) and `mcp__ultron__run(name)` for agents both use one runner: spawn in one fixed shell, stream to `.ultron/runs/<run>/exec/<n>.log`, enforce the timeout, return `{exitCode, log: uri, durationMs}`. A test that fails then passes on an immediate rerun is recorded as flaky in the journal. Only the program's own `exec` result decides pass/fail; agent-reported results are advisory.
 
 ### 5.5 CLI
 | Command | Does | Exit codes |
@@ -716,9 +718,9 @@ Total ≈ 22 h.
 44. CLI rules (owner, 2026-11-25): usage errors and bad flag values exit 2; a missing or unknown program arg or run id exits 1; special characters in `result:` print as JSON unicode escapes; each file keeps its own package; duplicate type, enum, doc or interface names across files are compile errors. Task T16.
 45. Build tests run in temporary copies inside the gitignored `.t24-build/`, never in the working tree and never through a junction (owner, 2026-11-25). Task T24.
 46. `try` rounds declare `round` and `lastError` in the block scope (`""` in round 1, then `Kind: message` of the previous round's error), as T11 built it; §3.6 passes it to `dev.build(lastError: lastError)`, so no new syntax is needed (dev choice, pending owner review, 2026-11-25). Task T17.
-47. A gate's subject is always a doc ref (the `Gate` contract). The §3.6 wave gate asks about the TaskList doc and raises `Rejected` unless the answer is `approve` (dev choice, pending owner review, 2026-11-25). Task T17.
+47. A gate's subject is always a doc ref (the `Gate` contract). The §3.6 wave gate asks about the TaskList doc and raises `Rejected` unless the answer is `approve`. Consequences for the owner to decide: a `changes` (or `reject`/`sendBack`) answer on the wave gate ends the whole run with exit 1 (an uncaught `Rejected`, no revise loop and no escalation), and the gate sees only the TaskList, not the wave's escalations or results (dev choice, pending owner review, 2026-11-25). Task T17.
 48. `FakeDriver` fills `{{self}}` in `structured` values with the calling object's `vis://<Class>/<id>`, so a static fixture can return a doc ref of an object made in a loop (random id). Tool-step paths never hold placeholders (dev choice, pending owner review, 2026-11-25). Task T17.
-49. §3.6 fixture and repo rules: `repo` is `text` (a path relative to the project root; `uri` needs a scheme and `--arg` gives text); each `Task` names its check command (`test`) and the program runs `exec(cmd: t.test, cwd: repo)`, so parallel tasks never fail on each other's unfinished tests; fixture calls of one key may reach any task, so every `Tester.writeTests`/`Developer.build` call writes all tasks' files with the same content; an import resolves relative to the importing file, else relative to the project root (so `import "std/sdlc.vis"` works from `examples/sdlc/`); `ultron run`/`resume` go through T12's journal (dev choice, pending owner review, 2026-11-25). Task T17.
+49. §3.6 repo and test rules (T17 round 2 replaces round 1's agent-chosen test command, which broke L10): `repo` is `text` (a path relative to the project root; `uri` needs a scheme and `--arg` gives text). The check command is the owner-written program's: `exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests)`. A task (written by the Decomposer, an agent) only narrows it to its own test files: `exec` appends `files` to the command and refuses any that is absolute, starts with `-`, holds whitespace or resolves outside `<cwd>/<under>` (realpath), and `files` needs `under`. `ultron run`/`resume` create one T13 `WriteClaims` for the SessionManager and the run, so each task writes only its own files; in the fixtures each call holds every task's steps marked `when: '"id":"T1"'`, which FakeDriver runs only in the session whose prompts name that task (calls of one key may reach any task). An import resolves relative to the importing file, else relative to the project root (dev choice, pending owner review, 2026-11-25). Task T17.
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.
