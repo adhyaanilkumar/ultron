@@ -7,7 +7,7 @@ import { type ChildProcess, spawn } from "node:child_process";
 import { statSync } from "node:fs";
 import { delimiter, extname, isAbsolute, join, resolve } from "node:path";
 import type { CommandResult, RunCommand } from "../session/ultron-mcp.js";
-import { descendantsIn, listProcesses, SnapshotHelper } from "./procs.js";
+import { acquireSnapshotHelper, descendantsIn, listProcesses, releaseSnapshotHelper } from "./procs.js";
 
 /** Bytes of combined stdout/stderr kept (the tail); older output is dropped with a note. */
 export const LOG_TAIL_BYTES = 1024 * 1024;
@@ -236,8 +236,16 @@ export const runCommand: RunCommand = (req) =>
     let killing: Promise<void> | undefined;
     let exitCode: number | null = null;
     let graceTimer: ReturnType<typeof setTimeout> | undefined;
-    // Windows: a process-list helper loads while the command runs, so the abort-time snapshot is instant.
-    const helper = win ? new SnapshotHelper() : undefined;
+    // Windows, abortable commands only: the one shared process-list helper loads while the command runs, so
+    // the abort-time snapshot is instant. A command with no signal can never be aborted and takes none.
+    const helper = win && signal ? acquireSnapshotHelper() : undefined;
+    let released = false;
+    const release = () => {
+      if (helper && !released) {
+        released = true;
+        releaseSnapshotHelper();
+      }
+    };
     const onAbort = () => {
       if (done || typeof child.pid !== "number") return;
       const pid = child.pid;
@@ -246,10 +254,7 @@ export const runCommand: RunCommand = (req) =>
       // over waiting for a snapshot, so this falls back to `taskkill /T` alone (T23).
       if (!helper) killing = killTree(pid);
       else if (helper.ready) killing = helper.take().then((list) => killTree(pid, descendantsIn(list, pid)));
-      else {
-        helper.close();
-        killing = killTree(pid, []);
-      }
+      else killing = killTree(pid, []);
     };
     signal?.addEventListener("abort", onAbort, { once: true });
     const finish = (err?: Error) => {
@@ -257,8 +262,8 @@ export const runCommand: RunCommand = (req) =>
       done = true;
       if (graceTimer !== undefined) clearTimeout(graceTimer);
       signal?.removeEventListener("abort", onAbort);
-      if (killing) killing.finally(() => helper?.close());
-      else helper?.close();
+      if (killing) killing.finally(release);
+      else release();
       child.stdout?.destroy();
       child.stderr?.destroy();
       const settle = () => {

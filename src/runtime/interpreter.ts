@@ -373,6 +373,13 @@ class Interpreter {
 
   /** A variable may not take an enum value's name: the bare name would mean two things. */
   notEnumValue(name: string, what: string): void {
+    const values = this.enumByName.get(name);
+    if (values) {
+      const first = [...values][0];
+      throw programError(
+        `The ${what} variable '${name}' has the name of the enum ${name}; rename the variable (${name}.${first ?? "x"} would mean both the enum value and a field of the variable).`,
+      );
+    }
     const enums = this.enumsOf.get(name);
     if (!enums) return;
     const q = enums.map((n) => `${n}.${name}`).join(" and ");

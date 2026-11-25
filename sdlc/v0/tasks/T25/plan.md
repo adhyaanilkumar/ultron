@@ -16,7 +16,7 @@ MCPs used: none.
 | `src/std/lines.ts` | `LineReader.drop()`: clears buffered bytes and synchronously drains `stream.read()` |
 | `src/runtime/objects.ts` | `processStartTime(pid)`, `lockOwner()`; `makeLock` writes `lockOwner()`; `lockIsStale` checks host and start time |
 | `src/runtime/exec.ts` | `snapshotTree(pid)`, `killTree(pid, snapshot?)`; `runCommand` snapshots on abort before the kill |
-| `src/runtime/procs.ts` (new; departure) | one OS process listing (pid, ppid, start ms) shared by objects.ts and exec.ts: `listProcesses`, `processStartTime`, `descendantsIn`, `SnapshotHelper` |
+| `src/runtime/procs.ts` (new; departure) | one OS process listing (pid, ppid, start ms) shared by objects.ts and exec.ts: `listProcesses`, `processStartTime`, `descendantsIn`, `SnapshotHelper`, `acquireSnapshotHelper`/`releaseSnapshotHelper` |
 | `tests/unit/t25-*.test.ts` | developer unit tests (TDD) |
 
 ## Order
@@ -29,7 +29,7 @@ MCPs used: none.
 ### 1. Enums
 - `access` whose receiver is a `var` with no variable of that name: if the name is an enum, the member must be one of its values (else `ProgramError` naming `Enum.member`); the value is the member text. Not an enum: the existing unknown-name `ProgramError` (names the receiver). A variable of that name wins (normal member access).
 - A bare `var` with no variable: the enums holding that value. One: its text. Two or more: `ProgramError` naming each `Enum.value`. None: unknown name.
-- Declarations (`let`, program params, `for` item, `fn` params, the `escalate (e)` name) whose name is an enum value: `ProgramError` naming the variable and `Enum.value`. Internal names (`round`, `lastError`) are not checked.
+- Declarations (`let`, program params, `for` item, `fn` params, the `escalate (e)` name) whose name is an enum value: `ProgramError` naming the variable and `Enum.value`. Round 2: a declaration named like an enum (`let Verdict = ..`) is a `ProgramError` too, at the declaration, so `Verdict.approve` can never mean a field. Internal names (`round`, `lastError`) are not checked.
 - `match` case label with a `.`: resolved like a qualified value (unknown is a `ProgramError`), then compared. Bare labels stay text.
 ### 2. `raisedAs`
 - `raise K(msg)` with K outside `Rejected | CommandFailed | Raised`: `VisionError("Raised", "K: msg")` with `raisedAs = "K"`. Passed into `EscalationInput.raisedAs` and the handler's `e` (`{kind, message, raisedAs}` only when set). `asVision` keeps the field (same object).
@@ -44,10 +44,10 @@ MCPs used: none.
 ### 6. Tree kill
 - `snapshotTree(pid)`: one process list (Windows a Toolhelp32 snapshot, point in time; POSIX `ps -A`), walked by parent pid; a child created before its parent is skipped (pid reuse cannot form a false edge or a cycle).
 - `killTree(pid, snapshot?)`: snapshot first when missing, then one `taskkill /T /F /PID <pid> /PID <each snapshot pid>` (POSIX: SIGKILL group and each).
-- Departure (`runCommand`, Windows): a snapshot taken by a fresh PowerShell at abort time took 0.4 s idle and 5-9 s under the full test load, so T11's exec-timeout tests (1 s timeout, 2.9 s budget, no late write) failed. `runCommand` now starts a `SnapshotHelper` with the command: it loads the C# helper and waits on stdin, so the abort-time snapshot takes milliseconds. If the helper is not ready yet when the abort fires (a very short timeout or a busy machine), the kill does not wait: it falls back to `taskkill /T` alone (T23 behaviour). The helper ends with the command (stdin closed). POSIX takes the `ps` snapshot directly.
+- Departure (`runCommand`, Windows): a snapshot taken by a fresh PowerShell at abort time took 0.4 s idle and 5-9 s under the full test load, so T11's exec-timeout tests (1 s timeout, 2.9 s budget, no late write) failed. `runCommand` uses a `SnapshotHelper`: it loads the C# helper and waits on stdin, so the abort-time snapshot takes milliseconds. Round 2 (tester measured about 80 MB per helper): only commands with an abort signal use one; there is one helper per process, started lazily, shared by all commands (one listing per stdin line; concurrent takes share a listing), closed 2 s after the last command ends, and unref'd (child and pipes) so it never keeps the process alive. It dies with the process (stdin closes, its read loop ends), also on a crash. If the helper is not ready yet when the abort fires (a very short timeout or a busy machine), the kill does not wait: it falls back to `taskkill /T` alone (T23 behaviour). POSIX takes the `ps` snapshot directly.
 
 ## Risks
-- `runCommand` on Windows runs one extra PowerShell process per command for the command's lifetime (the snapshot helper), and an abort before it is ready gets no snapshot.
+- `runCommand` on Windows runs at most one extra PowerShell process (about 80 MB) while abortable commands run, plus 2 s; an abort before it is ready gets no snapshot.
 - The Windows process helper costs about 0.4 s per call (PowerShell start plus an `Add-Type` compile); only stale-lock checks of other pids and aborts pay it. Under heavy load an abort may take longer than T11's 2.9 s budget.
 - Snapshot pids could be reused between the snapshot and the kill (sub-second window).
 - `helpers-proof.test.ts` "the qualified match case labels do not parse yet" asserts today's grammar fails; it cannot stay green once the grammar takes qualified labels (reported to the orchestrator; the folder is the tester's).

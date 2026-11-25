@@ -124,75 +124,107 @@ function windowsQuery(only?: number): Promise<string> {
 const READY = "ultron-procs-ready";
 const END = "ultron-procs-end";
 
+/** The shared helper closes after this long with no command using it. */
+export const HELPER_IDLE_MS = 2_000;
+
+type Unrefable = { unref?: () => void };
+
 /**
- * A process-list helper started ahead of time (Windows), so a snapshot taken when an abort fires costs
- * milliseconds instead of a PowerShell start and an `Add-Type` compile. It loads the helper, prints a ready
- * line, waits for one stdin line, prints one listing and exits; closing it (or this process exiting, which
- * closes its stdin) ends it. POSIX needs none: `ps` is fast.
+ * A process-list helper (Windows), so a snapshot taken when an abort fires costs milliseconds instead of a
+ * PowerShell start and an `Add-Type` compile. It loads the C# helper, prints a ready line, then prints one
+ * listing per stdin line until stdin closes. It is unref'd (never keeps this process alive) and dies with it:
+ * when this process exits or crashes, its stdin closes and its read loop ends. POSIX needs none (`ps` is fast).
+ * Use the one shared instance through `acquireSnapshotHelper` / `releaseSnapshotHelper` (round 2: about 80 MB
+ * each, so never one per command).
  */
 export class SnapshotHelper {
   private child: ReturnType<typeof spawn> | undefined;
   private out = "";
   private isReady = false;
-  private waiter: ((list: ProcInfo[]) => void) | undefined;
+  private pending: { promise: Promise<ProcInfo[]>; resolve: (l: ProcInfo[]) => void } | undefined;
 
   constructor() {
     if (process.platform !== "win32") return;
     const { ps, args } = windowsArgs([
       `[Console]::Out.WriteLine('${READY}')`,
-      "$line = [Console]::In.ReadLine()",
-      `if ($line -ne $null) { [Console]::Out.Write([UltronProcs]::List(0)); [Console]::Out.WriteLine('${END}') }`,
+      "while ($null -ne ($line = [Console]::In.ReadLine())) {",
+      `  [Console]::Out.Write([UltronProcs]::List(0)); [Console]::Out.WriteLine('${END}')`,
+      "}",
     ]);
+    let child: ReturnType<typeof spawn>;
     try {
-      this.child = spawn(ps, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, shell: false });
+      child = spawn(ps, args, { stdio: ["pipe", "pipe", "ignore"], windowsHide: true, shell: false });
     } catch {
-      this.child = undefined;
       return;
     }
-    this.child.on("error", () => this.close());
-    this.child.stdin?.on("error", () => {});
-    this.child.stdout?.setEncoding("utf8");
-    this.child.stdout?.on("data", (s: string) => {
+    this.child = child;
+    child.unref();
+    (child.stdin as unknown as Unrefable | null)?.unref?.();
+    (child.stdout as unknown as Unrefable | null)?.unref?.();
+    child.on("error", () => this.close());
+    child.stdin?.on("error", () => {});
+    child.stdout?.setEncoding("utf8");
+    child.stdout?.on("data", (s: string) => {
       this.out += s;
       if (!this.isReady && this.out.includes(READY)) {
         this.isReady = true;
         this.out = this.out.slice(this.out.indexOf(READY) + READY.length);
       }
-      if (this.isReady && this.waiter && this.out.includes(END)) {
-        const done = this.waiter;
-        this.waiter = undefined;
-        done(parseWindows(this.out.slice(0, this.out.indexOf(END))));
+      const at = this.out.indexOf(END);
+      if (this.isReady && this.pending && at >= 0) {
+        const p = this.pending;
+        this.pending = undefined;
+        const text = this.out.slice(0, at);
+        this.out = this.out.slice(at + END.length);
+        p.resolve(parseWindows(text));
       }
     });
-    this.child.on("close", () => {
+    child.on("close", () => {
+      this.child = undefined;
       this.isReady = false;
-      const done = this.waiter;
-      this.waiter = undefined;
-      done?.([]);
+      const p = this.pending;
+      this.pending = undefined;
+      p?.resolve([]);
     });
   }
 
   /** True once the helper is loaded and waiting (a snapshot now takes milliseconds). */
   get ready(): boolean {
-    return this.isReady && this.child !== undefined && this.waiter === undefined;
+    return this.isReady && this.child !== undefined;
   }
 
-  /** One listing taken now; `[]` when the helper is not ready, fails, or takes longer than `ms`. */
+  /** True once the helper process is gone or closing. */
+  get closed(): boolean {
+    return this.child === undefined;
+  }
+
+  /**
+   * One listing taken now; calls made while one is in flight share it. `[]` when the helper is not ready,
+   * fails, or takes longer than `ms` (the helper is then closed).
+   */
   take(ms = 5_000): Promise<ProcInfo[]> {
+    if (this.pending) return this.pending.promise;
     if (!this.ready || !this.child?.stdin) return Promise.resolve([]);
-    return new Promise((resolve) => {
-      const timer = setTimeout(() => {
-        this.waiter = undefined;
-        resolve([]);
-        this.close();
-      }, ms);
-      this.waiter = (list) => {
-        clearTimeout(timer);
-        resolve(list);
-        this.close();
-      };
-      this.child?.stdin?.write(`go${NL}`);
+    let resolve: (l: ProcInfo[]) => void = () => {};
+    const promise = new Promise<ProcInfo[]>((r) => {
+      resolve = r;
     });
+    const timer = setTimeout(() => {
+      if (this.pending?.promise !== promise) return;
+      this.pending = undefined;
+      resolve([]);
+      this.close();
+    }, ms);
+    timer.unref();
+    this.pending = {
+      promise,
+      resolve: (l) => {
+        clearTimeout(timer);
+        resolve(l);
+      },
+    };
+    this.child.stdin.write(`go${NL}`);
+    return promise;
   }
 
   close(): void {
@@ -203,6 +235,34 @@ export class SnapshotHelper {
     c.stdin?.end();
     if (c.exitCode === null) setTimeout(() => c.kill(), 2_000).unref();
   }
+}
+
+let shared: SnapshotHelper | undefined;
+let users = 0;
+let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+/** The process-wide helper, started on first use; pair each call with `releaseSnapshotHelper()`. */
+export function acquireSnapshotHelper(): SnapshotHelper {
+  users++;
+  if (idleTimer !== undefined) {
+    clearTimeout(idleTimer);
+    idleTimer = undefined;
+  }
+  if (!shared || shared.closed) shared = new SnapshotHelper();
+  return shared;
+}
+
+/** Gives one use back; with no users left the helper closes after HELPER_IDLE_MS. */
+export function releaseSnapshotHelper(): void {
+  users = Math.max(0, users - 1);
+  if (users > 0 || idleTimer !== undefined) return;
+  idleTimer = setTimeout(() => {
+    idleTimer = undefined;
+    if (users > 0) return;
+    shared?.close();
+    shared = undefined;
+  }, HELPER_IDLE_MS);
+  idleTimer.unref();
 }
 
 function parseWindows(text: string): ProcInfo[] {
