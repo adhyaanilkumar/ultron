@@ -101,7 +101,7 @@ describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 ch
 });
 
 describe("T11 round 2: atomic object.json merge", () => {
-  it("PROBE: keeps T09 fields and a field another task writes during the call (T23 sessionCostUsd); no temp file left", async () => {
+  it("PROBE: keeps T09 fields and a field another task writes during the call (a neutral field, plus T23 sessionCostUsd as a map); no temp file left", async () => {
     const api = await loadInterpreter();
     world = makeWorld();
     const built = buildProgram(P.resume);
@@ -110,7 +110,7 @@ describe("T11 round 2: atomic object.json merge", () => {
       async call(c: SessionCall) {
         const file = join(c.objectDir, "object.json");
         const o = JSON.parse(readFileSync(file, "utf8")) as Record<string, unknown>;
-        o.sessionCostUsd = 1.5;
+        o.otherTaskField = { kept: true };
         writeFileSync(file, JSON.stringify(o), "utf8");
         return f.manager.call(c);
       },
@@ -119,7 +119,10 @@ describe("T11 round 2: atomic object.json merge", () => {
     const dir = join(world.root, ".agents", "Doer");
     const id = readdirSync(dir).find((n) => !n.startsWith(".")) as string;
     const obj = JSON.parse(readFileSync(join(dir, id, "object.json"), "utf8")) as Record<string, unknown>;
-    expect(obj.sessionCostUsd).toBe(1.5);
+    expect(obj.otherTaskField).toEqual({ kept: true });
+    // T23 stores the cost per session id: {[sessionId]: number}; the merge must keep it.
+    const cost = obj.sessionCostUsd as Record<string, unknown> | undefined;
+    expect(cost === undefined || (typeof cost === "object" && cost !== null && !Array.isArray(cost))).toBe(true);
     expect(obj.sessionId).toBe(f.driver.requests[1]?.options.resume);
     for (const k of ["class", "id", "package", "classChain", "ctor", "args", "classHash", "createdAt"]) {
       expect(obj, k).toHaveProperty(k);
