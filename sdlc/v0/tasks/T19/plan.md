@@ -42,15 +42,16 @@ Root cause: every round checked each env source separately with its own lookup r
 
 Fix (`src/session/plan-guard.ts`): one function, `effectiveChildEnv(sessionEnv, platform)`, builds the env the child can see, and the check reads only that view:
 1. Start from `process.env` (inherited by the child).
-2. Overlay `options.env`, enumerated with `for...in` (own and inherited enumerable keys, as Node's `child_process` copies them). A name present in `options.env` shadows the same name from `process.env`.
+2. Overlay `options.env`, enumerated with `for...in` (own and inherited enumerable keys, as Node's `child_process` copies them). Values from both sources are kept per name: a blank in `options.env` never hides a set value in `process.env` (acceptance round 2 requires this; see the departure note below).
 3. On win32 names fold to upper case, so every case variant is the same variable. When one source holds several variants of a name, all their values are kept and any non-blank one refuses (which variant Node keeps depends on its sort; fail closed).
 Values convert like Node's spawn: `undefined` is dropped, anything else is `${value}` (so `null` counts as `"null"`); a value whose conversion throws counts as set.
 
 SDK check (installed `@anthropic-ai/claude-agent-sdk` 0.3.331, `sdk.mjs`): `query()` builds `Pt = I ? {...I} : {...process.env}` where `I` is `options.env`, i.e. it **replaces** `process.env` and keeps own keys only; the transport then passes that object to `spawn`. Our view is a superset of that (process.env stays visible unless shadowed; inherited keys count) and of a direct `spawn(…, { env })`. We keep the superset on purpose: decision 24 and the acceptance tests require `process.env` to be checked even when `options.env` is given, and a superset can only fail closed.
 Names live in one exported list, `PLAN_AUTH_VARS`; T21 appends `CLAUDE_CODE_USE_BEDROCK` etc. there. `allowApiKey === true` stays the only opt-out; the platform is always `process.platform` (`assertPlanAuthOn` stays test-only, not in the barrel).
 
-Unit tests first (`tests/unit/session/plan-guard.test.ts`): inherited exact and case-variant keys refused on win32, inherited exact key refused on linux, shadowing (blank in options.env hides process.env, same case only on linux), non-string values converted like Node (`null` refused, `undefined` dropped, throwing `toString` refused), withPlanGuard/SdkDriver send zero requests for an inherited key. Rerun all rounds' acceptance probes.
+Unit tests first (`tests/unit/session/plan-guard.test.ts`): inherited exact and case-variant keys refused on win32, inherited exact key refused on linux, a blank in options.env does not hide a set process.env value, all-blank proceeds, non-string values converted like Node (`null` refused, `undefined` dropped, throwing `toString` refused), withPlanGuard/SdkDriver send zero requests for an inherited key. Rerun all rounds' acceptance probes.
 
-Risks: a Proxy or getter whose value changes between our read and the SDK's read (needs hostile code in-process; out of scope, lesson T19-tester-4). Shadowing is a behaviour change: a blank token in `options.env` now hides a set one in `process.env`, which matches what the child receives.
+Departure from the first draft: it let a name in `options.env` shadow `process.env` (what SDK 0.3.331 really does). `tests/acceptance/T19/round2.test.ts` ("lowercase in process.env plus blank uppercase in options.env: refused") requires the union, so the view keeps both sources' values; that is a superset of replace, merge and direct spawn, so it still fails closed.
+Risks: a Proxy or getter whose value changes between our read and the SDK's read (needs hostile code in-process; out of scope, lesson T19-tester-4).
 Proof: `npm run build`, `npm run lint`, `npm test`, `npm run test:stress`.
 MCPs used: none.

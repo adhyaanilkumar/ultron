@@ -172,18 +172,19 @@ describe("round 4: the check reads one effective child env", () => {
     expect(refusedOn("linux", Object.create({ anthropic_auth_token: "secret-v" }))).toBe(false);
   });
 
-  it("a blank name in options.env shadows the set one in process.env (the child gets the blank)", () => {
+  it("a blank name in options.env never hides a set one in process.env (both sources count)", () => {
     process.env[TOKEN] = "secret-v";
-    expect(refusedOn("linux", { [TOKEN]: "" })).toBe(false);
-    expect(refusedOn("win32", { anthropic_auth_token: " " })).toBe(false);
-    expect(refusedOn("linux", { anthropic_auth_token: "" })).toBe(true);
+    expect(refusedOn("linux", { [TOKEN]: "" })).toBe(true);
+    expect(refusedOn("win32", { anthropic_auth_token: " " })).toBe(true);
+    expect(refusedOn("win32", Object.create({ [TOKEN]: "" }))).toBe(true);
     expect(refusedOn("linux", {})).toBe(true);
   });
 
-  it("an inherited blank shadows too, and a set variant beside it still refuses", () => {
-    process.env[TOKEN] = "secret-v";
-    expect(refusedOn("win32", Object.create({ [TOKEN]: "" }))).toBe(false);
-    expect(refusedOn("win32", Object.assign(Object.create({ [TOKEN]: "" }), { anthropic_auth_token: "x" }))).toBe(true);
+  it("all variants blank in both sources proceeds", () => {
+    process.env[TOKEN] = " ";
+    expect(refusedOn("win32", Object.assign(Object.create({ anthropic_auth_token: "" }), { [TOKEN]: "	" }))).toBe(
+      false,
+    );
   });
 
   it("values convert like Node spawn: undefined dropped, null and numbers are text", () => {

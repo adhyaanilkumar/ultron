@@ -14,34 +14,62 @@ export interface PlanGuardOptions {
 }
 
 export interface AssertPlanAuthOptions extends PlanGuardOptions {
-  /** The session's SDK `options.env`, which replaces the subprocess env when given. */
+  /** The session's SDK `options.env`, which SDK 0.3.331 uses instead of process.env when given. */
   env?: unknown;
 }
 
-/** Env vars that bypass plan login and bill per call (spec section 5.3, decision 24). */
-const BILLING_VARS = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"] as const;
-
-function isSet(value: unknown): boolean {
-  return typeof value === "string" && value.trim() !== "";
-}
-
 /**
- * True when any entry of `env` named `name` is non-blank. On Windows env names are
- * case-insensitive (a child sees `anthropic_auth_token` as ANTHROPIC_AUTH_TOKEN), so every
- * case variant counts, and one non-blank variant is enough.
+ * Env vars that bypass plan login and bill per call (spec section 5.3, decisions 24 and 27).
+ * The one list of names: T21 appends CLAUDE_CODE_USE_BEDROCK and the others here.
  */
-function anySet(env: Record<string, unknown>, name: string, caseInsensitive: boolean): boolean {
-  if (!caseInsensitive) return isSet(env[name]);
-  const upper = name.toUpperCase();
-  return Object.keys(env).some((k) => k.toUpperCase() === upper && isSet(env[k]));
+export const PLAN_AUTH_VARS: readonly string[] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
+
+/** A value as a child receives it, like Node's spawn: undefined is dropped, anything else is `${value}`. */
+function childValue(value: unknown): string | undefined {
+  if (value === undefined) return undefined;
+  try {
+    return `${value as string}`;
+  } catch {
+    return "<unreadable>"; // fail closed: a value we cannot read counts as set
+  }
+}
+
+/** Every value per (folded) name that `for...in` sees on `env`, own and inherited keys alike, as Node copies env. */
+function layer(env: object, fold: (name: string) => string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const key in env) {
+    const name = fold(key);
+    const values = out.get(name) ?? [];
+    const v = childValue((env as Record<string, unknown>)[key]);
+    if (v !== undefined) values.push(v);
+    out.set(name, values);
+  }
+  return out;
 }
 
 /**
- * Throws PlanAuthError when ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN is set (non-blank)
- * in process.env or in the session's `options.env`, and allowApiKey is not true. A blank
- * value cannot bill, so it counts as unset. On win32 names match case-insensitively. The
- * message names the variables, never a value. Only `allowApiKey` and `env` are read; the
- * platform is always the host's and cannot be overridden by callers.
+ * The environment a session's child process can see, by name, with every candidate value:
+ * `process.env` overlaid by `options.env`. Values from both sources are kept (a blank in
+ * `options.env` never hides a set value in `process.env`), so the view is a superset of every way
+ * the child env can be built: SDK 0.3.331 `query()` uses `{...options.env}` instead of `process.env`
+ * when given (own keys only), a merge `{...process.env, ...env}` keeps both, and a direct
+ * `spawn(..., { env })` copies inherited keys too. On win32 names fold to upper case, since Windows
+ * env names are case-insensitive. A superset can only fail closed.
+ */
+export function effectiveChildEnv(sessionEnv: unknown, platform: NodeJS.Platform): Map<string, string[]> {
+  const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
+  const merged = layer(process.env, fold);
+  if ((typeof sessionEnv === "object" && sessionEnv !== null) || typeof sessionEnv === "function") {
+    for (const [name, values] of layer(sessionEnv, fold)) merged.set(name, [...(merged.get(name) ?? []), ...values]);
+  }
+  return merged;
+}
+
+/**
+ * Throws PlanAuthError when any PLAN_AUTH_VARS name is set (non-blank) in the effective child env
+ * (`process.env` overlaid by the session's `options.env`; see effectiveChildEnv), and allowApiKey is
+ * not true. A blank value cannot bill, so it counts as unset. The message names the variables, never a
+ * value. Only `allowApiKey` and `env` are read; the platform is always the host's.
  */
 export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
   assertPlanAuthOn(process.platform, { allowApiKey: opts.allowApiKey, env: opts.env });
@@ -53,11 +81,9 @@ export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
  */
 export function assertPlanAuthOn(platform: NodeJS.Platform, opts: AssertPlanAuthOptions = {}): void {
   if (opts.allowApiKey === true) return;
-  const env = opts.env;
-  const sessionEnv = typeof env === "object" && env !== null ? (env as Record<string, unknown>) : {};
-  const ci = platform === "win32";
-  const procEnv = process.env as Record<string, unknown>;
-  const set = BILLING_VARS.filter((v) => anySet(procEnv, v, ci) || anySet(sessionEnv, v, ci));
+  const env = effectiveChildEnv(opts.env, platform);
+  const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
+  const set = PLAN_AUTH_VARS.filter((v) => (env.get(fold(v)) ?? []).some((x) => x.trim() !== ""));
   if (set.length === 0) return;
   const one = set.length === 1;
   throw new PlanAuthError(
