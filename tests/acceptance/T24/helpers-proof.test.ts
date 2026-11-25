@@ -129,7 +129,7 @@ describe("T24 helpers: sandbox copy and child Vitest", () => {
     sb.cleanup();
     expect(existsSync(sb.dir)).toBe(false);
     expect(existsSync(join(REPO, "node_modules", "vitest", "package.json"))).toBe(true);
-  });
+  }, 120_000); // copies the whole tree; slow under full-suite load (round 1: over 5 s)
 
   it("a child Vitest run of the smoke test passes and itself writes nothing into the copy", async () => {
     const sb = makeSandbox();
