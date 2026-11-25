@@ -6,6 +6,7 @@ import {
   allowedToolsOf,
   type DriverEvent,
   disallowedToolsOf,
+  FakeDriver,
   mapResult,
   type QueryFn,
   runDeclared,
@@ -223,5 +224,58 @@ describe("cost per session (SDK totals are cumulative)", () => {
       .catch((x: unknown) => x);
     expect(e).toBeInstanceOf(SessionError);
     expect((e as SessionError).kind).toBe("UsageLimit");
+  });
+});
+
+describe("round 3", () => {
+  it("a later allowed rate_limit_event clears a rejection", async () => {
+    const events = await drain(
+      sdk([
+        { type: "rate_limit_event", rate_limit_info: { status: "rejected" }, session_id: "s" },
+        { type: "rate_limit_event", rate_limit_info: { status: "allowed" }, session_id: "s" },
+        { ...success, subtype: "error_during_execution", errors: ["boom"] },
+      ]),
+    );
+    const last = events.at(-1);
+    if (last?.type !== "result") throw new Error("no result");
+    expect(last.result.usageLimit).toBeUndefined();
+  });
+
+  it("shell names are filtered case-insensitively", () => {
+    const ir = {
+      ...structuredClone(prog.classes.Writer),
+      tools: ["Read", "bash", "BASH(*)", " powershell ", "KillShell"],
+    };
+    expect(allowedToolsOf(ir as never)).toEqual(["Read", "mcp__ultron__run"]);
+  });
+
+  it("FakeDriver can emit a usage-limit stop", async () => {
+    const dir = w.objectDir("Writer", "w1");
+    const d = new FakeDriver({ fixtures: { "Writer.summarize": [[{ usageLimit: true }]] } });
+    const e = await manager(d)
+      .call(summarize(dir))
+      .catch((x: unknown) => x);
+    expect((e as SessionError).kind).toBe("UsageLimit");
+    expect(d.requests).toHaveLength(1);
+  });
+
+  it("a timed-out command's signal is aborted", async () => {
+    vi.useFakeTimers();
+    let signal: AbortSignal | undefined;
+    const p = runDeclared(
+      {
+        commands: { test: "node --test" },
+        cwd: w.workspace,
+        runCommand: (req) => {
+          signal = req.signal;
+          return new Promise(() => {});
+        },
+        timeoutMs: MIN,
+      },
+      "test",
+    );
+    await vi.advanceTimersByTimeAsync(MIN + 1);
+    await p;
+    expect(signal?.aborted).toBe(true);
   });
 });
