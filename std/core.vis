@@ -1,0 +1,70 @@
+// std/core.vis: the Vision standard library types and classes the runtime itself uses (spec 3.3, 4, 5.1).
+// Implicitly imported by every module. Native methods are implemented in src/std/natives.ts.
+
+/// A gate's answer.
+enum Verdict { approve, changes, reject, sendBack }
+
+/// Error kinds the runtime raises (spec 4 Errors row). Must equal ERROR_KINDS in src/escalation/types.ts.
+enum ErrorKind {
+  ContractViolation,
+  MaxTurns,
+  Budget,
+  ApiError,
+  UsageLimit,
+  Stalled,
+  GuardViolation,
+  Rejected,
+  CommandFailed,
+  Raised
+}
+
+/// Any document. `ref<Doc>` names a doc file of any doc type.
+doc Doc { }
+
+/// What a gate decided about a subject.
+type Decision {
+  verdict: Verdict
+  /// The stage to send the work back to; set only for sendBack.
+  to?: text
+  comment: text
+}
+
+/// One `try` round: what the object did and the error it ended with.
+type EscalationRound {
+  round: number
+  did: text
+  error: text
+}
+
+/// The frontmatter of `.ultron/runs/<run>/escalations/E<n>.md` (spec 4 Escalation row).
+doc Escalation {
+  id: text
+  class: text
+  object: text
+  method: text
+  kind: ErrorKind
+  rounds: EscalationRound[]
+  lastErrors: text[]
+  links: text[]
+  /// The Jira issue key, once filed.
+  issue?: text
+}
+
+/// A gate approves (or not) a subject document. `await approval(s, by: g, ask: q)` calls g.approve.
+interface Gate {
+  approve(subject: ref<Doc>, ask?: text) -> Decision
+}
+
+/// Asks a person on the terminal: prints the subject and question, reads the verdict and comment on stdin,
+/// and writes a Decision doc. Quitting pauses the run (exit 75); `ultron resume` asks again.
+agent HumanGate implements Gate {
+  constructor(name?: text)
+  native approve(subject: ref<Doc>, ask?: text) -> Decision
+}
+
+/// Approves when the subject validates as its declared type, else `changes` with the errors.
+/// With `verdict` set, always answers that verdict.
+agent AutoGate implements Gate {
+  constructor(name?: text, verdict?: Verdict)
+  native approve(subject: ref<Doc>, ask?: text) -> Decision
+}
