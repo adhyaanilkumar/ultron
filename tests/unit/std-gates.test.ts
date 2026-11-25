@@ -113,6 +113,37 @@ describe("HumanGate", () => {
   });
 });
 
+describe("HumanGate: concurrent calls on one stdin", () => {
+  it("a quit pauses the current call and every queued call, without reading their answers", async () => {
+    const input = new PassThrough();
+    input.write("quit\napprove\nleft for later\n");
+    const t = await setup(input);
+    const g = await t.make("HumanGate", {}, "h");
+    const subject = "vis://W/w1/public/note.md";
+    const a = t.approve(g, { subject, ask: "A?" });
+    const b = t.approve(g, { subject, ask: "B?" });
+    const [ra, rb] = await Promise.allSettled([a, b]);
+    expect(ra.status === "rejected" && ra.reason instanceof GatePaused).toBe(true);
+    expect(rb.status === "rejected" && rb.reason instanceof GatePaused).toBe(true);
+    expect(t.out.text()).not.toContain("B?");
+    // The unread answer is still there for the next call (resume asks again).
+    expect(await t.approve(g, { subject, ask: "C?" })).toEqual({ verdict: "approve", comment: "left for later" });
+  });
+
+  it("an abort pauses the open call and the queued ones", async () => {
+    const ac = new AbortController();
+    const input = new PassThrough();
+    const t = await setup(input, ac.signal);
+    const g = await t.make("HumanGate", {}, "h");
+    const subject = "vis://W/w1/public/note.md";
+    const all = Promise.allSettled([t.approve(g, { subject }), t.approve(g, { subject }), t.approve(g, { subject })]);
+    await new Promise((r) => setTimeout(r, 20));
+    ac.abort();
+    const rs = await all;
+    for (const r of rs) expect(r.status === "rejected" && r.reason instanceof GatePaused).toBe(true);
+  });
+});
+
 describe("AutoGate", () => {
   it("does not approve the empty doc template even when the doc has no required fields", async () => {
     const t = await setup(scripted(""));
