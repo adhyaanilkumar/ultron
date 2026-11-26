@@ -809,6 +809,8 @@ function placesOf(v: ChildView, needHomes: "never" | "fallback" | "always"): Pla
  * child. CLI 2.1.331 reads one of two files: the legacy `<config home>/.config.json` when it is a non-empty
  * file, else `.claude.json` under `CLAUDE_CONFIG_DIR`, or under the home when no config dir is set (the config
  * home is then `<home>/.claude`). Both are returned wherever the child may look: a key in either is refused.
+ * The CLI also applies the top-level `env` block of that file to its own env, whatever the settings sources
+ * (measured); collectReasons judges it like a settings block (proposed 60 g).
  */
 function configFiles(p: Places): string[] {
   const files = new Set<string>();
@@ -1201,6 +1203,7 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
  * `blocks`: decision 60 (a). The `env` block of every settings source read above goes through judgeEnvBlock,
  * here and nowhere else, so the first check of every entry point and the spawn check judge it alike: its billing
  * names go to `bill`, the names that move the config to `unread`, and its other names off SAFE_ENV_NAMES here.
+ * The spawn check judges the `env` block of each config file it reads the same way (proposed 60 g).
  */
 function collectReasons(v: ChildView): Reasons {
   const { platform, env } = v;
@@ -1234,6 +1237,9 @@ function collectReasons(v: ChildView): Reasons {
     if (read.kind === "bad") unread.push(`${source} settings file ${file} (not UTF-8 JSON)`);
     if (read.kind === "json" && isJsonObject(read.value)) found.push([`${source} settings ${file}`, read.value]);
   }
+  // Proposed 60 (g): the `env` block of each config file, by the file's label. CLI 2.1.331 applies it like a user
+  // settings block, also with no settings source in use (measured).
+  const configBlocks: [label: string, env: unknown][] = [];
   if (atSpawn) {
     for (const file of configFiles(places)) {
       const read = readConfigFile(file);
@@ -1243,19 +1249,26 @@ function collectReasons(v: ChildView): Reasons {
       if (Object.hasOwn(read.value, "primaryApiKey") && read.value.primaryApiKey !== "") {
         bill.push(`primaryApiKey (config file ${file})`);
       }
+      configBlocks.push([`config file ${file}`, read.value.env]);
     }
     for (const dir of profileStores(places)) {
       if (holdsProfile(dir)) bill.push(`an Anthropic profile sign-in (profile store ${dir})`);
     }
   }
-  // The `env` block of every settings source that was read (decision 60): the one place a block is judged.
-  const envBlocks: string[] = [];
-  const blocks = new Map<string, string[]>();
+  // Every `env` block the child would apply, by the label of its source: the settings sources (decision 60), then
+  // the config files. The loop below is the one place a block is judged.
+  const envSources: [label: string, env: unknown][] = [];
   for (const [label, content] of found) {
     for (const key of helpersIn(content)) bill.push(`${key} (${label})`);
+    envSources.push([label, content.env]);
+  }
+  envSources.push(...configBlocks);
+  const envBlocks: string[] = [];
+  const blocks = new Map<string, string[]>();
+  for (const [label, block] of envSources) {
     // No block, or an `env` that is no record: it can name no variable, and the CLI refuses those settings.
-    if (!isJsonObject(content.env)) continue;
-    const verdict = judgeEnvBlock(platform, content.env);
+    if (!isJsonObject(block)) continue;
+    const verdict = judgeEnvBlock(platform, block);
     for (const name of verdict.billing) envBlocks.push(`${name} (env in ${label})`);
     // The CLI applies a settings env block to its own env after it has started. A block that sets a name the
     // check finds the child's config by would move that config to a place the check did not read.
@@ -1627,9 +1640,10 @@ function spawnView(
  * child would read (own and inherited keys, as Node's spawn copies them; cut at the first '=', folded on win32,
  * every candidate value), the settings flags in the real argv, and the files the child would load, read now:
  * the settings under its `CLAUDE_CONFIG_DIR` (the SDK's `claude-resume-*` copy on a resume) or its home, and
- * under its cwd, by the rules of decisions 24, 27 and 53-55; the CLI's config files (`.claude.json`, the legacy
- * `.config.json`) and the Anthropic profile store (decision 59 e, i; proposed j); and decision 58's allow list
- * again, on the argv before the SDK's own flags and on the SDK's own `extraArgs` (see SpawnContext). Throws
+ * under its cwd, by the rules of decisions 24, 27, 53-55 and 60; the CLI's config files (`.claude.json`, the
+ * legacy `.config.json`: their key and their `env` block) and the Anthropic profile store (decision 59 e, i;
+ * proposed j; proposed 60 g); and decision 58's allow list again, on the argv before the SDK's own flags and on
+ * the SDK's own `extraArgs` (see SpawnContext). Throws
  * PlanAuthError when the child could bill per call. Returns the request as it was checked, with an env that
  * holds only the names on SAFE_ENV_NAMES (decision 59 a, d): start the child with exactly that. `allowApiKey`
  * is the caller's to honour (it does not call this).
