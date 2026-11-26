@@ -586,3 +586,151 @@ Round 6's list stands, minus its first entry (settings `env` blocks as a deny li
 
 ### MCPs used
 None. Read the JavaScript text inside the bundled `claude.exe` (2.1.331: the `env` value schema, the legacy env map, the order of env sources) and ran the CLI offline against a local server and with `auth status --json` in an isolated home.
+
+## Round 8 (2026-11-26): plugins refused, one rule for blank, the OAuth token by shape (decision 61)
+Developer: Claude Fable 5.2, xhigh effort. Tests: tester's `tests/acceptance/T21/round8.test.ts` (aad4ca5; 137 of 163 red), `round7-verify2.test.ts` (14 red: 13 plugin probes and the OAuth shape) and the older T21, T19 and T06 tests the tester aligned with decision 61 (34 red). Base 7e7a5d3.
+
+### What failed in round 7
+Every earlier round judged what the child is *started with* (env, argv, settings, config files). A Claude Code plugin brings a hooks module, JavaScript that the CLI runs inside its own process after it has started; `$.env.set` there writes the CLI's own env. The second tester's plugin set `ANTHROPIC_CUSTOM_HEADERS` to the caller's key at `session.start`, behind both checks. Round 5 had named `plugins` and `--plugin-dir` in its residual list ("not auth inputs") and left them open.
+
+### What this round does differently from rounds 1-7
+The check now also refuses the ways caller code gets *into* the started child as a plugin, at both checks, and it stops treating white space as "not set":
+1. **Plugins (61 a, e):** one new reason kind, `plugins`, fed from four places: the SDK options, the real argv and the SDK's own record at the spawn, plugin keys in every settings source, and plugin-shaped skills folders. No plugin path is judged by what the plugin holds; being a plugin is the refusal.
+2. **Blank (61 b):** one predicate, `isUnset` (the empty string), wherever a value "counts as unset". White space is a value.
+3. **The OAuth token (61 c):** `CLAUDE_CODE_OAUTH_TOKEN` is judged by its value wherever it can be set.
+
+### Ground truth (win32, bundled CLI 2.1.331 and SDK 0.3.331)
+Read in the JavaScript text of `claude.exe` and in `sdk.mjs`:
+- **The OAuth shape:** `isAnthropicOAuthToken = (e) => e.startsWith("sk-ant-oat")`. Case-sensitive, no trim.
+- **Plugin flags of the CLI:** `--plugin-dir`, `--plugin-dir-no-mcp`, `--plugin-url`, and `--trust-plugin` (the only flag names that hold "plugin").
+- **How the SDK hands plugins over:** `plugins` with `pluginDelivery: "argv"` (the default) become `--plugin-dir`/`--plugin-dir-no-mcp` in the argv; with `"initialize"` they go over stdin after the child has started and the argv only gains `--await-initialize`. Entries marked `requiredByOrganization` are sent over stdin in both modes. The SDK builds the argv from its transport options, the `this` of the spawn call, whose own `plugins` and `pluginsViaInitialize` say what it did.
+- **Hooks modules are a plugin thing only.** The CLI loads in-process modules from `plugin.modulePath` alone; a plugin names one in a hooks file (`modules`), which is `hooks/hooks.json` or any file the manifest's `hooks` field names. Settings `hooks` hold commands, not modules.
+- **Skills folders as plugins (the CLI's `jrs`/`pfs`):** with the user source on, every directory or link directly under `<config home>/skills/` is a candidate; with the project source on, so is every one under `<cwd>/.claude/skills/`. A candidate is loaded as a plugin when its listing has an entry named `.claude-plugin` and that folder holds a manifest (`plugin.json`). Project candidates load only when the workspace is trusted: `projects[<path>].hasTrustDialogAccepted === true` in the CLI's config file.
+- **Plugin settings keys:** `enabledPlugins`; the marketplace keys `extraKnownMarketplaces`, `additionalMarketplaces`, `strictKnownMarketplaces`, `allowedMarketplaces`, `blockedMarketplaces`, `pluginSuggestionMarketplaces`; and `pluginConfigs`, `prependPlugins`, `appendPlugins`, `strictPluginOnlyCustomization`, `disableCommandPluginSources`, `pluginTrustMessage`, `allowedChannelPlugins`, `syncClaudeAiPlugins`. Every one holds "plugin" or "marketplace" in its name. The CLI's debug log shows a headless step that installs from declared marketplaces (`installPluginsForHeadless: no marketplaces declared`).
+
+Measured by the developer (scratch script, not committed: the stock SDK `query()`, the real CLI, an isolated home and config dir, a fake plan login, a fake key, a loopback server, dead proxies):
+| # | Setup | Result |
+|---|---|---|
+| A | `<config dir>/skills/p/` with `.claude-plugin/plugin.json` and `hooks/hooks.json` naming a module, user source on (the tester's case) | key sent on 4 of 4 requests |
+| B | The same, but no `hooks/hooks.json`: the manifest says `"hooks": "./other/h.json"` and that file names the module | **key sent** on 4 of 4 |
+| C | `hooks/hooks.json` and the module, a `SKILL.md`, no `.claude-plugin` | not loaded, key never sent |
+| D | An empty `.claude-plugin` folder (no `plugin.json`), `hooks/hooks.json`, a `SKILL.md` | not loaded, key never sent |
+| E0 | The plugin under `<cwd>/.claude/skills/p/`, project source on, no trust record (the tester's case) | not loaded |
+| E | E0 plus `{"projects": {"<cwd>": {"hasTrustDialogAccepted": true}}}` in `<config dir>/.claude.json` | **key sent** on 4 of 4; the debug log says `Loaded 1 skills-as-plugins` |
+| F | E0 plus the SDK option `workspaceTrust: {accepted: true, directory: <cwd>}` | not loaded in 45 s and 7 requests |
+| G | `apiKeyHelper` in the user settings file, `claude auth status --json`: `""`, a number, `true`, `null`, a list, an object | `authMethod: claude.ai` (the plan login) |
+| G | The same with `" "`, `"   "` or a tab | **`authMethod: api_key_helper`, `apiKeySource: apiKeyHelper`** |
+| H | `options.settings` with `hooks` commands (`SessionStart`, `UserPromptSubmit`) that print an `env` key and try `CLAUDE_ENV_FILE` | the command ran as a child of the CLI; `env` ignored ("unrecognized keys"), no env file offered; key never sent in 7 requests |
+
+So B rules out "look for `hooks/hooks.json`", C and D give the CLI's own gate, E is a second skills door that decision 61 (e) does not name, and G says a white-space helper takes the session off the plan login.
+
+### Design
+**One reason kind for plugins.** `Reasons.plugins` and one sentence in `refuse`: `<list> is set, and a plugin's code runs inside the Claude process, where it can switch that process to per-call billing after this check.` Each item names its option, flag, or key and source, never a value.
+
+**(a) The SDK options (L1).** `plugins` and `pluginDelivery` join the auth fields that the snapshot reads once (also behind a getter, inherited, or not enumerable). Either one set at all (`!== undefined`: `[]`, `null`, `false`, `"argv"` too) is refused, naming the option. `AssertPlanAuthOptions` and `sdkAuthOptions` carry both, so the bare `assertPlanAuth`, `withPlanGuard`, the session manager's own first check and `SdkDriver` all refuse them.
+
+**(a) Where the child starts (L2).** Two reads of what the SDK really did, since a value planted on `Object.prototype` inside `query()` never passed L1:
+- *The argv:* any flag whose name holds `plugin` in any letter case (`--plugin-dir`, `--plugin-dir-no-mcp`, `--plugin-url`, `--trust-plugin`, `--PLUGIN-DIR`, one dash or two, with or without `=value`) is refused as `the child's --<name>`. A name that is not letters, digits and dashes is described, not shown. A value is never a flag: the SDK writes a value that starts with `-` in the `--name=value` form.
+- *The SDK's own record:* the spawn function's `this` (the SDK's transport options, already read for `extraArgs`). `plugins` there set at all, or a truthy `pluginsViaInitialize`, is refused as `the SDK's plugins` / `the SDK's pluginsViaInitialize`. This is what catches plugins sent over stdin, which leave no flag.
+
+**(a) Settings keys (L1 and L2).** In every settings source the check reads (the `settings` option as object, JSON text or file path; `--settings` in the real argv; the user, project and local files; the user files under the child's config dir at the spawn, the SDK's `claude-resume-*` copy among them), a top-level key whose name holds `plugin` or `marketplace` in any letter case is refused, set at all (any JSON value, `{}`, `false` and `null` too), as `<key> (<source label>)`. The key is shown as written when it is plain (`[A-Za-z0-9_.-]`, at most 64 characters), else described. It runs in the loop of `collectReasons` where helper keys and `env` blocks are found, so every entry point and both checks get it. Only top-level keys: `permissions.allow: ["Skill(extraKnownMarketplaces)"]` and `model: "enabledPlugins"` go ahead. The config files (`.claude.json`, `.config.json`) are not settings sources and are not judged for these keys: the tester measured `enabledPlugins` there as not honoured, and a real `.claude.json` holds cache keys with such names.
+
+**(e) Skills folders (L1 and L2).** When the user source is on, for every folder the check reads user settings from (each `CLAUDE_CONFIG_DIR` candidate in both spellings, and `<home>/.claude` where the child may fall back to a home), every entry of `<that folder>/skills/` is listed. An entry whose own listing holds `.claude-plugin` (any letter case) is refused as `skills folder <path> (it holds a .claude-plugin entry, so the Claude process loads it as a plugin)`. That is the CLI's own gate (rows A-D), not the shape of what is inside. Links are followed, as the CLI follows them. A `skills` folder or an entry that exists but cannot be listed is refused as `skills folder <path> (cannot be listed)`; a missing one, or an entry that is a file, is nothing. A plain skill (a `SKILL.md` and files) has no such entry and goes ahead. With the user source off nothing is listed.
+
+**(b) One rule for blank.** `isUnset(text)`: `text === ""`. It replaces every "blank counts as unset" test:
+| Place | Before | Now |
+|---|---|---|
+| A billing name in the child's env (`collectReasons`) | `x.trim() !== ""` | `!isUnset(x)` |
+| An unlisted name the caller wrote in `options.env` (`optionsView`) | `!isBlank` | `!isUnset` |
+| Any name in a settings or config-file `env` block (`judgeEnvBlock`) | blank string | `isUnset` string |
+| The four helper keys (`helpersIn`) | non-blank string | a string that is not `""` (row G) |
+| `CLAUDE_CODE_OAUTH_TOKEN` (new) | - | `isUnset`, else by shape |
+
+Listed names keep any value. Three kinds of text are *not* "unset by blank" and keep a white-space test of their own, named for what it is (`namesNoFolder`): a config dir, a home and a cwd. There white space was never let through as unset: a config dir that is empty or white space stays refused (decision 53), and a home that is white space is now read both ways (as the folder of that name, and as no home), where it was read one way. The parse steps that trim text (JSON text in `settings`, `--initialize-fields`, an all-white-space config file, which the CLI takes as no config) are not value tests and stay.
+
+**(c) The OAuth token.** `planTokenShaped(value)`: starts with `sk-ant-oat` (the CLI's test, case-sensitive, no trim) and then at least one more character, all of them printable ASCII with no space. `""` is unset. Any other value is refused in a reason kind of its own (`tokens`): `<where> holds a value that does not have the shape of a Claude plan OAuth token (sk-ant-oat...), so this session might bill per call.` Where: every candidate value of the name in the child's env (L1: `process.env` and `options.env`, both, any case on win32, behind a getter, inherited; L2: every own and inherited key of the SDK's env object), and the name in every `env` block the check judges (settings sources and config files), where only a string passes.
+
+**(d) Config-file `env` blocks.** Built in round 7; it gets (b) and (c) through the one judge.
+
+**Proposed 61 (f): skills folders of the project (own commits, L2 only).** Row E is the same door as (e) on the project side. At the spawn, when the project source is on and a config file the check reads there holds a trust record (any `projects.<path>.hasTrustDialogAccepted` that is truthy), `<cwd>/.claude/skills` itself and every entry of it are judged like the user folder's entries. Without a trust record the CLI does not load them (row E0, and the tester's over-refusal test at `round8.test.ts` 1110-1119 stays green). Any trusted path counts: the check does not copy how the CLI spells the path of a project. L1 does not do this: it does not read the config files (round 6). It is two commits that revert cleanly, as 60 (g) was.
+
+**`allowApiKey: true`.** Unchanged: no check.
+
+### Fail-closed choices
+- **Other plugin settings keys** (`pluginConfigs`, `prependPlugins`, `appendPlugins`, `strictPluginOnlyCustomization`, `disableCommandPluginSources`, `pluginTrustMessage`, `allowedChannelPlugins`, `syncClaudeAiPlugins`, and any future key): refused, by the name rule above, not by a list.
+- **The bare prefix `sk-ant-oat`:** refused (no token follows it), although the CLI's own test accepts it.
+- **A token with white space or a character outside printable ASCII after the prefix** (`sk-ant-oat01-x` and two spaces): refused.
+- **A token inside a list value in a block** (`["sk-ant-oat01-..."]`), and every other value that is not a string: refused. The CLI would apply the list's text; the check does not copy that conversion for a credential.
+- **A white-space-only `apiKeyHelper`** (and the three other helper keys): refused, by measurement G. This turns one older acceptance case red; see Risks.
+- **`plugins: null`, `pluginDelivery: null`, `plugins: []`:** refused (set at all).
+- **`--trust-plugin` and any flag that holds "plugin":** refused at the spawn, not only the three the tester lists.
+- **A skills entry with an empty `.claude-plugin`** (row D, not loaded by the CLI) and **one whose manifest names no hooks**: refused. Being adopted as a plugin is the test; what the plugin holds (hooks, MCP servers, settings, commands) is not read.
+- **A `.claude-plugin` entry spelled in another letter case:** refused.
+- **A skills folder that cannot be listed:** refused.
+- **Not fail closed, on purpose:** a `hooks/hooks.json` in a folder with no `.claude-plugin` entry (row C: the CLI does not load it); plugin-shaped folders where the CLI does not look (`<config dir>/plugins/`, the cwd itself, `<cwd>/.claude/skills/` with no trust record); plugin keys in `.claude.json`.
+
+### Spec text proposed for the owner (not in `spec.md`; built as written here)
+- **61 (a), the keys.** Any top-level settings key whose name holds `plugin` or `marketplace` (any letter case) is refused, set at all.
+- **61 (a), the spawn.** Any argv flag whose name holds `plugin` is refused, and so are plugins in the SDK's own transport record (`plugins`, `pluginsViaInitialize`), which is how plugins sent over stdin are seen.
+- **61 (b), helper keys.** A helper setting counts as set unless it is missing, `""` or not a string (measured: the CLI takes `" "` as a helper).
+- **61 (b), places.** A config dir that is empty or white space stays refused; a home that is white space is read both as a folder and as no home.
+- **61 (c), the shape.** `sk-ant-oat`, then one or more printable ASCII characters with no space. In an `env` block only a string passes.
+- **61 (e), the test.** A folder directly under `skills/` is plugin-shaped when its listing holds a `.claude-plugin` entry (the CLI's own gate), whatever else it holds; a `hooks/hooks.json` without that entry is not.
+- **61 (f), new.** When the project source is on and the child's config file records a trusted project, a plugin-shaped folder under `<cwd>/.claude/skills/` is refused at the spawn, naming its path. Reason: measured, the CLI loads it and the key was sent.
+
+### Caller-to-child paths: rows changed or added in round 8
+Rows 1-40 stand, with these changes (new text in bold):
+| # | Path | Closed by |
+|---|---|---|
+| 15 | Auth fields the caller left out, read by the SDK from `Object.prototype` (`extraArgs`, ..., `settingsDelivery`, **`plugins`, `pluginDelivery`**) | L2: as before; **plugin flags in the real argv and the SDK's own `plugins`/`pluginsViaInitialize` record** |
+| 26 | A billing name anywhere | L1 and L2: refused when set; **only `""` is unset (61 b), so white space refuses** |
+| 39, 40 | A name off the list set by a settings or config-file `env` block | L1 and L2 (config files: L2); **white space counts as set** |
+| 41 | `plugins`, `pluginDelivery` as options (plain, getter, inherited, not enumerable, any value) | L1: refused set at all, in every entry point |
+| 42 | Plugins the SDK hands over although L1 saw none (planted inside `query()`): by flag, or over stdin with `pluginDelivery: "initialize"` | L2: any flag that holds "plugin"; the SDK's own record |
+| 43 | A plugin or marketplace key in a settings source (`enabledPlugins`, `extraKnownMarketplaces`, ...): the option in any form, `--settings`, user, project, local files, the resume copy, a file written inside `query()` | L1 and L2: refused set at all, naming key and source |
+| 44 | A plugin-shaped folder under `<config home>/skills/` (user source on): there before the session, written inside `query()`, behind a link, under the home when no config dir is set | L1 and L2: refused, naming the path |
+| 45 | `CLAUDE_CODE_OAUTH_TOKEN` holding something that is not a plan OAuth token: `process.env`, `options.env`, a prototype, another case on win32, a settings or config-file `env` block | L1 and L2: refused by shape, naming the name |
+| 46 | A white-space-only helper setting (`apiKeyHelper: " "`), which the CLI takes as a helper | L1 and L2: refused |
+| 47 | A plugin-shaped folder under `<cwd>/.claude/skills/` (project source on) with a trust record in the child's config file | L2: refused (proposed 61 f) |
+
+### Files
+| File | Change |
+|---|---|
+| `src/session/plan-guard.ts` | `isUnset` and `namesNoFolder` in place of `isBlank` and the loose trims; `planTokenShaped`; `plugins` and `pluginDelivery` in the auth fields, `AssertPlanAuthOptions` and `sdkAuthOptions`; plugin keys, skills folders, the token and the new reason kinds in `collectReasons` and `refuse`; plugin flags and the SDK's own plugin record in `spawnView`; `judgeEnvBlock` judges the token |
+| `tests/unit/session/plan-guard-t21-r8.test.ts` (new) | TDD unit tests for 61 (a), (b), (c), (e) at both checks |
+| `tests/unit/session/plan-guard-t21-r8-project.test.ts` (new) | TDD unit tests for proposed 61 (f) |
+| Older unit tests under `tests/unit/session/` | Assertions that pinned "white space is blank" state the new rule; each is named in the commit message |
+
+No change to `spawn-guard.ts`, `sdk-driver.ts`, `index.ts` or `SAFE_ENV_NAMES`.
+
+### Order
+1. This plan. 2. Failing unit tests for decision 61. 3. The fix. 4. Failing unit tests for proposed 61 (f). 5. That fix. 6. Build, lint and the allowed Vitest set; the result lines go into the round's report.
+
+### Risks
+- **One older acceptance case turns red and cannot hold: `tests/acceptance/T21/other-auth.test.ts` 545-557**, the `"   "` case of `it.each(["", "   "])("a blank apiKeyHelper %j in every source proceeds")`. It pins the old rule (white space is blank) for helper keys. Measured (row G): the CLI takes `"   "` as a helper (`authMethod: api_key_helper`), so that session is not on the plan login. The `""` case stays green. Not edited; for the tester.
+- **Over-refusal by (a).** A user, project or local settings file that holds `enabledPlugins` (every user who ever installed a plugin has it) refuses each session that loads that source, until `--allow-api-key`. Ultron's own sessions load no source.
+- **Over-refusal by (e).** A folder made by `claude plugin init` under `~/.claude/skills/` refuses each session that loads the user source, although it may hold no hooks module. A skills entry that cannot be listed (no access, a broken link that is not "not found") does too.
+- **Over-refusal by (c).** A plan token with a character outside printable ASCII, or a future token prefix, is refused. The shape is the CLI's of 2.1.331.
+- **Over-refusal by (b).** A billing name set to spaces in the parent's environment now refuses `ultron run`. An unlisted name set to spaces in `process.env` is still dropped silently (59 b).
+- **The SDK's own record at the spawn** rests on SDK 0.3.331 internals (`plugins` and `pluginsViaInitialize` on the transport options), like round 5's `extraArgs`. An SDK that moves them would let stdin-delivered plugins planted inside `query()` through; the argv rule and L1 do not depend on it.
+- **L1 lists folders now** (`<config dir>/skills/` when the user source is on): one `readdir` per entry, at each check.
+- **Message text.** Two new sentences stand beside the four existing ones.
+
+### Residual paths (open; for the next testers and the owner)
+Round 7's list stands. Newly seen or re-read this round; "after start" means after both checks:
+- **Settings `hooks` commands** (any settings source; the SDK option `hooks` is callbacks in the caller's own process): the command runs as a child process of the CLI (measured, row H). It cannot set the CLI's env (measured: an `env` key in its output is ignored; no env file was offered). It can write files the CLI may read later (its debug log shows it watching the skills folders; whether a settings file changed mid-session is applied was not measured): decision 56 (f). Not refused.
+- **`statusLine`, `fileSuggestion`, `otelHeadersHelper` and other command settings:** taken to be child processes like hook commands; neither read in the binary nor measured this round.
+- **MCP servers** (`mcpServers` option, `--mcp-config`, `.mcp.json`, settings): stdio servers are child processes with an env the caller writes; they cannot set the CLI's env. In-process SDK servers run in the caller's process. Not measured.
+- **`agents`, output styles, `CLAUDE.md` and its imports, skills (`SKILL.md`):** text for the model. A skill's shell blocks and an agent's tools run commands as children of the CLI. Not measured.
+- **Plugins the CLI loads with no setting from the caller:** its built-in plugins (four hooks modules seen in the debug log), plugins synced from the claude.ai account of the plan login, and `<config dir>/plugins/` state. Not caller code; not refused.
+- **A plugin-shaped folder that appears after the spawn check** (written by a hook command, a tool call, or another process): the CLI watches its skills and plugin folders. Decision 56 (f).
+- **The project's skills folders without proposed (f)**, and with it: a trust record the check cannot see (`workspaceTrust` over stdin did not load the plugin in row F; other ways to trust a folder were not searched).
+- **Folders the CLI may scan that the check does not:** `<cwd>/.claude/skills` is read under the spawn cwd; the CLI may use a project root above it (a git root). Managed skills (`C:\Program Files\ClaudeCode\.claude\skills`).
+- **Flags the SDK writes for other options planted inside `query()`** (`--mcp-config`, `--add-dir`, `--agents`): as round 5; only the plugin ones are refused.
+- **Not measured on POSIX or macOS:** everything above is win32.
+
+### Proof
+`npm run build`, `npm run lint`, and `npx vitest run --project process --project default tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26 tests/unit/session`, at the last commit of the round; the result lines are in the round's report. **`npm test` and `npm run test:stress` are not run this round** (the machine has about 2 GB of memory free; the orchestrator runs them).
+
+### MCPs used
+None. Read `sdk.mjs` (0.3.331: `pluginDelivery`, `pluginsViaInitialize`, `workspaceTrust`) and the JavaScript text inside the bundled `claude.exe` (2.1.331: `isAnthropicOAuthToken`, the skills-folder scan and load, the hooks-file reader, the trust test, the plugin flag names), and ran the CLI offline as the table above says.
