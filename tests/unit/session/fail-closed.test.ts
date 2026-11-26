@@ -93,7 +93,9 @@ describe("FakeDriver fail-closed hooks", () => {
 describe("Max-plan guard reads options.env", () => {
   it("assertPlanAuth refuses a key in the given env, unless allowApiKey", () => {
     expect(() => assertPlanAuth({ env: { [KEY]: "k" } })).toThrow(PlanAuthError);
-    expect(() => assertPlanAuth({ env: { [KEY]: " " } })).not.toThrow();
+    // T21 round 8 (decision 61 b): only "" is unset; a key of white space counts as set (was "not refused").
+    expect(() => assertPlanAuth({ env: { [KEY]: "" } })).not.toThrow();
+    expect(() => assertPlanAuth({ env: { [KEY]: " " } })).toThrow(PlanAuthError);
     expect(() => assertPlanAuth({ env: { [KEY]: "k" }, allowApiKey: true })).not.toThrow();
   });
 

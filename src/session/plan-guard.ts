@@ -1,6 +1,6 @@
 // Max-plan guard (spec section 5.3, owner 2026-11-24): never bill per call by accident.
 import { execFileSync } from "node:child_process";
-import { readFileSync, realpathSync, statSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve, win32 } from "node:path";
 import type { AgentDriver, DriverEvent, SessionRequest } from "./types.js";
@@ -40,6 +40,10 @@ export interface AssertPlanAuthOptions extends PlanGuardOptions {
   managedSettings?: unknown;
   /** The session's SDK `options.hostSpawn`; set (not `undefined`, not `null`) is refused (decision 59 f). */
   hostSpawn?: unknown;
+  /** The session's SDK `options.plugins`; set at all is refused (decision 61 a). */
+  plugins?: unknown;
+  /** The session's SDK `options.pluginDelivery`; set at all is refused, `"argv"` too (decision 61 a). */
+  pluginDelivery?: unknown;
 }
 
 /**
@@ -77,6 +81,40 @@ const HELPER_KEYS: readonly string[] = Object.freeze([
 ]);
 const ALL_SOURCES: readonly unknown[] = ["user", "project", "local"];
 const BOM = String.fromCodePoint(0xfeff);
+
+/**
+ * Decision 61 (b), the one rule for "unset": only the empty string (a missing name has no value to ask about).
+ * White space is a value, which the CLI applies as text. Every place that lets a value through because it is
+ * not set asks this and nothing else: billing names, unlisted names, `env` blocks, helper settings, the OAuth
+ * token.
+ */
+const isUnset = (text: string): boolean => text === "";
+
+/**
+ * True for text that names no folder: empty, or white space only. Asked of places only (a config dir, a home, a
+ * cwd), and never to let one through as unset: such a config dir is refused (decision 53), such a home is read
+ * every way the child may take it, and such a `cwd` option is this process's cwd, which the child is then
+ * started in.
+ */
+const namesNoFolder = (text: string): boolean => text.trim() === "";
+
+const OAUTH_TOKEN = "CLAUDE_CODE_OAUTH_TOKEN";
+/** CLI 2.1.331: `isAnthropicOAuthToken = (e) => e.startsWith("sk-ant-oat")`. Case-sensitive, no trim. */
+const PLAN_TOKEN_PREFIX = "sk-ant-oat";
+
+/**
+ * Decision 61 (c): true when `value` has the shape of a plan OAuth token: the CLI's own prefix, then at least
+ * one more character, each of them printable ASCII and no space. Fail closed: the bare prefix, and a value with
+ * white space or any other character after it, are not tokens, although the CLI's prefix test takes them.
+ */
+function planTokenShaped(value: string): boolean {
+  if (!value.startsWith(PLAN_TOKEN_PREFIX) || value.length === PLAN_TOKEN_PREFIX.length) return false;
+  for (let i = PLAN_TOKEN_PREFIX.length; i < value.length; i++) {
+    const c = value.charCodeAt(i);
+    if (c <= 0x20 || c >= 0x7f) return false;
+  }
+  return true;
+}
 
 /** A value as a child receives it, like Node's spawn: undefined is dropped, anything else is `${value}`. */
 function childValue(value: unknown): string | undefined {
@@ -131,12 +169,83 @@ export function effectiveChildEnv(sessionEnv: unknown, platform: NodeJS.Platform
   return merged;
 }
 
-/** The helper keys (HELPER_KEYS) that `settings` holds as non-blank strings. */
+/** The helper key that alone takes a session off the plan login; see helpersIn. */
+const KEY_HELPER = "apiKeyHelper";
+
+/**
+ * The helper keys (HELPER_KEYS) that `settings` holds as text that is set.
+ * `apiKeyHelper` follows decision 61 (b): any string but "". Measured with CLI 2.1.331: a helper of white space
+ * only is taken as a helper (`authMethod: api_key_helper`), while "" and a value that is not text leave the plan
+ * login in use.
+ * The three cloud helpers (decision 55 d) keep the older test, where a string of white space is no helper: the
+ * acceptance suite pins it (`tests/acceptance/T21/round3.test.ts`, "blank proceeds"), nothing measured says the
+ * CLI takes white space there as a helper, and the CLI runs them only under a cloud provider flag, which refuses
+ * the session by itself. This is the one place where white space still counts as unset.
+ */
 function helpersIn(settings: Record<string, unknown>): string[] {
   return HELPER_KEYS.filter((k) => {
     const v = settings[k];
-    return typeof v === "string" && v.trim() !== "";
+    if (typeof v !== "string") return false;
+    return k === KEY_HELPER ? !isUnset(v) : v.trim() !== "";
   });
+}
+
+/** Decision 61 (a): a settings key is a plugin key when its name holds one of these words, in any letter case. */
+const PLUGIN_KEY = /plugin|marketplace/i;
+/** A settings key a refusal shows as written; any other is described, so nothing hidden in a key is shown. */
+const PLAIN_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
+
+/**
+ * Decision 61 (a): the plugin and marketplace keys at the top level of `settings`, as a refusal shows them.
+ * Set at all counts, whatever the value. The rule is the name, not a list: CLI 2.1.331 knows `enabledPlugins`,
+ * six marketplace keys and eight more plugin keys, and every one holds "plugin" or "marketplace".
+ */
+function pluginKeysIn(settings: Record<string, unknown>): string[] {
+  const out = new Set<string>();
+  for (const key of Object.keys(settings)) {
+    if (!PLUGIN_KEY.test(key)) continue;
+    out.add(PLAIN_KEY.test(key) ? key : "a plugin or marketplace key whose name is not plain text");
+  }
+  return [...out];
+}
+
+/** The names in a folder, "none" (no such path, or not a folder) or "unreadable". A link is followed. */
+function listFolder(dir: string): string[] | "none" | "unreadable" {
+  try {
+    return readdirSync(dir);
+  } catch (e) {
+    const code = (e as NodeJS.ErrnoException).code;
+    return code === "ENOENT" || code === "ENOTDIR" ? "none" : "unreadable";
+  }
+}
+
+/** The entry that makes CLI 2.1.331 take a folder under `skills/` as a plugin. */
+const PLUGIN_MARK = ".claude-plugin";
+
+/**
+ * Decision 61 (e): the folders directly under `skillsDir` that the CLI would load as plugins, as a refusal
+ * names them. CLI 2.1.331 takes every directory or link there as a candidate and loads one as a plugin when its
+ * listing holds an entry named `.claude-plugin` (and a manifest in it): then it runs the hooks module that the
+ * plugin's `hooks/hooks.json`, or any hooks file its manifest names, lists under `modules` (measured: a
+ * manifest that names the hooks file elsewhere is loaded too, and a hooks file without the entry is not). So the
+ * entry is the test, in any letter case, whatever else the folder holds. A plain skill has no such entry. A
+ * folder that exists but cannot be listed is refused; a missing one, or a file, is nothing.
+ */
+function pluginFolders(skillsDir: string): string[] {
+  const top = listFolder(skillsDir);
+  if (top === "none") return [];
+  if (top === "unreadable") return [`skills folder ${skillsDir} (cannot be listed)`];
+  const out: string[] = [];
+  for (const name of top) {
+    const folder = join(skillsDir, name);
+    const names = listFolder(folder);
+    if (names === "none") continue;
+    if (names === "unreadable") out.push(`skills folder ${folder} (cannot be listed)`);
+    else if (names.some((n) => n.toLowerCase() === PLUGIN_MARK)) {
+      out.push(`skills folder ${folder} (it holds a ${PLUGIN_MARK} entry, so the Claude process loads it as a plugin)`);
+    }
+  }
+  return out;
 }
 
 /** A JSON object (not an array, not null), as a settings source must be. */
@@ -202,7 +311,8 @@ function pause(ms: number): void {
 
 /**
  * One of the CLI's config files (`.claude.json`, the legacy `.config.json`) as the check reads it (decision
- * 59 e): missing, empty (no bytes, or only white space: the CLI takes that as no config), UTF-8 JSON, or bad.
+ * 59 e): missing, empty (no bytes, or only white space: the CLI takes that as no config; this is the text of the
+ * whole file, not a value, so decision 61 b does not touch it), UTF-8 JSON, or bad.
  * Every running CLI rewrites this file, through a temp file and a rename, and in place when the rename fails, so
  * a reader can catch it half written or locked: a bad read is tried again before it counts.
  */
@@ -244,7 +354,8 @@ function resolveSettings(s: unknown, cwd: string, platform: NodeJS.Platform): Re
   if (typeof s === "string") {
     const inline = parseJson(s.trim());
     if (isJsonObject(inline)) return inline;
-    if (s.trim() === "" || driveRelative(platform, s.trim())) return undefined;
+    // Text that is empty or white space names no file (it is not "unset": the option is refused as unreadable).
+    if (namesNoFolder(s) || driveRelative(platform, s.trim())) return undefined;
     const file = readSettingsFile(resolve(cwd, s));
     return file.kind === "json" && isJsonObject(file.value) ? file.value : undefined;
   }
@@ -567,8 +678,8 @@ function envEntries(env: object): EnvEntry[] {
  * the name as written (the part before '=') with the value the child would read. Several entries for one name
  * (two spellings on win32, or a key with '=' beside the plain one) give one: an own key wins over an inherited
  * one, then the first key in sort order, which is the one Node's spawn keeps on win32. Unlisted and nameless
- * entries are left out, and so are billing names (a set one refuses the session; a blank one counts as unset,
- * decision 59 h). The record has no prototype and is frozen.
+ * entries are left out, and so are billing names (a set one refuses the session; an empty one counts as unset,
+ * decisions 59 h and 61 b). The record has no prototype and is frozen.
  */
 function listedEnv(platform: NodeJS.Platform, entries: readonly EnvEntry[]): Readonly<Record<string, string>> {
   const fold = folder(platform);
@@ -606,6 +717,8 @@ interface ChildView {
   bill: string[];
   /** Parts the check cannot fully read, found while the view was built. */
   unread: string[];
+  /** Decision 61 (a): plugins found while the view was built (an option, a flag, the SDK's own record). */
+  plugins: string[];
   /** Each `--settings` value the child gets: its name in a refusal, its name as a settings source, the value. */
   flagSettings: [name: string, source: string, value: unknown][];
   /** The settings sources the child loads (all three when they could not be read). */
@@ -646,7 +759,6 @@ function gitRootOf(dir: string): string | undefined {
 }
 
 const CONFIG_DIR = "CLAUDE_CONFIG_DIR";
-const isBlank = (text: string): boolean => text.trim() === "";
 
 /**
  * The env names the check finds the child's config by: the config dir, the homes, and the three names that move
@@ -671,12 +783,14 @@ const BLOCK_BILLING_NAMES: readonly string[] = Object.freeze([...PLAN_AUTH_VARS,
 
 /** What one settings `env` block sets that refuses a session; see judgeEnvBlock. */
 interface BlockVerdict {
-  /** Billing names with a value that is not blank, as BLOCK_BILLING_NAMES spells them. */
+  /** Billing names that are set (decision 61 b: any value but ""), as BLOCK_BILLING_NAMES spells them. */
   billing: string[];
   /** The PLACE_NAMES the block sets at all, as that list spells them. */
   places: string[];
-  /** Every other name that is not on SAFE_ENV_NAMES and has a value that is not blank, as a refusal shows it. */
+  /** Every other name that is not on SAFE_ENV_NAMES and is set, as a refusal shows it. */
   unlisted: string[];
+  /** Decision 61 (c): true when the block sets the OAuth token name to anything but "" or a token-shaped string. */
+  token: boolean;
 }
 
 /**
@@ -684,21 +798,24 @@ interface BlockVerdict {
  * such a block to its own env after it has started, so the check can leave nothing out of it: a name that may
  * not be set refuses the session. Each key of the block is one name, matched whole (win32 folds case, as
  * sortName does):
- * - a billing name, or the managed-settings path, with a value that is not blank keeps the billing refusal (60 c);
- * - a name the check finds the child's config by (PLACE_NAMES) is refused when set at all, blank too, whether it
+ * - a billing name, or the managed-settings path, that is set keeps the billing refusal (60 c);
+ * - a name the check finds the child's config by (PLACE_NAMES) is refused when set at all, "" too, whether it
  *   is on the list or not (round 6);
- * - a name on SAFE_ENV_NAMES goes ahead;
- * - any other name with a value that is not blank is refused (60 a). An empty key and a key that holds '=' are
- *   never on the list (CLI 2.1.331 does not apply them; refused all the same).
- * Blank (60 b) is a string that is empty or all white space. Every other JSON value counts as set: the CLI
- * applies the text of a list, a number or a boolean, and may apply or skip an object or null (fail closed).
+ * - the OAuth token name passes only as "" or a string with the shape of a plan token (decision 61 c): the CLI
+ *   would apply the text of any other JSON value, and the check does not copy that conversion for a credential;
+ * - any other name on SAFE_ENV_NAMES goes ahead, with any value;
+ * - any other name that is set is refused (60 a). An empty key and a key that holds '=' are never on the list
+ *   (CLI 2.1.331 does not apply them; refused all the same).
+ * Unset (60 b as decision 61 b rewrote it) is the empty string alone: white space is a value. Every other JSON
+ * value counts as set: the CLI applies the text of a list, a number or a boolean, and may apply or skip an
+ * object or null (fail closed).
  */
 function judgeEnvBlock(platform: NodeJS.Platform, block: Record<string, unknown>): BlockVerdict {
   const fold = folder(platform);
   const keys = Object.keys(block);
   const isSet = (key: string): boolean => {
     const value = block[key];
-    return !(typeof value === "string" && isBlank(value));
+    return !(typeof value === "string" && isUnset(value));
   };
   /** The keys that spell `name`: one on POSIX, any case of it on win32. */
   const keysFor = (name: string): string[] => keys.filter((key) => fold(key) === fold(name));
@@ -706,7 +823,11 @@ function judgeEnvBlock(platform: NodeJS.Platform, block: Record<string, unknown>
   const places = PLACE_NAMES.filter((name) => keysFor(name).length > 0);
   const judged = new Set([...BLOCK_BILLING_NAMES, ...PLACE_NAMES].flatMap(keysFor));
   const unlisted = keys.filter((key) => !judged.has(key) && isSet(key) && sortName(platform, key) !== "listed");
-  return { billing, places, unlisted: [...new Set(unlisted.map(shownEnvName))] };
+  const token = keysFor(OAUTH_TOKEN).some((key) => {
+    const value = block[key];
+    return !(typeof value === "string" && (isUnset(value) || planTokenShaped(value)));
+  });
+  return { billing, places, unlisted: [...new Set(unlisted.map(shownEnvName))], token };
 }
 
 /**
@@ -742,9 +863,9 @@ const CUT_NOTE = "a part of it ends in a dot or a blank, which Windows may cut, 
 
 /** Where the child keeps its config, as the check resolves it. */
 interface Places {
-  /** The config dirs the child may use (every non-blank `CLAUDE_CONFIG_DIR` candidate), absolute. */
+  /** The config dirs the child may use (every `CLAUDE_CONFIG_DIR` candidate that names a folder), absolute. */
   conf: string[];
-  /** True when the child may use its home instead: no config dir in its env, or a blank one. */
+  /** True when the child may use its home instead: no config dir in its env, or one that names no folder. */
   fallback: boolean;
   /** The homes the child may resolve, absolute. Empty unless asked for. */
   homes: string[];
@@ -777,7 +898,7 @@ function placesOf(v: ChildView, needHomes: "never" | "fallback" | "always"): Pla
   const named = v.env.get(fold(CONFIG_DIR)) ?? [];
   const conf = new Set<string>();
   for (const d of named) {
-    if (isBlank(d)) continue; // refused by collectReasons (decision 53)
+    if (namesNoFolder(d)) continue; // refused by collectReasons (decision 53)
     if (driveRelative(v.platform, d)) {
       problems.push(`${CONFIG_DIR} (a drive-relative path)`);
       continue;
@@ -787,7 +908,8 @@ function placesOf(v: ChildView, needHomes: "never" | "fallback" | "always"): Pla
   }
   // `child` is the env the child really gets (spawn check); the candidates are a superset of it.
   const own = v.child?.get(fold(CONFIG_DIR));
-  const fallback = named.length === 0 || named.some(isBlank) || (v.child !== undefined && (own ?? []).every(isBlank));
+  const fallback =
+    named.length === 0 || named.some(namesNoFolder) || (v.child !== undefined && (own ?? []).every(namesNoFolder));
   const homes = new Set<string>();
   const trimmedHomes = new Set<string>();
   if (needHomes === "always" || (needHomes === "fallback" && fallback)) {
@@ -798,7 +920,8 @@ function placesOf(v: ChildView, needHomes: "never" | "fallback" | "always"): Pla
       }
       if (cutByWindows(v.platform, resolve(v.cwd, h.value))) problems.push(`${h.name} (${CUT_NOTE})`);
       for (const form of spellings(h.value)) homes.add(resolve(v.cwd, form));
-      if (!isBlank(h.value)) for (const form of spellings(h.value.trim())) trimmedHomes.add(resolve(v.cwd, form));
+      if (namesNoFolder(h.value)) continue;
+      for (const form of spellings(h.value.trim())) trimmedHomes.add(resolve(v.cwd, form));
     }
   }
   return { conf: [...conf], fallback, homes: [...homes], trimmedHomes: [...trimmedHomes], problems };
@@ -848,15 +971,25 @@ function holdsProfile(dir: string): boolean {
   return pathExists(join(dir, "active_config")) || pathExists(join(dir, "configs", "default.json"));
 }
 
+/**
+ * The folders the child may take as its config home: every config dir it may use and, where it may fall back to
+ * a home, `<home>/.claude`. Its user settings files and its `skills/` folder live there.
+ */
+function configHomes(p: Places): string[] {
+  const dirs = new Set(p.conf);
+  if (p.fallback) for (const h of p.homes) dirs.add(join(h, ".claude"));
+  return [...dirs];
+}
+
 /** The settings files the child may load, as [source, path], per the view's sources (decision 27 reading). */
 function settingsFiles(v: ChildView, p: Places): [string, string][] {
   const { cwd } = v;
   const files: [string, string][] = [];
   if (v.sources.includes("user")) {
-    const dirs = new Set(p.conf);
-    if (p.fallback) for (const h of p.homes) dirs.add(join(h, ".claude"));
     // cowork_settings.json replaces settings.json when CLAUDE_CODE_USE_COWORK_PLUGINS is set: read both.
-    for (const d of dirs) for (const f of ["settings.json", "cowork_settings.json"]) files.push(["user", join(d, f)]);
+    for (const d of configHomes(p)) {
+      for (const f of ["settings.json", "cowork_settings.json"]) files.push(["user", join(d, f)]);
+    }
   }
   if (v.sources.includes("project")) files.push(["project", join(cwd, ".claude", "settings.json")]);
   if (v.sources.includes("local")) {
@@ -943,6 +1076,8 @@ const AUTH_FIELDS = [
   "projectConfigRoot",
   "managedSettings",
   "hostSpawn",
+  "plugins",
+  "pluginDelivery",
 ] as const;
 type AuthField = (typeof AUTH_FIELDS)[number];
 
@@ -963,9 +1098,12 @@ const isObj = (v: unknown): v is object => (typeof v === "object" && v !== null)
 /** A new record with no prototype, so it has no inherited key and never will. */
 const blank = (): Record<string, unknown> => Object.create(null) as Record<string, unknown>;
 
-/** The child's working directory as the check resolves it: a non-blank `cwd` made absolute, else this process's. */
+/**
+ * The child's working directory as the check resolves it: a `cwd` that names a folder made absolute, else this
+ * process's (see namesNoFolder). The child is started in exactly this folder.
+ */
 function checkedCwd(cwd: unknown): string {
-  return typeof cwd === "string" && cwd.trim() !== "" ? resolve(cwd) : process.cwd();
+  return typeof cwd === "string" && !namesNoFolder(cwd) ? resolve(cwd) : process.cwd();
 }
 
 /** Sets `key` as a plain data property (a `__proto__` key stays a key). */
@@ -1031,6 +1169,9 @@ const COPY: Record<AuthField, (v: unknown) => unknown> = {
   managedSettings: (v) => v,
   // Refused when set (decision 59 f); `undefined` and `null` are not set, as in the SDK.
   hostSpawn: (v) => v,
+  // Refused whenever they are not undefined (decision 61 a), so under the check they never reach query().
+  plugins: (v) => v,
+  pluginDelivery: (v) => v,
 };
 
 /**
@@ -1135,8 +1276,9 @@ export function snapshotOptions(options: unknown, how: SnapshotOptions = {}): Re
  * `options.env` (effectiveChildEnv, a superset of every way the SDK builds the child env). Refused here: an auth
  * field the snapshot could not copy, a flag that is not on SAFE_CLI_FLAGS (decision 58), `projectConfigRoot`
  * and `managedSettings` set at all (decisions 53, 54), settings sent over stdin (`settingsDelivery`), and
- * `hostSpawn` (decision 59 f). For the snapshot of a driver that starts a child it also lists the unlisted names
- * the caller wrote in `options.env` (decision 59 b); a blank value counts as unset there, as for a billing name.
+ * `hostSpawn` (decision 59 f), and `plugins` and `pluginDelivery` set at all (decision 61 a). For the snapshot
+ * of a driver that starts a child it also lists the unlisted names the caller wrote in `options.env` (decision
+ * 59 b); "" counts as unset there, as for a billing name, and white space does not (decision 61 b).
  */
 function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
   const snapshot = snapshotOptions(raw);
@@ -1159,9 +1301,11 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
   const unlisted = new Set<string>();
   if (STARTS_CHILD.has(snapshot) && isObj(opts.env) && !PINNED_ENVS.has(opts.env)) {
     for (const e of envEntries(opts.env)) {
-      if (sortName(platform, e.name) === "unlisted" && !isBlank(e.value)) unlisted.add(shownEnvName(e.name));
+      if (sortName(platform, e.name) === "unlisted" && !isUnset(e.value)) unlisted.add(shownEnvName(e.name));
     }
   }
+  // Decision 61 (a): set at all, the SDK's default written out (`pluginDelivery: "argv"`) and an empty list too.
+  const plugins = (["plugins", "pluginDelivery"] as const).filter((f) => opts[f] !== undefined);
   const delivery = snapshot.settingsDelivery;
   if (delivery !== undefined && delivery !== "argv") {
     unread.push("settingsDelivery (settings sent after the child starts cannot be checked)");
@@ -1173,6 +1317,7 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
     cwd: checkedCwd(opts.cwd),
     bill: opts.managedSettings === undefined ? [] : ["managedSettings"],
     unread,
+    plugins,
     flagSettings: opts.settings === undefined ? [] : [["settings", "options.settings", opts.settings]],
     sources: sourcesOk && Array.isArray(opts.settingSources) ? (opts.settingSources as unknown[]) : ALL_SOURCES,
     sourcesUnread: sourcesOk ? undefined : 'settingSources (not a list of "user", "project" or "local")',
@@ -1180,7 +1325,7 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
       [
         { name: "this process's home", value: homedir() },
         ...["HOME", "USERPROFILE"].flatMap((name) => (env.get(fold(name)) ?? []).map((value) => ({ name, value }))),
-      ].filter((h) => !isBlank(h.value)),
+      ].filter((h) => !isUnset(h.value)), // a home of white space is a folder name (decision 61 b)
     unlisted: [...unlisted],
   };
 }
@@ -1200,6 +1345,12 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
  * Both checks refuse, under win32 rules, a cwd, config dir or home with a part that Windows may cut for the child
  * (cutByWindows): everything above is read under the path as written.
  * `unlisted`: decision 59 (b), from the view.
+ * `plugins`: decision 61 (a), (e). What the view found (the options at the first check; plugin flags and the
+ * SDK's own record at the spawn), a plugin or marketplace key at the top level of every settings source read
+ * above, and, with the user source on, each folder under the child's `skills/` that the CLI would load as a
+ * plugin (see pluginFolders). The config files are not settings sources and are not read for plugin keys.
+ * `tokens`: decision 61 (c). The OAuth token name in the child's env (every candidate value) and in every
+ * `env` block judged below.
  * `blocks`: decision 60 (a). The `env` block of every settings source read above goes through judgeEnvBlock,
  * here and nowhere else, so the first check of every entry point and the spawn check judge it alike: its billing
  * names go to `bill`, the names that move the config to `unread`, and its other names off SAFE_ENV_NAMES here.
@@ -1208,7 +1359,10 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
 function collectReasons(v: ChildView): Reasons {
   const { platform, env } = v;
   const fold = folder(platform);
-  const bill = PLAN_AUTH_VARS.filter((name) => (env.get(fold(name)) ?? []).some((x) => x.trim() !== ""));
+  const bill = PLAN_AUTH_VARS.filter((name) => (env.get(fold(name)) ?? []).some((x) => !isUnset(x)));
+  // Decision 61 (c): every candidate value of the OAuth token name is "" or has the shape of a plan token.
+  const tokens: string[] = [];
+  if ((env.get(fold(OAUTH_TOKEN)) ?? []).some((x) => !isUnset(x) && !planTokenShaped(x))) tokens.push(OAUTH_TOKEN);
 
   // Managed settings: set at all, a blank value too (decision 54); a managed file or policy key (decision 55 f).
   if ((env.get(fold(MANAGED_PATH)) ?? []).length > 0) bill.push(MANAGED_PATH);
@@ -1227,7 +1381,7 @@ function collectReasons(v: ChildView): Reasons {
     else unread.push(`${name} (not a plain object, JSON object text or a readable JSON object file)`);
   }
   if (v.sourcesUnread !== undefined) unread.push(v.sourcesUnread);
-  if ((env.get(fold(CONFIG_DIR)) ?? []).some(isBlank)) unread.push(`${CONFIG_DIR} (blank)`);
+  if ((env.get(fold(CONFIG_DIR)) ?? []).some(namesNoFolder)) unread.push(`${CONFIG_DIR} (blank)`);
   const atSpawn = v.child !== undefined;
   if (cutByWindows(platform, v.cwd)) unread.push(`${atSpawn ? "the child's cwd" : "cwd"} (${CUT_NOTE})`);
   const places = placesOf(v, atSpawn ? "always" : v.sources.includes("user") ? "fallback" : "never");
@@ -1236,6 +1390,12 @@ function collectReasons(v: ChildView): Reasons {
     const read = readSettingsFile(file);
     if (read.kind === "bad") unread.push(`${source} settings file ${file} (not UTF-8 JSON)`);
     if (read.kind === "json" && isJsonObject(read.value)) found.push([`${source} settings ${file}`, read.value]);
+  }
+  // Decision 61 (a), (e): plugins. The ones the view found, then the folders under the child's `skills/` that the
+  // CLI would load as plugins with no setting at all (only with the user source on), then plugin keys (below).
+  const plugins = [...v.plugins];
+  if (v.sources.includes("user")) {
+    for (const d of configHomes(places)) plugins.push(...pluginFolders(join(d, "skills")));
   }
   // Proposed 60 (g): the `env` block of each config file, by the file's label. CLI 2.1.331 applies it like a user
   // settings block, also with no settings source in use (measured).
@@ -1260,6 +1420,7 @@ function collectReasons(v: ChildView): Reasons {
   const envSources: [label: string, env: unknown][] = [];
   for (const [label, content] of found) {
     for (const key of helpersIn(content)) bill.push(`${key} (${label})`);
+    for (const key of pluginKeysIn(content)) plugins.push(`${key} (${label})`);
     envSources.push([label, content.env]);
   }
   envSources.push(...configBlocks);
@@ -1275,12 +1436,15 @@ function collectReasons(v: ChildView): Reasons {
     for (const name of verdict.places) {
       unread.push(`${name} (env in ${label}: it moves where the child reads its config, after the check)`);
     }
+    if (verdict.token) tokens.push(`${OAUTH_TOKEN} (env in ${label})`);
     if (verdict.unlisted.length === 0) continue;
     blocks.set(label, [...new Set([...(blocks.get(label) ?? []), ...verdict.unlisted])]);
   }
   return {
     bill: [...new Set([...bill, ...envBlocks])],
     unread: [...new Set(unread)],
+    plugins: [...new Set(plugins)],
+    tokens: [...new Set(tokens)],
     unlisted: v.unlisted,
     blocks: [...blocks],
   };
@@ -1290,6 +1454,10 @@ function collectReasons(v: ChildView): Reasons {
 interface Reasons {
   bill: string[];
   unread: string[];
+  /** Decision 61 (a), (e): each plugin the child would load, by its option, flag, key and source, or folder. */
+  plugins: string[];
+  /** Decision 61 (c): where the OAuth token name holds a value without the shape of a plan token. */
+  tokens: string[];
   unlisted: string[];
   /** Decision 60 (a): per settings source (its label), the names off SAFE_ENV_NAMES that its `env` block sets. */
   blocks: [label: string, names: string[]][];
@@ -1297,11 +1465,14 @@ interface Reasons {
 
 /**
  * Throws PlanAuthError, unless allowApiKey is true, when the session could bill per call: a PLAN_AUTH_VARS
- * name set (non-blank) in the effective child env (see effectiveChildEnv), managed settings, a helper setting
- * in a settings source the child would load, an `env` block in such a source that sets a billing name or any
- * other name that is not on SAFE_ENV_NAMES (decision 60), or an option or settings file the check cannot fully
- * read (see optionsView and collectReasons). One message names every reason, never a value. Only the
- * AssertPlanAuthOptions fields are read; the platform is always the host's.
+ * name set (any value but "", decision 61 b) in the effective child env (see effectiveChildEnv), managed
+ * settings, a helper setting in a settings source the child would load, an `env` block in such a source that
+ * sets a billing name or any other name that is not on SAFE_ENV_NAMES (decision 60), a plugin (decision 61 a, e:
+ * the `plugins` and `pluginDelivery` options, a plugin or marketplace key in a settings source, a plugin-shaped
+ * folder under the child's `skills/`), a `CLAUDE_CODE_OAUTH_TOKEN` without the shape of a plan token (decision
+ * 61 c), or an option or settings file the check cannot fully read (see optionsView and collectReasons). One
+ * message names every reason, never a value. Only the AssertPlanAuthOptions fields are read; the platform is
+ * always the host's.
  */
 export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
   assertPlanAuthOn(process.platform, opts);
@@ -1321,6 +1492,8 @@ export function sdkAuthOptions(o: Record<string, unknown>): Omit<AssertPlanAuthO
     pathToClaudeCodeExecutable: o.pathToClaudeCodeExecutable,
     settingsDelivery: o.settingsDelivery,
     hostSpawn: o.hostSpawn,
+    plugins: o.plugins,
+    pluginDelivery: o.pluginDelivery,
   };
 }
 
@@ -1353,15 +1526,26 @@ export function assertSnapshotPlanAuthOn(platform: NodeJS.Platform, snapshot: Re
 
 /** Throws one PlanAuthError that names every reason, never a value; returns when there is none. */
 function refuse(reasons: Reasons, lead = ""): void {
-  const { bill, unread, unlisted, blocks } = reasons;
+  const { bill, unread, plugins, tokens, unlisted, blocks } = reasons;
   const blockNames = blocks.reduce((count, [, names]) => count + names.length, 0);
-  if (bill.length === 0 && unread.length === 0 && unlisted.length === 0 && blockNames === 0) return;
+  const total = bill.length + unread.length + plugins.length + tokens.length + unlisted.length + blockNames;
+  if (total === 0) return;
   const parts: string[] = [];
   if (bill.length > 0) {
     parts.push(`${bill.join(" and ")} ${bill.length === 1 ? "is" : "are"} set, so this session would bill per call.`);
   }
   if (unread.length > 0) {
     parts.push(`The Max-plan check cannot read ${unread.join(" and ")}, so this session might bill per call.`);
+  }
+  if (plugins.length > 0) {
+    parts.push(
+      `Plugins are refused: ${plugins.join(" and ")}. A plugin's code runs inside the Claude process, where it can switch that process to per-call billing after this check.`,
+    );
+  }
+  if (tokens.length > 0) {
+    parts.push(
+      `${tokens.join(" and ")} ${tokens.length === 1 ? "holds" : "hold"} a value that does not have the shape of a Claude plan OAuth token (${PLAN_TOKEN_PREFIX}...), so this session might bill per call.`,
+    );
   }
   if (unlisted.length > 0) {
     const many = unlisted.length > 1;
@@ -1378,9 +1562,8 @@ function refuse(reasons: Reasons, lead = ""): void {
       `${sets.join(", and ")}, which ${many ? "are" : "is"} not on the list of env names known to be safe for the Claude process (SAFE_ENV_NAMES), and that process would apply ${many ? "them" : "it"}.`,
     );
   }
-  const one = bill.length + unread.length + unlisted.length + blockNames === 1;
   throw new PlanAuthError(
-    `${lead}${parts.join(" ")} Unset ${one ? "it" : "them"} to use your Claude plan, or pass --allow-api-key.`,
+    `${lead}${parts.join(" ")} Unset ${total === 1 ? "it" : "them"} to use your Claude plan, or pass --allow-api-key.`,
   );
 }
 
@@ -1412,6 +1595,7 @@ export interface SpawnContext {
   /**
    * The `this` of the SDK's spawn call. SDK 0.3.331 calls the spawn function as a method of its transport
    * options, whose own `extraArgs` is the record it wrote the argv's last flags from. Anything else is refused.
+   * Its `plugins` and `pluginsViaInitialize` say which plugins the SDK hands the child (decision 61 a).
    */
   sdkOptions: unknown;
   /** The request's `pathToClaudeCodeExecutable` as the first check read it: a JS program or the native CLI. */
@@ -1473,6 +1657,29 @@ function sdkExtraArgsProblems(sdkOptions: unknown): string[] {
   return extraArgsProblems(record);
 }
 
+/**
+ * Decision 61 (a) on the SDK's own record: the `plugins` and `pluginsViaInitialize` of its transport options,
+ * from which SDK 0.3.331 writes the plugin flags or, with `pluginDelivery: "initialize"`, sends the plugins over
+ * stdin after the child has started (no flag at all). A caller that plants `plugins` on `Object.prototype` inside
+ * `query()` gets them into this record behind the first check. Set at all is refused; inherited keys count, and
+ * so does a read that throws. A record that is no object is refused by sdkExtraArgsProblems.
+ */
+function sdkPluginProblems(sdkOptions: unknown): string[] {
+  if (!isObj(sdkOptions)) return [];
+  const record = sdkOptions as Record<string, unknown>;
+  const set = (key: string, isSet: (value: unknown) => boolean): boolean => {
+    try {
+      return isSet(record[key]);
+    } catch {
+      return true;
+    }
+  };
+  const out: string[] = [];
+  if (set("plugins", (value) => value !== undefined)) out.push("the SDK's plugins");
+  if (set("pluginsViaInitialize", Boolean)) out.push("the SDK's pluginsViaInitialize");
+  return out;
+}
+
 /** A value as text, read once: a string as it is, anything else through its string conversion (which may throw). */
 const asText = (v: unknown): string => (typeof v === "string" ? v : `${v as string}`);
 
@@ -1493,21 +1700,27 @@ function osHome(kind: "inherited" | "account"): string[] {
 /**
  * The homes a child resolves (decision 57 b), each with its source for a refusal: a superset, so it can only
  * fail closed. `all`: every candidate value in the SDK's env object; `child`: the env the child is really
- * started with. Both names count on every platform; a blank home makes the config dir relative, so the child's
- * cwd is read. The OS steps in when the child's own home name (USERPROFILE on win32, HOME elsewhere) is missing
- * from the env it really gets, or blank.
+ * started with. Both names count on every platform; a home that names no folder makes the config dir relative,
+ * so the child's cwd is read, and one of white space is read as the folder of that name too. The OS steps in
+ * when the child's own home name (USERPROFILE on win32, HOME elsewhere) is missing from the env it really gets,
+ * or names no folder.
  */
 function childHomes(platform: NodeJS.Platform, all: Map<string, string[]>, child: Map<string, string[]>): Home[] {
   const fold = folder(platform);
   const out: Home[] = [];
   for (const name of ["HOME", "USERPROFILE"]) {
-    for (const value of all.get(fold(name)) ?? []) out.push({ name, value: isBlank(value) ? "." : value });
+    for (const value of all.get(fold(name)) ?? []) {
+      // A home that names no folder: the child may take it as none (the config dir is then relative: the cwd).
+      if (namesNoFolder(value)) out.push({ name, value: "." });
+      // White space is also a folder name the child may use as written (decision 61 b): read both ways.
+      if (!isUnset(value)) out.push({ name, value });
+    }
   }
   const own = child.get(fold(platform === "win32" ? "USERPROFILE" : "HOME")) ?? [];
   const fromOs =
     own.length === 0
       ? osHome(platform === "win32" ? "inherited" : "account")
-      : own.some(isBlank)
+      : own.some(namesNoFolder)
         ? osHome("account")
         : [];
   for (const value of fromOs) out.push({ name: "the home the OS gives the child", value });
@@ -1532,6 +1745,7 @@ function spawnView(
   const r = (isObj(request) ? request : blank()) as Record<string, unknown>;
   const bill: string[] = [];
   const unread: string[] = [];
+  const plugins: string[] = [];
   const read = <T>(part: string, get: () => T, otherwise: T): T => {
     try {
       return get();
@@ -1564,6 +1778,7 @@ function spawnView(
   const cwd = checkedCwd(typeof cwdGiven === "string" ? cwdGiven : undefined);
   const signal = read("signal", () => r.signal, undefined);
   unread.push(...argvPrefixProblems(args, context.program), ...sdkExtraArgsProblems(context.sdkOptions));
+  plugins.push(...sdkPluginProblems(context.sdkOptions));
 
   // The settings flags in the real argv. SDK 0.3.331 writes a value that starts with '-' as `--name=value`, so
   // a token that starts with '-' is a flag and its name ends at the first '='.
@@ -1573,7 +1788,16 @@ function spawnView(
     if (!arg.startsWith("-")) continue;
     const eq = arg.indexOf("=");
     const following = args[i + 1];
-    switch (flagName(arg)) {
+    const name = flagName(arg);
+    // Decision 61 (a): a flag that holds "plugin" (--plugin-dir, --plugin-dir-no-mcp, --plugin-url, --trust-plugin).
+    if (name.includes("plugin")) {
+      plugins.push(
+        FLAG_NAME.test(name)
+          ? `the child's --${name}`
+          : "the child's plugin flag (a name that is not letters, digits and dashes)",
+      );
+    }
+    switch (name) {
       case "settings":
         if (eq !== -1) flagSettings.push(["the child's --settings", "the child's --settings", arg.slice(eq + 1)]);
         else if (following !== undefined && !following.startsWith("-")) {
@@ -1588,7 +1812,7 @@ function spawnView(
         break;
       case "managed-settings":
       case "managed-settings-in-initialize":
-        bill.push(`the child's --${flagName(arg)}`);
+        bill.push(`the child's --${name}`);
         break;
       case "initialize-fields": {
         const fields = eq === -1 ? undefined : arg.slice(eq + 1).split(",");
@@ -1615,7 +1839,8 @@ function spawnView(
   // Round 5 refused a NODE_OPTIONS that outlived the SDK's delete (inherited, another case, cut at '='). It is
   // not a listed name, so no form of it is in `env`.
   if (platform === "win32") {
-    const short = (envNames.get(fold("USERPROFILE")) ?? []).some((h) => !isBlank(h) && h.length < WIN_HOME_MIN);
+    const homes = envNames.get(fold("USERPROFILE")) ?? [];
+    const short = homes.some((h) => !namesNoFolder(h) && h.length < WIN_HOME_MIN);
     if (short) unread.push("USERPROFILE (too short for Windows to take as a home folder)");
   }
   const view: ChildView = {
@@ -1624,6 +1849,7 @@ function spawnView(
     cwd,
     bill,
     unread,
+    plugins,
     flagSettings,
     sources,
     sourcesUnread,
@@ -1643,7 +1869,9 @@ function spawnView(
  * under its cwd, by the rules of decisions 24, 27, 53-55 and 60; the CLI's config files (`.claude.json`, the
  * legacy `.config.json`: their key and their `env` block) and the Anthropic profile store (decision 59 e, i;
  * proposed j; proposed 60 g); and decision 58's allow list again, on the argv before the SDK's own flags and on
- * the SDK's own `extraArgs` (see SpawnContext). Throws
+ * the SDK's own `extraArgs` (see SpawnContext); and decision 61: a flag that holds "plugin" anywhere in the argv,
+ * the SDK's own plugin record, plugin keys and plugin-shaped skills folders read now, and the OAuth token's
+ * shape in every candidate value. Throws
  * PlanAuthError when the child could bill per call. Returns the request as it was checked, with an env that
  * holds only the names on SAFE_ENV_NAMES (decision 59 a, d): start the child with exactly that. `allowApiKey`
  * is the caller's to honour (it does not call this).

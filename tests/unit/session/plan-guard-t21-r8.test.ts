@@ -580,14 +580,26 @@ describe("decision 61 (b): only the empty string counts as unset", () => {
     expect(spawnMsg({})).toBeUndefined();
   });
 
-  it('a helper setting of white space is a helper (measured: the CLI takes it as one); "" and a value that is not text are not', () => {
-    for (const key of ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh"]) {
-      for (const ws of [" ", "   ", "\t"]) {
-        expect(msg({ settings: { [key]: ws } }), `${key} ${json(ws)}`).toContain(`${key} (options.settings) is set`);
-      }
-      for (const value of ["", 1, true, null, ["x"], { cmd: "x" }]) {
+  it('an apiKeyHelper of white space is a helper (measured: the CLI takes it as one); "" and a value that is not text are not', () => {
+    for (const ws of [" ", "   ", "\t"]) {
+      expect(msg({ settings: { apiKeyHelper: ws } }), json(ws)).toContain("apiKeyHelper (options.settings) is set");
+      put(join(conf, "settings.json"), json({ apiKeyHelper: ws }));
+      expect(msg({ settingSources: ["user"] }), json(ws)).toContain("apiKeyHelper (user settings ");
+      expect(spawnMsg({ args: ["--setting-sources=user"] }), json(ws)).toContain("apiKeyHelper (user settings ");
+    }
+    for (const value of ["", 1, true, null, ["x"], { cmd: "x" }]) {
+      expect(msg({ settings: { apiKeyHelper: value } }), json(value)).toBeUndefined();
+    }
+  });
+
+  // The acceptance suite pins this (`tests/acceptance/T21/round3.test.ts`, "blank proceeds"), and the CLI runs these
+  // three only under a cloud provider flag that refuses the session by itself.
+  it("the three cloud helpers keep the older test: a string of white space is no helper", () => {
+    for (const key of ["awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh"]) {
+      for (const value of ["", " ", "  ", "\t", 1, null]) {
         expect(msg({ settings: { [key]: value } }), `${key} ${json(value)}`).toBeUndefined();
       }
+      expect(msg({ settings: { [key]: " x " } }), key).toContain(`${key} (options.settings) is set`);
     }
   });
 

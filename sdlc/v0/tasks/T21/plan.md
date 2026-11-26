@@ -607,6 +607,7 @@ Read in the JavaScript text of `claude.exe` and in `sdk.mjs`:
 - **Hooks modules are a plugin thing only.** The CLI loads in-process modules from `plugin.modulePath` alone; a plugin names one in a hooks file (`modules`), which is `hooks/hooks.json` or any file the manifest's `hooks` field names. Settings `hooks` hold commands, not modules.
 - **Skills folders as plugins (the CLI's `jrs`/`pfs`):** with the user source on, every directory or link directly under `<config home>/skills/` is a candidate; with the project source on, so is every one under `<cwd>/.claude/skills/`. A candidate is loaded as a plugin when its listing has an entry named `.claude-plugin` and that folder holds a manifest (`plugin.json`). Project candidates load only when the workspace is trusted: `projects[<path>].hasTrustDialogAccepted === true` in the CLI's config file.
 - **Plugin settings keys:** `enabledPlugins`; the marketplace keys `extraKnownMarketplaces`, `additionalMarketplaces`, `strictKnownMarketplaces`, `allowedMarketplaces`, `blockedMarketplaces`, `pluginSuggestionMarketplaces`; and `pluginConfigs`, `prependPlugins`, `appendPlugins`, `strictPluginOnlyCustomization`, `disableCommandPluginSources`, `pluginTrustMessage`, `allowedChannelPlugins`, `syncClaudeAiPlugins`. Every one holds "plugin" or "marketplace" in its name. The CLI's debug log shows a headless step that installs from declared marketplaces (`installPluginsForHeadless: no marketplaces declared`).
+- **The SDK's resume copy drops three of them.** On a sessionStore resume the SDK copies `settings.json` and `cowork_settings.json` into `claude-resume-*` through a filter (`bX` in `sdk.mjs`) that deletes `enabledPlugins`, `extraKnownMarketplaces` and `additionalMarketplaces` (and `env.CLAUDE_CONFIG_DIR`). The child's config dir is the copy. It copies no `skills/` folder.
 
 Measured by the developer (scratch script, not committed: the stock SDK `query()`, the real CLI, an isolated home and config dir, a fake plan login, a fake key, a loopback server, dead proxies):
 | # | Setup | Result |
@@ -643,7 +644,8 @@ So B rules out "look for `hooks/hooks.json`", C and D give the CLI's own gate, E
 | A billing name in the child's env (`collectReasons`) | `x.trim() !== ""` | `!isUnset(x)` |
 | An unlisted name the caller wrote in `options.env` (`optionsView`) | `!isBlank` | `!isUnset` |
 | Any name in a settings or config-file `env` block (`judgeEnvBlock`) | blank string | `isUnset` string |
-| The four helper keys (`helpersIn`) | non-blank string | a string that is not `""` (row G) |
+| `apiKeyHelper` (`helpersIn`) | non-blank string | a string that is not `""` (row G) |
+| The three cloud helper keys (`helpersIn`) | non-blank string | unchanged: see the departures below |
 | `CLAUDE_CODE_OAUTH_TOKEN` (new) | - | `isUnset`, else by shape |
 
 Listed names keep any value. Three kinds of text are *not* "unset by blank" and keep a white-space test of their own, named for what it is (`namesNoFolder`): a config dir, a home and a cwd. There white space was never let through as unset: a config dir that is empty or white space stays refused (decision 53), and a home that is white space is now read both ways (as the folder of that name, and as no home), where it was read one way. The parse steps that trim text (JSON text in `settings`, `--initialize-fields`, an all-white-space config file, which the CLI takes as no config) are not value tests and stay.
@@ -661,7 +663,7 @@ Listed names keep any value. Three kinds of text are *not* "unset by blank" and 
 - **The bare prefix `sk-ant-oat`:** refused (no token follows it), although the CLI's own test accepts it.
 - **A token with white space or a character outside printable ASCII after the prefix** (`sk-ant-oat01-x` and two spaces): refused.
 - **A token inside a list value in a block** (`["sk-ant-oat01-..."]`), and every other value that is not a string: refused. The CLI would apply the list's text; the check does not copy that conversion for a credential.
-- **A white-space-only `apiKeyHelper`** (and the three other helper keys): refused, by measurement G. This turns one older acceptance case red; see Risks.
+- **A white-space-only `apiKeyHelper`:** refused, by measurement G. This turns one older acceptance case red; see Risks. Not the three cloud helper keys: see the departures below.
 - **`plugins: null`, `pluginDelivery: null`, `plugins: []`:** refused (set at all).
 - **`--trust-plugin` and any flag that holds "plugin":** refused at the spawn, not only the three the tester lists.
 - **A skills entry with an empty `.claude-plugin`** (row D, not loaded by the CLI) and **one whose manifest names no hooks**: refused. Being adopted as a plugin is the test; what the plugin holds (hooks, MCP servers, settings, commands) is not read.
@@ -672,7 +674,7 @@ Listed names keep any value. Three kinds of text are *not* "unset by blank" and 
 ### Spec text proposed for the owner (not in `spec.md`; built as written here)
 - **61 (a), the keys.** Any top-level settings key whose name holds `plugin` or `marketplace` (any letter case) is refused, set at all.
 - **61 (a), the spawn.** Any argv flag whose name holds `plugin` is refused, and so are plugins in the SDK's own transport record (`plugins`, `pluginsViaInitialize`), which is how plugins sent over stdin are seen.
-- **61 (b), helper keys.** A helper setting counts as set unless it is missing, `""` or not a string (measured: the CLI takes `" "` as a helper).
+- **61 (b), helper keys.** `apiKeyHelper` counts as set unless it is missing, `""` or not a string (measured: the CLI takes `" "` as a helper). For the owner to decide: whether `awsAuthRefresh`, `awsCredentialExport` and `gcpAuthRefresh` follow it (today a string of white space is no helper there, as an older acceptance test says).
 - **61 (b), places.** A config dir that is empty or white space stays refused; a home that is white space is read both as a folder and as no home.
 - **61 (c), the shape.** `sk-ant-oat`, then one or more printable ASCII characters with no space. In an `env` block only a string passes.
 - **61 (e), the test.** A folder directly under `skills/` is plugin-shaped when its listing holds a `.claude-plugin` entry (the CLI's own gate), whatever else it holds; a `hooks/hooks.json` without that entry is not.
@@ -690,7 +692,7 @@ Rows 1-40 stand, with these changes (new text in bold):
 | 43 | A plugin or marketplace key in a settings source (`enabledPlugins`, `extraKnownMarketplaces`, ...): the option in any form, `--settings`, user, project, local files, the resume copy, a file written inside `query()` | L1 and L2: refused set at all, naming key and source |
 | 44 | A plugin-shaped folder under `<config home>/skills/` (user source on): there before the session, written inside `query()`, behind a link, under the home when no config dir is set | L1 and L2: refused, naming the path |
 | 45 | `CLAUDE_CODE_OAUTH_TOKEN` holding something that is not a plan OAuth token: `process.env`, `options.env`, a prototype, another case on win32, a settings or config-file `env` block | L1 and L2: refused by shape, naming the name |
-| 46 | A white-space-only helper setting (`apiKeyHelper: " "`), which the CLI takes as a helper | L1 and L2: refused |
+| 46 | A white-space-only `apiKeyHelper`, which the CLI takes as a helper | L1 and L2: refused |
 | 47 | A plugin-shaped folder under `<cwd>/.claude/skills/` (project source on) with a trust record in the child's config file | L2: refused (proposed 61 f) |
 
 ### Files
@@ -698,16 +700,25 @@ Rows 1-40 stand, with these changes (new text in bold):
 |---|---|
 | `src/session/plan-guard.ts` | `isUnset` and `namesNoFolder` in place of `isBlank` and the loose trims; `planTokenShaped`; `plugins` and `pluginDelivery` in the auth fields, `AssertPlanAuthOptions` and `sdkAuthOptions`; plugin keys, skills folders, the token and the new reason kinds in `collectReasons` and `refuse`; plugin flags and the SDK's own plugin record in `spawnView`; `judgeEnvBlock` judges the token |
 | `tests/unit/session/plan-guard-t21-r8.test.ts` (new) | TDD unit tests for 61 (a), (b), (c), (e) at both checks |
+| `tests/unit/session/spawn-guard-t21-r8.test.ts` (new) | TDD unit tests for decision 61 at the spawn through `SdkDriver` and the real `query()`: plugins and values planted inside `query()`, files written there, the SDK's resume copy |
 | `tests/unit/session/plan-guard-t21-r8-project.test.ts` (new) | TDD unit tests for proposed 61 (f) |
 | Older unit tests under `tests/unit/session/` | Assertions that pinned "white space is blank" state the new rule; each is named in the commit message |
 
 No change to `spawn-guard.ts`, `sdk-driver.ts`, `index.ts` or `SAFE_ENV_NAMES`.
 
 ### Order
-1. This plan. 2. Failing unit tests for decision 61. 3. The fix. 4. Failing unit tests for proposed 61 (f). 5. That fix. 6. Build, lint and the allowed Vitest set; the result lines go into the round's report.
+1. This plan. 2. Failing unit tests for decision 61 (two commits: the checks, then the spawn through the real `query()`). 3. The fix. 4. Failing unit tests for proposed 61 (f). 5. That fix. 6. Build, lint and the allowed Vitest set; the result lines go into the round's report.
+
+### Departures from the first draft of this plan (b801f66), made with the code
+- **The three cloud helper keys keep the older test** (a string of white space is no helper). The first draft refused white space for all four helper keys. Run against the acceptance suite, that turned `tests/acceptance/T21/round3.test.ts` 429-432 red for `awsAuthRefresh`, `awsCredentialExport` and `gcpAuthRefresh` ("blank proceeds", two spaces). Unlike `apiKeyHelper` there is no measurement that the CLI takes white space there as a helper, and the CLI runs these three only under a cloud provider flag, which refuses the session by itself. So only `apiKeyHelper` changed. It is the one place left where white space counts as unset, and `helpersIn` says so.
+- **Two round 8 acceptance assertions cannot hold** (found when the fix ran against them); see Risks.
+- **The SDK's resume copy** (ground truth above) was read after the first draft; `spawn-guard-t21-r8.test.ts` pins it.
 
 ### Risks
-- **One older acceptance case turns red and cannot hold: `tests/acceptance/T21/other-auth.test.ts` 545-557**, the `"   "` case of `it.each(["", "   "])("a blank apiKeyHelper %j in every source proceeds")`. It pins the old rule (white space is blank) for helper keys. Measured (row G): the CLI takes `"   "` as a helper (`authMethod: api_key_helper`), so that session is not on the plan login. The `""` case stays green. Not edited; for the tester.
+- **Three acceptance cases are red and cannot hold. None is edited; all three are for the tester.**
+  1. `tests/acceptance/T21/other-auth.test.ts` 545-557, the `"   "` case of `it.each(["", "   "])("a blank apiKeyHelper %j in every source proceeds")`. It pins the old rule (white space is blank) for `apiKeyHelper`. Measured (row G): the CLI takes `"   "` as a helper (`authMethod: api_key_helper`, `apiKeySource: apiKeyHelper`), so that session is not on the plan login. The `""` case stays green.
+  2. `tests/acceptance/T21/round8.test.ts` 796-806, the second half ("plugins inherited", line 805). The test puts `plugins` on the prototype of its options object, but its own harness copies the options with object spread before the driver sees them (`runSdk`, line 277, and `req`, line 265), and a spread drops inherited keys. No `plugins` reaches `SdkDriver`, the SDK or the child, so there is nothing to refuse; the session starts with no plugin. Handed the object itself, the check refuses an inherited `plugins` (`plan-guard-t21-r8.test.ts`, "behind a getter, inherited ..."). The first half (the getter) is green.
+  3. `tests/acceptance/T21/round8.test.ts` 1010-1020, "sessionStore resume: settings.json with enabledPlugins written by load() is copied into claude-resume-*: refused, naming the copy". The SDK deletes `enabledPlugins` from `settings.json` while it copies the file (ground truth above), so the copy the child reads holds no such key and no refusal can name it there. The child gets no plugin by that key. A marketplace key the SDK keeps (`strictKnownMarketplaces`) is refused under the copy's path (`spawn-guard-t21-r8.test.ts`).
 - **Over-refusal by (a).** A user, project or local settings file that holds `enabledPlugins` (every user who ever installed a plugin has it) refuses each session that loads that source, until `--allow-api-key`. Ultron's own sessions load no source.
 - **Over-refusal by (e).** A folder made by `claude plugin init` under `~/.claude/skills/` refuses each session that loads the user source, although it may hold no hooks module. A skills entry that cannot be listed (no access, a broken link that is not "not found") does too.
 - **Over-refusal by (c).** A plan token with a character outside printable ASCII, or a future token prefix, is refused. The shape is the CLI's of 2.1.331.

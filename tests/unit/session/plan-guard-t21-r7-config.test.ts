@@ -142,12 +142,13 @@ describe("proposed 60 (g): the env block of a config file the spawn check reads 
     expect(spawnMsg({ CLAUDE_CONFIG_DIR: conf }, "win32")).toContain("sets anthropic_custom_headers,");
   });
 
-  it("what must still go ahead: no block, an empty one, listed names, blank values, an env that is no record", () => {
+  // Round 8 (decision 61 b): the "blank values" row held " " and a tab, which count as set now; it holds "" only.
+  it("what must still go ahead: no block, an empty one, listed names, empty values, an env that is no record", () => {
     for (const content of [
       { numStartups: 3 },
       { env: {} },
       { env: { TZ: "UTC", LANG: "C", PATH: "/bin" } },
-      { env: { [HEADERS]: "", [KEY]: " ", T21R7U_MADE_UP: "\t" } },
+      { env: { [HEADERS]: "", [KEY]: "", T21R7U_MADE_UP: "" } },
       { env: [[HEADERS, VALUE]] },
       { env: null },
       { projects: { "C:/x": { env: { [HEADERS]: VALUE } } } },

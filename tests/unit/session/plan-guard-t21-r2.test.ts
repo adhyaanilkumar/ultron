@@ -152,9 +152,13 @@ describe("decision 54: env blocks and managed settings", () => {
   // Round 7 (decision 60) replaces "blank values and other keys proceed": only listed names may be set in a
   // block. `FOO` is `TZ` now, and under linux rules the lower-case key, which is another name than the billing
   // one, no longer goes ahead: it is refused as a name off the list, not as the billing name.
-  it("blank values and other listed keys proceed; case folds only under win32", () => {
+  // Round 8 (decision 61 b): "blank" is the empty string alone; a billing name of white space is refused.
+  it("empty values and other listed keys proceed; case folds only under win32", () => {
     const c = temp("c");
-    expect(msg({ cwd: c, settings: { env: { ANTHROPIC_API_KEY: " ", TZ: "UTC" } } })).toBeUndefined();
+    expect(msg({ cwd: c, settings: { env: { ANTHROPIC_API_KEY: "", TZ: "UTC" } } })).toBeUndefined();
+    expect(msg({ cwd: c, settings: { env: { ANTHROPIC_API_KEY: " ", TZ: "UTC" } } })).toContain(
+      "ANTHROPIC_API_KEY (env in options.settings) is set, so this session would bill per call",
+    );
     const linux = msg({ cwd: c, settings: { env: { anthropic_api_key: SECRET } } }, "linux");
     expect(linux).toContain("sets anthropic_api_key,");
     expect(linux).not.toContain("would bill per call");

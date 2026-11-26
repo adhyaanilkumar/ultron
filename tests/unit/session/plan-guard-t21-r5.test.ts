@@ -515,10 +515,12 @@ describe("decision 57: the spawn check reads env names as the child reads them",
     expect(spawnMsg(request({ env }), "linux")).toBeUndefined();
   });
 
-  it("blank billing values proceed and are left out of the child's env (round 6, decision 59 h)", () => {
-    const env = { [KEY]: "  ", [TOKEN]: "", HOME: home, USERPROFILE: home };
+  // Round 8 (decision 61 b): only "" is unset; the key of white space this test used is refused now.
+  it("empty billing values proceed and are left out of the child's env (round 6, decision 59 h)", () => {
+    const env = { [KEY]: "", [TOKEN]: "", HOME: home, USERPROFILE: home };
     const got = spawnCheck(process.platform, request({ env }));
     expect({ ...(got.env as object) }).toEqual({ HOME: home, USERPROFILE: home });
+    expect(spawnMsg(request({ env: { ...env, [KEY]: "  " } }))).toContain(KEY);
   });
 
   it("process.env plays no part: only the request's env reaches the child", () => {

@@ -50,8 +50,11 @@ describe("assertPlanAuth", () => {
     expect((caught as Error).name).toBe("PlanAuthError");
   });
 
-  it("a whitespace-only key cannot bill, so it is treated as unset", () => {
+  // T21 round 8 (decision 61 b): only "" is unset. The CLI applies white space as text, so it is refused.
+  it("a whitespace-only key counts as set; an empty one is unset", () => {
     process.env[KEY] = "  ";
+    expect(() => assertPlanAuth()).toThrow(PlanAuthError);
+    process.env[KEY] = "";
     expect(() => assertPlanAuth()).not.toThrow();
   });
 
@@ -91,8 +94,10 @@ describe("assertPlanAuth", () => {
     );
   });
 
-  it("win32: all case variants blank proceeds", () => {
-    expect(() => assertPlanAuthOn("win32", { env: { [TOKEN]: "", anthropic_auth_token: " " } })).not.toThrow();
+  // T21 round 8 (decision 61 b): blank is "" alone; the variant of one space is refused now.
+  it("win32: all case variants empty proceeds; one of white space does not", () => {
+    expect(() => assertPlanAuthOn("win32", { env: { [TOKEN]: "", anthropic_auth_token: "" } })).not.toThrow();
+    expect(() => assertPlanAuthOn("win32", { env: { [TOKEN]: "", anthropic_auth_token: " " } })).toThrow(PlanAuthError);
   });
 
   it("non-Windows: a lowercase name is a different variable and is not refused", () => {
@@ -202,11 +207,14 @@ describe("round 4: the check reads one effective child env", () => {
     expect(refusedOn("linux", {})).toBe(true);
   });
 
-  it("all variants blank in both sources proceeds", () => {
+  // T21 round 8 (decision 61 b): blank is "" alone; the space and the tab this test used are refused now.
+  it("all variants empty in both sources proceeds; white space in either source does not", () => {
+    process.env[TOKEN] = "";
+    expect(refusedOn("win32", Object.assign(Object.create({ anthropic_auth_token: "" }), { [TOKEN]: "" }))).toBe(false);
+    const tab = String.fromCodePoint(0x09);
+    expect(refusedOn("win32", Object.assign(Object.create({ anthropic_auth_token: "" }), { [TOKEN]: tab }))).toBe(true);
     process.env[TOKEN] = " ";
-    expect(refusedOn("win32", Object.assign(Object.create({ anthropic_auth_token: "" }), { [TOKEN]: "	" }))).toBe(
-      false,
-    );
+    expect(refusedOn("win32", { [TOKEN]: "" })).toBe(true);
   });
 
   it("values convert like Node spawn: undefined dropped, null and numbers are text", () => {

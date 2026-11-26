@@ -271,12 +271,23 @@ describe("decision 60 (a): a name off the list in a settings env block is refuse
 // ================================================================== 60 (b): values
 
 describe("decision 60 (b): a blank value counts as unset; any other value counts as set", () => {
-  it("an empty or all-white-space string goes ahead, in the option and in a file", () => {
-    for (const blank of ["", " ", "\t\n"]) {
-      const env = { [HEADERS]: blank, [BASE_URL]: blank, T21R7U_MADE_UP: blank, [KEY]: blank, [MANAGED]: blank };
-      expect(blockMsg(env), json(blank)).toBeUndefined();
-      put(join(home, ".claude", "settings.json"), json({ env }));
-      expect(msg({ settingSources: ["user"] }), json(blank)).toBeUndefined();
+  // Round 8 (decision 61 b): blank is the empty string alone. White space, which went ahead here, is refused.
+  it("an empty string goes ahead, in the option and in a file; a string of white space does not", () => {
+    const block = (value: string) => ({
+      [HEADERS]: value,
+      [BASE_URL]: value,
+      T21R7U_MADE_UP: value,
+      [KEY]: value,
+      [MANAGED]: value,
+    });
+    expect(blockMsg(block("")), '""').toBeUndefined();
+    put(join(home, ".claude", "settings.json"), json({ env: block("") }));
+    expect(msg({ settingSources: ["user"] }), '""').toBeUndefined();
+    for (const white of [" ", "\t\n"]) {
+      const m = blockMsg(block(white));
+      expect(m, json(white)).toContain(`sets ${HEADERS} and ${BASE_URL} and T21R7U_MADE_UP,`);
+      expect(m, json(white)).toContain(`${KEY} (env in options.settings)`);
+      expect(m, json(white)).toContain(`${MANAGED} (env in options.settings)`);
     }
   });
 

@@ -154,14 +154,17 @@ describe("T21 apiKeyHelper", () => {
     expect(m).toContain("apiKeyHelper");
   });
 
-  it("blank and non-string helpers and missing settings FILES proceed; an invalid JSON file is refused (decision 55)", () => {
+  // Round 8 (decision 61 b): a helper of white space is a helper to the CLI (measured) and is refused; only ""
+  // and a value that is not text go ahead.
+  it("empty and non-string helpers and missing settings FILES proceed; an invalid JSON file is refused (decision 55)", () => {
     const cwd = temp("cwd");
     writeJson(join(cwd, ".claude", "settings.local.json"), { apiKeyHelper: 5 });
     expect(err({ cwd })).toBeUndefined();
     writeJson(join(cwd, ".claude", "settings.json"), "{ not json");
     expect(err({ cwd })?.message).toContain("settings.json");
     rmSync(join(cwd, ".claude", "settings.json"));
-    expect(err({ cwd, settings: { apiKeyHelper: "  " } })).toBeUndefined();
+    expect(err({ cwd, settings: { apiKeyHelper: "" } })).toBeUndefined();
+    expect(err({ cwd, settings: { apiKeyHelper: "  " } })?.message).toContain("apiKeyHelper (options.settings)");
   });
 
   it("an options.settings value the check cannot read is refused naming settings (decision 53)", () => {

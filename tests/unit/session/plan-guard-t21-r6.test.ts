@@ -325,9 +325,10 @@ describe("decision 59 (b): the driver that starts a child refuses an unlisted na
     expect(driverMsg({ env: { [MADE_UP]: { toString: () => MARK } } })).toContain(MADE_UP);
   });
 
-  it("a blank value counts as unset, as for billing names; undefined is not written at all", () => {
+  // Round 8 (decision 61 b): only "" is unset; a made-up name of white space is refused (was "goes ahead").
+  it("an empty value counts as unset, as for billing names; undefined is not written at all", () => {
     expect(driverMsg({ env: { [MADE_UP]: "" } })).toBeUndefined();
-    expect(driverMsg({ env: { [MADE_UP]: "  " } })).toBeUndefined();
+    expect(driverMsg({ env: { [MADE_UP]: "  " } })).toContain(MADE_UP);
     expect(driverMsg({ env: { [MADE_UP]: undefined } })).toBeUndefined();
     expect(driverMsg({ env: { [MADE_UP]: " x " } })).toContain(MADE_UP);
   });
@@ -381,8 +382,10 @@ describe("decision 59 (c), (h): billing names at the first check", () => {
     expect(msg({ env: { PATH: "/bin" } })).toContain(TOKEN);
   });
 
-  it("(h) a billing name set to blank in options.env counts as unset: proceeds", () => {
-    expect(msg({ env: { [KEY]: "", [TOKEN]: "  ", CLAUDE_CODE_USE_BEDROCK: "" } })).toBeUndefined();
+  // Round 8 (decision 61 b): "blank" in 59 (h) is the empty string alone; white space is refused.
+  it('(h) a billing name set to "" in options.env counts as unset: proceeds', () => {
+    expect(msg({ env: { [KEY]: "", [TOKEN]: "", CLAUDE_CODE_USE_BEDROCK: "" } })).toBeUndefined();
+    expect(msg({ env: { [KEY]: "", [TOKEN]: "  " } })).toContain(`${TOKEN} is set`);
   });
 
   it("a billing name and an unlisted name together: the driver's one message names both", () => {
@@ -519,8 +522,10 @@ describe("decision 59 (c), (h) at the spawn: billing names", () => {
     expect(spawnMsg(request({ env: inHome({ [dotless]: SECRET }) }), "win32")).toContain(KEY);
   });
 
-  it("(h) a blank billing name is left out of the child's env; an own blank shadows an inherited key", () => {
-    expect(childEnv(inHome({ [KEY]: "  ", [TOKEN]: "" }))).toEqual(inHome());
+  // Round 8 (decision 61 b): the key of white space this test used is refused now; "" is the blank that is left out.
+  it("(h) an empty billing name is left out of the child's env; an own empty one shadows an inherited key", () => {
+    expect(childEnv(inHome({ [KEY]: "", [TOKEN]: "" }))).toEqual(inHome());
+    expect(spawnMsg(request({ env: inHome({ [KEY]: "  " }) }))).toContain(`${KEY} is set`);
     const shadow = Object.assign(Object.create({ [KEY]: SECRET }), inHome({ [KEY]: "" }));
     expect(childEnv(shadow)).toEqual(inHome());
   });
