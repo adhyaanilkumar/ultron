@@ -1,4 +1,4 @@
-// std/core.vis: the Vision standard library types and classes the runtime itself uses (spec 3.3, 4, 5.1).
+// std/core.vis: the ultron standard library types and classes the runtime itself uses (spec 3.3, 4, 5.1).
 // Implicitly imported by every module. Native methods are implemented in src/std/natives.ts.
 
 /// A gate's answer.
@@ -88,7 +88,7 @@ agent AutoGate implements Gate {
 
 /// Files an escalation when a `try` runs out of rounds (`try ... escalate (e) to x`, spec 4). The runtime writes
 /// the Escalation doc and calls the native escalator registered for x's class (src/escalation, T15), so the
-/// interface has no Vision methods. `bind Escalator to ...` (or `--bind Escalator=...`) picks the class.
+/// interface has no ultron methods. `bind Escalator to ...` (or `--bind Escalator=...`) picks the class.
 interface Escalator { }
 
 /// Only writes the Escalation doc (`.ultron/runs/<run>/escalations/E<n>.md`). For offline runs and tests.

@@ -90,7 +90,7 @@ doc WaveReport {
   body: markdown
 }
 
-/// Keeps one wave's record for its end-of-wave gate (decision 51). Vision has no list append, so a program
+/// Keeps one wave's record for its end-of-wave gate (decision 51). ultron has no list append, so a program
 /// cannot collect what a `parallel for` did; this class does, in its own `public/report.md`. Native methods
 /// (src/std/wavelog.ts): no session, no agent writes the report.
 agent WaveLog {

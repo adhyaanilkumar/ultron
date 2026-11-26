@@ -1,4 +1,4 @@
-# spec.md — Vision language and ultron runtime, V0
+# spec.md — ultron language and runtime, V0
 Author: spec agent (Stage 2, Design), for adhyaanilkumar. Date: 2026-11-24. Status: approved by owner 2026-11-24.
 Reads: `sdlc/v0/intent.md` (§6 answers are final), `docs/design-requirements.md` (L1–L16), `CLAUDE.md`, the AI-Native SDLC Playbook (Stage 2).
 
@@ -6,9 +6,11 @@ Reads: `sdlc/v0/intent.md` (§6 answers are final), `docs/design-requirements.md
 
 ## 1. Overview
 
-**Vision** is a programming language for agents. **ultron** is the runtime and CLI that runs it (`ultron run app.vis`), the same split as JavaScript and Node.js.
+**ultron** is a programming language for agents. `ultron run app.vis` runs a program; the same name covers the language and its runtime and CLI.
 
-A Vision program declares agent classes, typed data, interfaces and a `program` body. ultron parses it, checks it, compiles each class to an intermediate form (IR) plus JSON Schema contracts, and runs each object as its own Claude Agent SDK session. Every rule (tools, file access, contracts, datatypes) is enforced by runtime code: schemas, SDK options and hook callbacks. Prompt text never carries a rule.
+> The language was called Vision until 2026-11-27; the name is now ultron (owner decision). Older records say Vision.
+
+An ultron program declares agent classes, typed data, interfaces and a `program` body. ultron parses it, checks it, compiles each class to an intermediate form (IR) plus JSON Schema contracts, and runs each object as its own Claude Agent SDK session. Every rule (tools, file access, contracts, datatypes) is enforced by runtime code: schemas, SDK options and hook callbacks. Prompt text never carries a rule.
 
 ### 1.1 Goals (V0)
 | # | Goal | Proof |
@@ -23,7 +25,7 @@ A Vision program declares agent classes, typed data, interfaces and a `program` 
 | G8 | `try … escalate` to an `Escalation` doc plus a Jira issue under ESC-1 | fake Jira HTTP test; one live dry run with owner approval |
 | G9 | Gates: `await approval(...)` over `Gate` (`HumanGate`, `AutoGate`) | scripted gate tests |
 | G10 | An offline fake agent driver, so the whole suite runs with no model calls | the full suite runs offline |
-| G11 | **The old SDLC as a Vision program** (`examples/sdlc/sdlc.vis`) running end to end on a toy repo | offline e2e test, plus one live run on the Max plan |
+| G11 | **The old SDLC as an ultron program** (`examples/sdlc/sdlc.vis`) running end to end on a toy repo | offline e2e test, plus one live run on the Max plan |
 
 ### 1.2 Non-goals (V0)
 - Design-pattern library (backlog, owner §6.7). Relationships (`has:`) beyond plain object references. Composition (an agent owning another agent) is dropped from the language, not deferred (owner, 2026-11-26).
@@ -38,7 +40,7 @@ A Vision program declares agent classes, typed data, interfaces and a `program` 
 
 ## 2. Prior art: what we borrow
 
-| Source | What it does | What Vision takes |
+| Source | What it does | What ultron takes |
 |---|---|---|
 | NVIDIA NOOA (arXiv 2607.20709) | "An agent is a Python object": fields are state, methods are actions, docstrings are prompts, type annotations are contracts; a method with body `...` is filled by a validated LLM loop, ordinary methods run as code | Methods are either **prompt methods** (LLM, schema-validated) or **native methods** (TypeScript). Types on params and results are the contract. |
 | DSPy signatures | Typed inputs and outputs with field descriptions; the docstring is the instruction | `///` doc comments on fields and params become JSON Schema `description`s. The method prompt is the instruction; the signature is separate from it. |
@@ -49,7 +51,7 @@ A Vision program declares agent classes, typed data, interfaces and a `program` 
 
 ---
 
-## 3. The Vision language
+## 3. The ultron language
 
 ### 3.1 Top-level declarations
 | Keyword | Meaning |
@@ -63,10 +65,10 @@ A Vision program declares agent classes, typed data, interfaces and a `program` 
 | `package` | Optional first line `package name` (default: the file's directory). Used by `protected` (Java-like) |
 | `program` | Entry point with params, `bind`s, `fn`s and statements |
 
-### 3.2 Grammar (Langium; synced with `src/language/vision.langium`, T18)
-The block below is the real grammar, minus its file header. `src/language/vision.langium` is the source of truth; the T18 acceptance test checks that both define the same rules.
+### 3.2 Grammar (Langium; synced with `src/language/ultron.langium`, T18)
+The block below is the real grammar, minus its file header. `src/language/ultron.langium` is the source of truth; the T18 acceptance test checks that both define the same rules.
 ```langium
-grammar Vision
+grammar Ultron
 
 entry Module:
     ('package' pkg=QualifiedName)?
@@ -255,7 +257,7 @@ Notes:
 - **Departures from the first sketch** (T02, `sdlc/v0/tasks/T02/plan.md`): soft keywords via `Name` (`program Review(doc: ref<Doc>)`; `to` added for T04's `Edge { to: ... }`); free calls `FnCall`; `for` iterates a `Path` (so `xs (max: 3)` is never a call); variables are plain names (`VarRef`, `Assign.target`), resolved by the checker; the else branch is `If.otherwise`; no member assignment; `Call`/`Access` come from the `Postfix` loop; literals are typed nodes plus `ListLit`/`ObjectLit`; `DECIMAL` numbers; `doc=DOC_COMMENT?` on declarations; the parser is LL(3).
 
 ### 3.3 Datatypes (owner §6.4 mapped to V0)
-| Owner mapping | Vision type | JSON Schema / storage in V0 | Checked by |
+| Owner mapping | ultron type | JSON Schema / storage in V0 | Checked by |
 |---|---|---|---|
 | string → text tokens | `text`, `markdown`, `code` | `string` (+ `contentMediaType` hint) | Ajv |
 | int/float → embeddings | `embedding` | `string`, format `uri` (a URI ref to a vector file or store) | Ajv + ref exists |
@@ -430,7 +432,7 @@ program Sdlc(idea: text, repo: text) {
     // try escalated, in a fresh try, and asks again (at most 3 times); `approve` goes on to the next wave;
     // `reject` (or sendBack, which has no stage to go back to inside a wave) ends the run with Rejected.
     let log = new WaveLog(wave: wave, tasks: tasks)
-    // At most 3 `changes` re-runs per wave; a 4th stops the run (decision 52). Vision has no arithmetic, so the
+    // At most 3 `changes` re-runs per wave; a 4th stops the run (decision 52). ultron has no arithmetic, so the
     // count is three flags: re-run 1, 2 and 3 were asked for.
     let rerun1 = false
     let rerun2 = false
@@ -480,7 +482,7 @@ Run it: `ultron run examples/sdlc/sdlc.vis --arg idea="Add a slugify() helper" -
 Offline: `ultron run … --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator` (fixture sets `pass`, `fail`, `two-waves`, `fail-then-fix`).
 Loose ends of the first sketch, fixed in T17 (decisions 46-50; a test pass also needs a real TAP summary, decision 50): `lastError` is the one the `try` declares in each round; the wave gate's subject is a doc ref (since T27, the wave's `WaveReport`, below); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); the test command is the program's own `node --test`, and a task only narrows it to its own test files, which `exec` refuses outside the repo's `tests/` folder (`under`); an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.vis"` finds `<root>/std/sdlc.vis`. `ultron run` and `ultron resume` go through the T12 journal and one T13 write-claim table, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
 
-The end-of-wave gate (decision 51, T27). Vision has no list append, so the program cannot collect what a `parallel for` did; the std native class `WaveLog` (`std/sdlc.vis`, natives in `src/std/wavelog.ts`) keeps one wave's record in its own `public/report.md`, a `WaveReport` doc: the TaskList ref and a copy of its waves, the wave's task ids, which tasks passed and which are still escalated, and every escalation of the wave (`id`, `task`, `kind`, `status`: `open`, `retried` or `fixed`, and its doc path). The escalation handler's `e` names the escalation the try filed (`e.id`, `e.path`, and `e.issue` once filed), so the try's handler records it. The gate asks about `log.report()`; HumanGate prints the report's `notes`, one line per escalation, under the question. `approve` goes on to the next wave; `changes` loops the wave again and runs only the tasks `log.due` names (never tried, or latest try escalated), each in a fresh `try (rounds: 3)` with new objects, at most 3 times per wave (decision 52: a 4th `changes` raises `Rejected` with `log.limit(max: 3)`, which names the wave and says the re-run limit of 3 was reached; the count is three flags, since Vision has no arithmetic); `reject` and `sendBack` raise `Rejected` (exit 1). A task that passes after escalating makes its escalations `fixed`; the program resolves them (`jira.resolve(ids: log.fixed(), note: ..)`, a native on `FileEscalator` and `JiraEscalator` that writes `resolved:` into the Escalation doc), and a run whose escalations are all resolved exits 0, not 3. `JiraEscalator.resolve` leaves the Jira issue open in V0. All wave gates share the question id `owner@[]` (the sequential `for` adds no path entry); the journal replays in order, so resume still re-asks the right one (T27 unit test, two waves).
+The end-of-wave gate (decision 51, T27). ultron has no list append, so the program cannot collect what a `parallel for` did; the std native class `WaveLog` (`std/sdlc.vis`, natives in `src/std/wavelog.ts`) keeps one wave's record in its own `public/report.md`, a `WaveReport` doc: the TaskList ref and a copy of its waves, the wave's task ids, which tasks passed and which are still escalated, and every escalation of the wave (`id`, `task`, `kind`, `status`: `open`, `retried` or `fixed`, and its doc path). The escalation handler's `e` names the escalation the try filed (`e.id`, `e.path`, and `e.issue` once filed), so the try's handler records it. The gate asks about `log.report()`; HumanGate prints the report's `notes`, one line per escalation, under the question. `approve` goes on to the next wave; `changes` loops the wave again and runs only the tasks `log.due` names (never tried, or latest try escalated), each in a fresh `try (rounds: 3)` with new objects, at most 3 times per wave (decision 52: a 4th `changes` raises `Rejected` with `log.limit(max: 3)`, which names the wave and says the re-run limit of 3 was reached; the count is three flags, since ultron has no arithmetic); `reject` and `sendBack` raise `Rejected` (exit 1). A task that passes after escalating makes its escalations `fixed`; the program resolves them (`jira.resolve(ids: log.fixed(), note: ..)`, a native on `FileEscalator` and `JiraEscalator` that writes `resolved:` into the Escalation doc), and a run whose escalations are all resolved exits 0, not 3. `JiraEscalator.resolve` leaves the Jira issue open in V0. All wave gates share the question id `owner@[]` (the sequential `for` adds no path entry); the journal replays in order, so resume still re-asks the right one (T27 unit test, two waves).
 
 ---
 
@@ -542,14 +544,14 @@ Rule: every row's "Enforced by" is code. Prompt text may *explain* a rule to the
 |---|---|---|
 | `language/` | Langium grammar, generated parser, `parse(file) → Module AST` with diagnostics | `Module`, `Agent`, … (generated) |
 | `checker/` | Pure functions over the AST: name resolution, types, inheritance, abstract, overload ambiguity, Bash only in `trusted`, `match` coverage | `Diagnostic {code, message, range}` |
-| `compiler/` | AST → `ClassIR`, `ProgramIR`; Vision types → JSON Schema 2020-12 (closed objects, no recursion); `contract.json`, `card.json`; method tables; desugar `await approval` | `ClassIR`, `MethodIR`, `ProgramIR` (Zod) |
+| `compiler/` | AST → `ClassIR`, `ProgramIR`; ultron types → JSON Schema 2020-12 (closed objects, no recursion); `contract.json`, `card.json`; method tables; desugar `await approval` | `ClassIR`, `MethodIR`, `ProgramIR` (Zod) |
 | `runtime/interpreter` | Runs `ProgramIR` statements; scopes; `fn`; loops; `try` rounds; `exec` | `Value`, `RunContext` |
 | `runtime/objects` | Instance dirs, `object.json`, constructors and overload choice, state templates | `ObjectRef` |
 | `runtime/journal` | Append-only `journal.jsonl` per run: every effect (`new`, call, gate, exec, escalate) with seq, input hash and output. `ultron resume <run>` replays recorded effects and goes live at the first unrecorded one (L11, L16) | `JournalEntry` |
 | `session/` | `AgentDriver` interface; `SdkDriver` (real `query()`); `FakeDriver`; `SessionManager` (build options, resume, repair loop, heartbeat, stall watchdog, error mapping, cost) | `SessionRequest`, `SessionResult` |
 | `guard/` | Hook callbacks: tool allowlist, path guard, doc validator, Bash logger, denial counter | `HookCallbackMatcher[]` |
 | `escalation/` | `Escalation` doc writer; Jira REST client; file escalator | `EscalationDoc` |
-| `std/` | `core.vis` (`Gate`, `HumanGate`, `AutoGate`, `Escalator`, `JiraEscalator`, `FileEscalator`, `Decision`, `Escalation`, `Verdict`, `ErrorKind`) and `sdlc.vis` | Vision source + native impls |
+| `std/` | `core.vis` (`Gate`, `HumanGate`, `AutoGate`, `Escalator`, `JiraEscalator`, `FileEscalator`, `Decision`, `Escalation`, `Verdict`, `ErrorKind`) and `sdlc.vis` | ultron source + native impls |
 | `cli/` | `ultron check | build | run | resume | objects` | — |
 
 ### 5.2 Data flow
@@ -590,7 +592,7 @@ Output is plain text, no colour or ANSI in V0 (avoids L1). `NO_COLOR` is honoure
 ```
 package.json  tsconfig.json  biome.json  vitest.config.ts  langium-config.json  .gitattributes (eol=lf)
 reference/facts.yaml              dated facts: model ids, INR rate, Jira site/project/epic
-src/language/vision.langium       grammar (generated/ is produced by `npm run build`, gitignored)
+src/language/ultron.langium       grammar (generated/ is produced by `npm run build`, gitignored)
 src/language/parse.ts
 src/checker/  src/compiler/  src/runtime/  src/session/  src/guard/  src/escalation/  src/cli/
 src/std/natives.ts                HumanGate, AutoGate, JiraEscalator, FileEscalator
@@ -655,7 +657,7 @@ Owner permission (2026-11-24): spec and SDLC agents may use any available MCP se
 | GitHub MCP | Deploy | Open PRs from task branches; never push `main` |
 | git MCP | Build subagents (optional) | Status and diff in their own worktree; the runtime itself never uses git |
 | playwright / claude-in-chrome | None in V0 | No visual output. Reserved for `verify_with` if a gate UI appears |
-| In-process `ultron` SDK MCP server | Vision runtime, every class with `commands:` | Runs declared commands for agents so they need no Bash |
+| In-process `ultron` SDK MCP server | ultron runtime, every class with `commands:` | Runs declared commands for agents so they need no Bash |
 
 ---
 
@@ -710,7 +712,7 @@ Total ≈ 22 h.
 7. Design patterns: backlog, not V0.
 8. Gates: `await approval(...)` sugar over a `Gate` interface with `HumanGate` and `AutoGate`.
 9. Bash: most agents get none; only a few trusted classes.
-10. Names: language **Vision** (`.vis`), runtime **ultron**; CLI first (`ultron run app.vis`), plugin later.
+10. Names: language and runtime are both **ultron** (`.vis` source files, extension undecided); CLI first (`ultron run app.vis`), plugin later.
 11. MCP use: spec and SDLC agents may use any available MCP without asking per call; recorded in §7.
 12. Build in waves: `tasks.md` groups tasks into dependency waves; one wave at a time, parallel subagents, review after each wave.
 13. Max plan only: ultron runs via `claude login` on the owner's Max plan, never per-call API billing; the runtime refuses to start a session when `ANTHROPIC_API_KEY` is set unless `--allow-api-key` is passed (§5.3, test in §6.2).
