@@ -8,9 +8,9 @@ The language was called Vision until 2026-11-27; the name is now ultron (owner d
 
 **V0, in development, not released** (2026-11-27, version 0.0.1, branch `v0-lang`).
 
-- 26 of the 27 V0 tasks are merged. T21 (more Max-plan auth checks: Bedrock, Vertex, Foundry, profiles, `apiKeyHelper`) is still in test rounds on its own branch.
+- 26 of the 27 original V0 tasks are merged. T21 (more Max-plan auth checks: Bedrock, Vertex, Foundry, profiles, `apiKeyHelper`) is still in test rounds on its own branch. Two bug-fix tasks, T28 and T29, were added on 2026-11-27 and have not started.
 - Working and tested offline: the parser, checker, compiler, objects and constructors, the session manager, the tool and path guards, gates, `try ... escalate`, `parallel for`, the journal and `ultron resume`, the CLI, and the sample SDLC program in `examples/sdlc/`.
-- Known gap: the checker (`src/checker/`) is tested on its own, but the `ultron` command does not call it yet. `ultron check` reports parse and compile errors only.
+- Known gaps: the checker (`src/checker/`) is tested on its own, but the `ultron` command does not call it yet, so `ultron check` reports parse and compile errors only (task T28). `ultron check std/core.ult` reports duplicate declarations because the file is loaded twice (task T29).
 - The spec is `sdlc/v0/spec.md`. Task status is in `sdlc/v0/tasks.md`.
 
 ## A first example
