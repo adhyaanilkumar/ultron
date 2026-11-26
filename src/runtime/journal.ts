@@ -24,9 +24,9 @@ import { type EscalationResult, openEscalations } from "../escalation/index.js";
 import type { WriteClaims } from "../guard/index.js";
 import { questionId } from "../std/natives.js";
 import { isValid } from "./ajv.js";
-import { asVision, type Effect, type EffectHook, type RunProgramOptions, runProgram } from "./interpreter.js";
+import { asUltron, type Effect, type EffectHook, type RunProgramOptions, runProgram } from "./interpreter.js";
 import { chooseConstructor, classHash, classNameProblem, idProblem, lockIsStale, type ObjectRef } from "./objects.js";
-import { isErrorKind, isPlainObject, VisionError } from "./values.js";
+import { isErrorKind, isPlainObject, UltronError } from "./values.js";
 
 export const RUN_ID = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
 export const EXIT_FINISHED = 0;
@@ -452,7 +452,7 @@ class Journal implements EffectHook {
         throw err;
       }
       if (inChain(err, isRunError)) throw err;
-      const ve = asVision(err);
+      const ve = asUltron(err);
       if (ve.kind === "UsageLimit") throw err;
       const seq = this.append({
         ...head,
@@ -488,7 +488,7 @@ class Journal implements EffectHook {
   }
 
   /** A fatal error outside any effect (decision 36): history only. */
-  fault(ve: VisionError): void {
+  fault(ve: UltronError): void {
     this.append({
       iteration: [],
       kind: "fault",
@@ -532,7 +532,7 @@ class Journal implements EffectHook {
       if (!isErrorKind(rec.error.kind) || rec.error.kind === "UsageLimit")
         bad(`${rec.error.kind} is not a catchable error kind`);
       this.replayed++;
-      throw new VisionError(rec.error.kind as VisionError["kind"], rec.error.message, [...rec.error.errors]);
+      throw new UltronError(rec.error.kind as UltronError["kind"], rec.error.message, [...rec.error.errors]);
     }
     const out = rec.output;
     let value: unknown;
@@ -792,7 +792,7 @@ async function execute(x: Exec): Promise<RunOutcome> {
     save({ status: "finished", exitCode });
     return { ...base, status: "finished", exitCode, value, recorded: j.recorded };
   }
-  const ve = asVision(failure);
+  const ve = asUltron(failure);
   const gate = inChain(failure, isGatePause);
   if (gate || ve.kind === "UsageLimit") {
     save({ status: "paused", exitCode: EXIT_PAUSED, ...(j.pending.length > 0 ? { pending: [...j.pending] } : {}) });

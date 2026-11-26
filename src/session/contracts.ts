@@ -158,7 +158,7 @@ export function checkDocRef(
   schemas: Schemas,
   v: Validator,
 ): string[] {
-  const docName = output["x-vision-ref"];
+  const docName = output["x-ultron-ref"];
   if (typeof docName !== "string") return [];
   const schema = schemas.docs[docName];
   if (typeof value !== "string") return [];

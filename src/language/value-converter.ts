@@ -1,7 +1,7 @@
 import { type CstNode, DefaultValueConverter, type GrammarAST, type ValueType } from "langium";
 
 /** Strips the quote/comment markers off PROMPT and DOC_COMMENT tokens; other terminals use Langium's defaults. */
-export class VisionValueConverter extends DefaultValueConverter {
+export class UltronValueConverter extends DefaultValueConverter {
   protected override runConverter(rule: GrammarAST.AbstractRule, input: string, cstNode: CstNode): ValueType {
     if (rule.name === "PROMPT") return convertPrompt(input);
     if (rule.name === "DOC_COMMENT") return convertDocComment(input);

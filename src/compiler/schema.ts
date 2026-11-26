@@ -1,4 +1,4 @@
-// Vision datatypes to JSON Schema 2020-12 (spec 3.3). Two modes:
+// ultron datatypes to JSON Schema 2020-12 (spec 3.3). Two modes:
 // - "validate" (default): the full schema the runtime checks with Ajv.
 // - "output": the conservative subset Claude structured outputs accept (spec 8; docs checked 2026-11-25):
 //   no recursion, no oneOf/not, no numeric or string-length bounds, objects closed, no $schema, no
@@ -346,13 +346,13 @@ class Compiler {
           pattern: REF_PATTERN,
           description: `ref<${target}>: a vis://<Class>/<id>/<access>/<path> URI.`,
         }
-      : { type: "string", pattern: REF_PATTERN, "x-vision-ref": target };
+      : { type: "string", pattern: REF_PATTERN, "x-ultron-ref": target };
   }
 
   private handle(name: string): JsonSchema {
     return this.mode === "output"
       ? { type: "string", description: `Handle of a ${name} object.` }
-      : { type: "string", "x-vision-handle": name };
+      : { type: "string", "x-ultron-handle": name };
   }
 
   private enumSchema(decl: Enum): JsonSchema {

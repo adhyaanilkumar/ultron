@@ -1,6 +1,6 @@
-// Vision: the ultron agent language (spec 3.2). Departures from the sketch are listed in
+// ultron: the agent language (spec 3.2). Departures from the sketch are listed in
 // sdlc/v0/tasks/T02/plan.md under "Grammar departures from spec 3.2".
-grammar Vision
+grammar Ultron
 
 entry Module:
     ('package' pkg=QualifiedName)?

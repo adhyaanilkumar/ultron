@@ -1,5 +1,5 @@
-// T16 exit codes (spec 5.5). A gate pause reaches the CLI as runProgram's VisionError("Internal") with the
-// GatePaused as its `cause` (asVision wraps every value without a known kind), so pauses are found anywhere in
+// T16 exit codes (spec 5.5). A gate pause reaches the CLI as runProgram's UltronError("Internal") with the
+// GatePaused as its `cause` (asUltron wraps every value without a known kind), so pauses are found anywhere in
 // the cause chain. See sdlc/v0/tasks/T16/plan.md.
 import { GatePaused } from "../std/natives.js";
 import { UsageError } from "./args.js";

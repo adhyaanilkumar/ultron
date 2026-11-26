@@ -13,7 +13,7 @@ import {
   type RunResult,
   resumeRun,
   startRun,
-  VisionError,
+  UltronError,
 } from "../runtime/index.js";
 import type { AgentDriver, FakeStep, SessionRunner } from "../session/index.js";
 import { type Command, parseArgv, type RunFlags, USAGE, UsageError } from "./args.js";
@@ -63,7 +63,7 @@ export interface ResumeOutcome {
 export interface CliDeps {
   /** Builds the real-SDK driver (default: SdkDriver). Never called with `--driver fake`. */
   sdkDriver?: (o: { allowApiKey: boolean }) => AgentDriver;
-  /** T12's resume (default: `journalResume`). Rejects like runProgram: a VisionError (kind) or a GatePaused. */
+  /** T12's resume (default: `journalResume`). Rejects like runProgram: a UltronError (kind) or a GatePaused. */
   resume?: (r: ResumeRequest) => Promise<ResumeOutcome | RunResult>;
   /** T03's checker (default: none, so only parse and compile diagnostics). */
   check?: CheckFn;
@@ -217,13 +217,13 @@ function freeRunId(root: string): string {
 /** A T12 outcome as the CLI's lines and exit code: finished 0 or 3, paused 75, failed 1. */
 function ended(ctx: Ctx, runId: string, o: RunOutcome): number {
   if (o.status === "finished") return finished(ctx, { value: o.value, escalations: o.escalations });
-  return failed(ctx, runId, o.error ?? new VisionError("Internal", `run ${runId} ended as ${o.status}`));
+  return failed(ctx, runId, o.error ?? new UltronError("Internal", `run ${runId} ended as ${o.status}`));
 }
 
 /** T12's resumeRun behind T16's `deps.resume` (the default): rejects like runProgram unless the run finishes. */
 export async function journalResume(r: ResumeRequest): Promise<ResumeOutcome> {
   const b = r.build;
-  if (!b?.program) throw new VisionError("ProgramError", `run ${r.runId}: its source has no program to resume.`);
+  if (!b?.program) throw new UltronError("ProgramError", `run ${r.runId}: its source has no program to resume.`);
   const o = await resumeRun({
     runId: r.runId,
     program: b.program,
@@ -239,7 +239,7 @@ export async function journalResume(r: ResumeRequest): Promise<ResumeOutcome> {
     allowApiKey: r.allowApiKey,
     ...(r.limits ? { limits: r.limits } : {}),
   });
-  if (o.status !== "finished") throw o.error ?? new VisionError("Internal", `run ${r.runId} ended as ${o.status}`);
+  if (o.status !== "finished") throw o.error ?? new UltronError("Internal", `run ${r.runId} ended as ${o.status}`);
   return { value: o.value, escalations: o.escalations };
 }
 

@@ -1,4 +1,4 @@
-// T27 (spec decision 51): std/sdlc.vis `WaveLog`, one wave's record for its end-of-wave gate. Vision has no list
+// T27 (spec decision 51): std/sdlc.vis `WaveLog`, one wave's record for its end-of-wave gate. ultron has no list
 // append, so a program cannot collect what its `parallel for` did; these natives keep it in the object's own
 // `public/report.md` (a `WaveReport` doc), which is also the gate's subject. The report is the only state: each
 // call reads it, changes it and writes it back synchronously, so calls from parallel iterations never interleave.

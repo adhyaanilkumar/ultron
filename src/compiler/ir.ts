@@ -1,4 +1,4 @@
-// Intermediate representation of compiled Vision classes and programs (spec 4, 5.1), with Zod schemas so the
+// Intermediate representation of compiled ultron classes and programs (spec 4, 5.1), with Zod schemas so the
 // runtime can check a `.ultron/build/` file before it trusts it.
 import { z } from "zod";
 import type { JsonSchema } from "./schema.js";
@@ -196,7 +196,7 @@ export interface AgentSkill {
   tags: string[];
   inputModes: string[];
   outputModes: string[];
-  /** Vision extension: A2A has no standard schema field. */
+  /** ultron extension: A2A has no standard schema field. */
   inputSchema: JsonSchema;
   outputSchema: JsonSchema;
 }

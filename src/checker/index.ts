@@ -1,4 +1,4 @@
-// The Vision checker (T03; spec 5.1): pure functions over the AST plus the imported files it reads.
+// The ultron checker (T03; spec 5.1): pure functions over the AST plus the imported files it reads.
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "../language/parse.js";

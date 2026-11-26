@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { type ParseResult as LangiumParseResult, URI } from "langium";
 import type { Module } from "./generated/ast.js";
-import { createVisionServices, type VisionServices } from "./vision-module.js";
+import { createUltronServices, type UltronServices } from "./ultron-module.js";
 
 export type { Module } from "./generated/ast.js";
 
@@ -19,10 +19,10 @@ export interface ParseDiagnostic {
  * The AST root. The index signature lets callers treat it as a plain record (e.g. walk its own properties)
  * without a double cast; the generated `Module` properties keep their types.
  */
-export type VisionAst = Module & Record<string, unknown>;
+export type UltronAst = Module & Record<string, unknown>;
 
 export interface ParseResult {
-  ast: VisionAst;
+  ast: UltronAst;
   /** Lexer and parser errors only; names and types are checked later (T03). */
   diagnostics: ParseDiagnostic[];
 }
@@ -37,7 +37,7 @@ const OPENERS = new Set(["{", "[", "("]);
 const CLOSERS = new Set(["}", "]", ")"]);
 const BOM = String.fromCodePoint(0xfeff);
 
-let services: VisionServices | undefined;
+let services: UltronServices | undefined;
 
 /** Parses a `.vis` file from disk. Never throws on bad syntax: errors come back as diagnostics. */
 export async function parse(file: string): Promise<ParseResult> {
@@ -46,12 +46,12 @@ export async function parse(file: string): Promise<ParseResult> {
   return parseString(text, path);
 }
 
-/** Parses Vision source text; `path` only names the document. Never throws on bad input. */
+/** Parses ultron source text; `path` only names the document. Never throws on bad input. */
 export function parseString(source: string, path = "memory.vis"): ParseResult {
   const text = source.startsWith(BOM) ? source.slice(BOM.length) : source;
   const end = endPosition(text);
   try {
-    services ??= createVisionServices();
+    services ??= createUltronServices();
     const tooDeep = nestingError(services, text);
     if (tooDeep) return { ast: emptyModule(), diagnostics: [tooDeep] };
     const factory = services.shared.workspace.LangiumDocumentFactory;
@@ -61,7 +61,7 @@ export function parseString(source: string, path = "memory.vis"): ParseResult {
       ...lexerErrors.map((e) => lexerDiagnostic(e, end)),
       ...parserErrors.map((e) => parserDiagnostic(e, end)),
     ].sort((a, b) => a.line - b.line || a.column - b.column);
-    return { ast: value as VisionAst, diagnostics };
+    return { ast: value as UltronAst, diagnostics };
   } catch (err) {
     // A thrown parse can leave the shared Chevrotain parser mid-rule; drop it so the next call starts clean.
     services = undefined;
@@ -75,7 +75,7 @@ export function parseString(source: string, path = "memory.vis"): ParseResult {
  * `{`, `[`, `(`, plus each `else if` in the current chain and each `not` in the current run (the grammar
  * nests `If` inside `If` and `not` inside `not` for those).
  */
-function nestingError(svc: VisionServices, text: string): ParseDiagnostic | undefined {
+function nestingError(svc: UltronServices, text: string): ParseDiagnostic | undefined {
   // Per bracket level i: chains[i] = `else if` links of the latest `if` chain; nots[i] = open `not`s.
   const chains: number[] = [0];
   const nots: number[] = [0];
@@ -86,7 +86,7 @@ function nestingError(svc: VisionServices, text: string): ParseDiagnostic | unde
     openNots -= nots[level] ?? 0;
     nots[level] = 0;
   };
-  for (const token of svc.Vision.parser.Lexer.tokenize(text).tokens) {
+  for (const token of svc.Ultron.parser.Lexer.tokenize(text).tokens) {
     const kind = token.tokenType.name;
     const level = chains.length - 1;
     if (OPENERS.has(kind)) {
@@ -122,8 +122,8 @@ function nestingError(svc: VisionServices, text: string): ParseDiagnostic | unde
   return undefined;
 }
 
-function emptyModule(): VisionAst {
-  return { $type: "Module", imports: [], decls: [] } as unknown as VisionAst;
+function emptyModule(): UltronAst {
+  return { $type: "Module", imports: [], decls: [] } as unknown as UltronAst;
 }
 
 type ILexingError = LangiumParseResult["lexerErrors"][number];

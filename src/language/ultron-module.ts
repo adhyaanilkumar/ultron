@@ -8,25 +8,25 @@ import {
   type Module,
   type PartialLangiumCoreServices,
 } from "langium";
-import { VisionGeneratedModule, VisionGeneratedSharedModule } from "./generated/module.js";
-import { VisionValueConverter } from "./value-converter.js";
+import { UltronGeneratedModule, UltronGeneratedSharedModule } from "./generated/module.js";
+import { UltronValueConverter } from "./value-converter.js";
 
-/** Vision's overrides of Langium's core services (no language server in V0). */
-export const VisionModule: Module<LangiumCoreServices, PartialLangiumCoreServices> = {
+/** Ultron's overrides of Langium's core services (no language server in V0). */
+export const UltronModule: Module<LangiumCoreServices, PartialLangiumCoreServices> = {
   parser: {
-    ValueConverter: () => new VisionValueConverter(),
+    ValueConverter: () => new UltronValueConverter(),
   },
 };
 
-export interface VisionServices {
+export interface UltronServices {
   shared: LangiumSharedCoreServices;
-  Vision: LangiumCoreServices;
+  Ultron: LangiumCoreServices;
 }
 
-/** Core (parser-only) Langium services for Vision. File reading is done by the caller. */
-export function createVisionServices(): VisionServices {
-  const shared = inject(createDefaultSharedCoreModule(EmptyFileSystem), VisionGeneratedSharedModule);
-  const Vision = inject(createDefaultCoreModule({ shared }), VisionGeneratedModule, VisionModule);
-  shared.ServiceRegistry.register(Vision);
-  return { shared, Vision };
+/** Core (parser-only) Langium services for Ultron. File reading is done by the caller. */
+export function createUltronServices(): UltronServices {
+  const shared = inject(createDefaultSharedCoreModule(EmptyFileSystem), UltronGeneratedSharedModule);
+  const Ultron = inject(createDefaultCoreModule({ shared }), UltronGeneratedModule, UltronModule);
+  shared.ServiceRegistry.register(Ultron);
+  return { shared, Ultron };
 }

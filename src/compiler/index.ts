@@ -1,4 +1,4 @@
-// The Vision compiler (spec 5.1, 5.2): AST -> ClassIR / ProgramIR, contract.json and A2A card.json, written to
+// The ultron compiler (spec 5.1, 5.2): AST -> ClassIR / ProgramIR, contract.json and A2A card.json, written to
 // `<root>/.ultron/build/`. `compile` never throws on a bad program; problems come back as diagnostics.
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";

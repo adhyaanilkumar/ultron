@@ -1,6 +1,6 @@
 export { cmdLine, killTree, LOG_TAIL_BYTES, resolveExecutable, runCommand, splitCommand } from "./exec.js";
 export {
-  asVision,
+  asUltron,
   DEFAULT_MAX_CALL_DEPTH,
   DEFAULT_MAX_STEPS,
   type Effect,
@@ -50,4 +50,4 @@ export {
   spawnExec,
   TIMEOUT_EXIT,
 } from "./program-exec.js";
-export { type CallSite, type FatalKind, ObjHandle, VisionError, type VisionKind } from "./values.js";
+export { type CallSite, type FatalKind, ObjHandle, UltronError, type UltronKind } from "./values.js";
