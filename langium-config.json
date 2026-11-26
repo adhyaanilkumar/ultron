@@ -1,10 +1,10 @@
 {
-  "projectName": "Vision",
+  "projectName": "Ultron",
   "languages": [
     {
-      "id": "vision",
-      "grammar": "src/language/vision.langium",
-      "fileExtensions": [".vis"]
+      "id": "ultron",
+      "grammar": "src/language/ultron.langium",
+      "fileExtensions": [".ult"]
     }
   ],
   "out": "src/language/generated",

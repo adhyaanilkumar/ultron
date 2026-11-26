@@ -1,8 +1,0 @@
-// Same directory, no package line: same package as owner.vis, so protected state is readable.
-import "owner.vis"
-
-program P() {
-  let o = new Owner()
-  let t = o.title
-  return o.notes
-}

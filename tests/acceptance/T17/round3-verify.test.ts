@@ -153,7 +153,7 @@ program P(doc: ref<Doc>) {
   return "ok"
 }
 `;
-  const DOC = "vis://Author/a1/public/draft.md";
+  const DOC = "ult://Author/a1/public/draft.md";
   const step = [{ tool: "Write", input: { file_path: "../../../shared.txt", content: "w" } }, { structured: { n: 1 } }];
   const kinds = (root: string, stdout: string) =>
     escalationFiles(root, runIdOf(stdout) as string).map((f) => String(frontmatter(f).kind));
@@ -163,9 +163,9 @@ program P(doc: ref<Doc>) {
     async () => {
       p = makeProject();
       writeDoc(p.root, DOC);
-      p.write("n.vis", SRC);
+      p.write("n.ult", SRC);
       const fx = p.fixtures("fx", { "W.work": [step, step] });
-      const args = ["n.vis", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx];
+      const args = ["n.ult", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx];
       const base = await ultron(p, ["run", ...args], "approve\nok\n");
       expect(base.code, show(base)).toBe(3);
       expect(kinds(p.root, base.stdout)).toEqual(["WriteConflict"]);

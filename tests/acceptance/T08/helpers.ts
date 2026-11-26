@@ -58,7 +58,7 @@ export interface Matcher {
   onFailure?: "continue" | "block";
 }
 
-const VISION = `enum Status { draft, approved }
+const ULTRON = `enum Status { draft, approved }
 doc Spec {
   title: text
   status: Status
@@ -75,7 +75,7 @@ let cached: { spec: JsonSchema; counter: JsonSchema } | undefined;
 /** T04 schemas for the test datatypes: doc Spec (frontmatter) and type Counter (JSON state). */
 export function schemas(): { spec: JsonSchema; counter: JsonSchema } {
   if (cached) return cached;
-  const { ast, diagnostics } = parseString(VISION);
+  const { ast, diagnostics } = parseString(ULTRON);
   expect(diagnostics).toEqual([]);
   const set = compileSchemas(ast);
   expect(set.diagnostics).toEqual([]);

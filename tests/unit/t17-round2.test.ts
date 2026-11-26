@@ -25,8 +25,8 @@ function tmp(): string {
 describe("wire: one WriteClaims table for the run", () => {
   it("returns a WriteClaims that the SessionManager shares", async () => {
     const root = tmp();
-    writeFileSync(join(root, "p.vis"), "program P() {\n  return 1\n}\n", "utf8");
-    const l = await loadProject(root, join(root, "p.vis"));
+    writeFileSync(join(root, "p.ult"), "program P() {\n  return 1\n}\n", "utf8");
+    const l = await loadProject(root, join(root, "p.ult"));
     if (!l.built) throw new Error(l.errors.join("\n"));
     const w = wire({
       root,

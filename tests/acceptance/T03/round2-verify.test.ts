@@ -20,7 +20,7 @@ const show = (ds: Diag[]) => ds.map((d) => `${d.line}:${d.column} ${d.code} ${d.
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "T03 verify2 "));
 let n = 0;
-async function checkFiles(files: Record<string, string>, main = "main.vis"): Promise<Diag[]> {
+async function checkFiles(files: Record<string, string>, main = "main.ult"): Promise<Diag[]> {
   const dir = join(tmpRoot, `case ${n++}`);
   for (const [name, src] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
@@ -32,9 +32,9 @@ async function checkFiles(files: Record<string, string>, main = "main.vis"): Pro
 describe("T03 verify 2: cycles and diamonds", () => {
   it("a cycle through a three-file import loop is inheritance-cycle", async () => {
     const ds = await checkFiles({
-      "main.vis": `import "x.vis"\nagent A extends C {\n  model: "sonnet"\n}\n`,
-      "x.vis": `import "y.vis"\nagent B extends A {\n}\n`,
-      "y.vis": `import "main.vis"\nagent C extends B {\n}\n`,
+      "main.ult": `import "x.ult"\nagent A extends C {\n  model: "sonnet"\n}\n`,
+      "x.ult": `import "y.ult"\nagent B extends A {\n}\n`,
+      "y.ult": `import "main.ult"\nagent C extends B {\n}\n`,
     });
     expect(
       errors(ds).some((d) => d.code === "inheritance-cycle"),
@@ -44,7 +44,7 @@ describe("T03 verify 2: cycles and diamonds", () => {
 
   it("a diamond of interfaces (D extends L, R; both extend Base) is not a cycle", async () => {
     const ds = await checkFiles({
-      "main.vis": `interface Base {\n  a() -> text\n}\ninterface L extends Base {\n  l() -> text\n}
+      "main.ult": `interface Base {\n  a() -> text\n}\ninterface L extends Base {\n  l() -> text\n}
 interface R extends Base {\n  r() -> text\n}\ninterface D extends L, R {\n  d() -> text\n}
 agent X implements D, L, R, Base {
   model: "sonnet"
@@ -62,7 +62,7 @@ agent X implements D, L, R, Base {
 describe("T03 verify 2: bind", () => {
   it("bind to a class that implements the interface through a 3-level ancestor chain is clean", async () => {
     const ds = await checkFiles({
-      "main.vis": `interface Base {\n  a() -> text\n}\ninterface I extends Base {\n  b() -> text\n}
+      "main.ult": `interface Base {\n  a() -> text\n}\ninterface I extends Base {\n  b() -> text\n}
 agent G implements I {
   model: "sonnet"
   a() -> text """a"""
@@ -80,7 +80,7 @@ program Q() {
 
   it("new I() where `bind I to C` names an abstract class is an error", async () => {
     const ds = await checkFiles({
-      "main.vis": `interface I {\n  a() -> text\n}
+      "main.ult": `interface I {\n  a() -> text\n}
 abstract agent C implements I {
   model: "sonnet"
   abstract a() -> text
@@ -105,17 +105,17 @@ describe("T03 verify 2: tools must be a flat list of names (else Bash could slip
     ["a bare string", `"Bash"`],
     ["a nested list", `[["Bash"]]`],
   ])("tools as %s is an error", async (_name, value) => {
-    const ds = await checkFiles({ "main.vis": `agent A {\n  model: "sonnet"\n  tools: ${value}\n}\n` });
+    const ds = await checkFiles({ "main.ult": `agent A {\n  model: "sonnet"\n  tools: ${value}\n}\n` });
     expect(errors(ds).length, show(ds)).toBeGreaterThan(0);
   });
 
   it("an empty tools list is clean, and a child of an empty-tools parent cannot add tools", async () => {
     const ok = await checkFiles({
-      "main.vis": `agent A {\n  model: "sonnet"\n  tools: []\n}\nagent B extends A {\n  tools: []\n}\n`,
+      "main.ult": `agent A {\n  model: "sonnet"\n  tools: []\n}\nagent B extends A {\n  tools: []\n}\n`,
     });
     expect(ok, show(ok)).toEqual([]);
     const bad = await checkFiles({
-      "main.vis": `agent A {\n  model: "sonnet"\n  tools: []\n}\nagent B extends A {\n  tools: ["Read"]\n}\n`,
+      "main.ult": `agent A {\n  model: "sonnet"\n  tools: []\n}\nagent B extends A {\n  tools: ["Read"]\n}\n`,
     });
     expect(errors(bad).map((d) => d.code)).toEqual(["tools-widened"]);
   });

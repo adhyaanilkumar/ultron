@@ -74,9 +74,9 @@ describe("T27 fail set: the wave gate shows the wave's one escalation (decision 
 
   it("the wave gate's subject is a doc that carries the TaskList and the escalation (id and task)", () => {
     const [w] = waveGates(r.stdout);
-    const tasksGate = questions(r.stdout).find((q) => q.subject?.startsWith("vis://Decomposer/") && !isWaveGate(q));
+    const tasksGate = questions(r.stdout).find((q) => q.subject?.startsWith("ult://Decomposer/") && !isWaveGate(q));
     expect(tasksGate?.subject, "the tasks gate asked about the TaskList").toBeDefined();
-    expect(w?.subject, "the wave gate's Subject line").toMatch(/^vis:\/\//);
+    expect(w?.subject, "the wave gate's Subject line").toMatch(/^ult:\/\//);
     const fm = subjectFrontmatter(p.root, w as never);
     const strs = stringsIn(fm);
     const carriesTasks = Array.isArray(fm.waves) || strs.includes(tasksGate?.subject as string);

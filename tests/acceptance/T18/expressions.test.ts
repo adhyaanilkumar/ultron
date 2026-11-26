@@ -29,10 +29,10 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 type Node = { $type?: string; [k: string]: unknown };
 type Diag = { severity: string; message: string; line: number; column: number };
 
-const tmp = mkdtempSync(join(tmpdir(), "vision t18 "));
+const tmp = mkdtempSync(join(tmpdir(), "ultron t18 "));
 let counter = 0;
 async function parseText(src: string) {
-  const file = join(tmp, `case ${counter++}.vis`);
+  const file = join(tmp, `case ${counter++}.ult`);
   writeFileSync(file, src, "utf8");
   return (await parse(file)) as unknown as { ast: Node; diagnostics: Diag[] };
 }
@@ -296,7 +296,7 @@ describe("T18 malformed expressions give diagnostics and never throw", () => {
 });
 
 describe("T18 regressions: examples still parse", () => {
-  for (const ex of ["examples/hello.vis", "examples/reviewers.vis", "examples/sdlc/sdlc.vis"]) {
+  for (const ex of ["examples/hello.ult", "examples/reviewers.ult", "examples/sdlc/sdlc.ult"]) {
     it(`${ex} parses with no diagnostics`, async () => {
       const res = (await parse(join(root, ex))) as unknown as { diagnostics: Diag[] };
       expect(res.diagnostics, fmt(res.diagnostics)).toEqual([]);
@@ -316,7 +316,7 @@ describe("T18 regressions: examples still parse", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Spec sync: the ```langium block in spec §3.2 defines exactly the rules of vision.langium.
+// Spec sync: the ```langium block in spec §3.2 defines exactly the rules of ultron.langium.
 // A rule definition is a line starting at column 0 with an optional `entry` / `hidden` / `terminal` /
 // `fragment` prefix, the rule name, an optional `returns X` / `infers X`, then `:`; or `type X =`.
 // ---------------------------------------------------------------------------------------------
@@ -345,7 +345,7 @@ function specGrammarBlock(): string {
 }
 
 describe("T18 spec §3.2 grammar matches vision.langium", () => {
-  const grammar = readFileSync(join(root, "src", "language", "vision.langium"), "utf8");
+  const grammar = readFileSync(join(root, "src", "language", "ultron.langium"), "utf8");
   const real = ruleNames(grammar);
 
   it("the grammar defines the expression rules (sanity of the rule scanner)", () => {

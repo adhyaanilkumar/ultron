@@ -84,7 +84,7 @@ function expectUsage(r: ProcResult, mention?: string): void {
 }
 
 function hello(proj: Project): { file: string; fx: string } {
-  return { file: proj.write("hello.vis", helloSource()), fx: proj.fixtures("fixtures", HELLO_FIXTURES) };
+  return { file: proj.write("hello.ult", helloSource()), fx: proj.fixtures("fixtures", HELLO_FIXTURES) };
 }
 
 function fake(fx: string): string[] {
@@ -115,7 +115,7 @@ describe("T16 usage errors exit 2", () => {
     "an unknown command",
     async () => {
       project();
-      expectUsage(await cli(["frobnicate", "x.vis"]), "frobnicate");
+      expectUsage(await cli(["frobnicate", "x.ult"]), "frobnicate");
     },
     T,
   );
@@ -189,7 +189,7 @@ describe("T16 --arg k=v", () => {
     "splits at the first '=': x=a=b gives 'a=b'",
     async () => {
       const proj = project();
-      const file = proj.write("echo.vis", ECHO);
+      const file = proj.write("echo.ult", ECHO);
       const r = await cli(["run", file, "--arg", "x=a=b"]);
       expectExit(r, 0);
       expect(resultOf(r.stdout)).toBe("a=b");
@@ -201,7 +201,7 @@ describe("T16 --arg k=v", () => {
     "keeps spaces and an empty value as text",
     async () => {
       const proj = project();
-      const file = proj.write("echo.vis", ECHO);
+      const file = proj.write("echo.ult", ECHO);
       let r = await cli(["run", file, "--arg", "x=hello  world "]);
       expectExit(r, 0);
       expect(resultOf(r.stdout)).toBe("hello  world ");
@@ -216,7 +216,7 @@ describe("T16 --arg k=v", () => {
     "takes several args, in any order",
     async () => {
       const proj = project();
-      const file = proj.write("echo2.vis", ECHO2);
+      const file = proj.write("echo2.ult", ECHO2);
       const r = await cli(["run", file, "--arg", "b=2", "--arg", "a=1"]);
       expectExit(r, 0);
       expect(resultOf(r.stdout)).toEqual({ a: "1", b: "2" });
@@ -228,7 +228,7 @@ describe("T16 --arg k=v", () => {
     "refuses a missing value, no '=', an empty name, and a repeated name with exit 2",
     async () => {
       const proj = project();
-      const file = proj.write("echo.vis", ECHO);
+      const file = proj.write("echo.ult", ECHO);
       expectUsage(await cli(["run", file, "--arg"]), "--arg");
       expectUsage(await cli(["run", file, "--arg", "x"]), "x");
       expectUsage(await cli(["run", file, "--arg", "=v"]), "--arg");
@@ -241,7 +241,7 @@ describe("T16 --arg k=v", () => {
     "a missing or unknown program arg is a runtime error (exit 1) from runProgram's input check",
     async () => {
       const proj = project();
-      const file = proj.write("echo.vis", ECHO);
+      const file = proj.write("echo.ult", ECHO);
       let r = await cli(["run", file]);
       expectExit(r, 1);
       expect(hasResultLine(r.stdout)).toBe(false);
@@ -257,8 +257,8 @@ describe("T16 ultron check", () => {
     "hello.vis and reviewers.vis (std/core.vis implicit) check clean with exit 0 and write nothing",
     async () => {
       const proj = project();
-      const h = proj.write("hello.vis", helloSource());
-      const rv = proj.write("reviewers.vis", reviewersSource());
+      const h = proj.write("hello.ult", helloSource());
+      const rv = proj.write("reviewers.ult", reviewersSource());
       expectExit(await cli(["check", h]), 0);
       expectExit(await cli(["check", rv]), 0);
       expect(existsSync(join(proj.root, ".ultron")), "check writes no .ultron/").toBe(false);
@@ -270,14 +270,14 @@ describe("T16 ultron check", () => {
     "a parse error exits 2 and prints <file>:<line>:<col>: error: with the line in the user's own file",
     async () => {
       const proj = project();
-      const text = readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.vis"), "utf8");
-      const file = proj.write("bad semi.vis", text);
+      const text = readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.ult"), "utf8");
+      const file = proj.write("bad semi.ult", text);
       const r = await cli(["check", file]);
       expectExit(r, 2);
       const all = `${r.stdout}\n${r.stderr}`;
-      const m = /bad semi\.vis:(\d+):(\d+): error: /.exec(all);
+      const m = /bad semi\.ult:(\d+):(\d+): error: /.exec(all);
       expect(m, show(r)).not.toBeNull();
-      expect(Number(m?.[1]), "line 5 of the user's file, not of std/core.vis + file").toBe(5);
+      expect(Number(m?.[1]), "line 5 of the user's file, not of std/core.ult + file").toBe(5);
     },
     T,
   );
@@ -286,7 +286,7 @@ describe("T16 ultron check", () => {
     "a compile error (two programs) exits 2 and names the code",
     async () => {
       const proj = project();
-      const file = proj.write("two.vis", TWO_PROGRAMS);
+      const file = proj.write("two.ult", TWO_PROGRAMS);
       const r = await cli(["check", file]);
       expectExit(r, 2);
       expect(`${r.stdout}${r.stderr}`).toContain("multiple-programs");
@@ -299,13 +299,13 @@ describe("T16 ultron check", () => {
     "a missing file and a directory exit 2 and name the path",
     async () => {
       const proj = project();
-      let r = await cli(["check", join(proj.root, "no such.vis")]);
+      let r = await cli(["check", join(proj.root, "no such.ult")]);
       expectExit(r, 2);
-      expect(r.stderr).toContain("no such.vis");
-      proj.write("adir.vis/x.txt", "x");
-      r = await cli(["check", join(proj.root, "adir.vis")]);
+      expect(r.stderr).toContain("no such.ult");
+      proj.write("adir.ult/x.txt", "x");
+      r = await cli(["check", join(proj.root, "adir.ult")]);
       expectExit(r, 2);
-      expect(r.stderr).toContain("adir.vis");
+      expect(r.stderr).toContain("adir.ult");
     },
     T,
   );
@@ -314,8 +314,8 @@ describe("T16 ultron check", () => {
     "a relative path with spaces in folder and file name",
     async () => {
       const proj = project();
-      proj.write("sub dir/my app.vis", helloSource());
-      expectExit(await cli(["check", "sub dir/my app.vis"]), 0);
+      proj.write("sub dir/my app.ult", helloSource());
+      expectExit(await cli(["check", "sub dir/my app.ult"]), 0);
     },
     T,
   );
@@ -324,7 +324,7 @@ describe("T16 ultron check", () => {
     "an absolute path with forward slashes",
     async () => {
       const proj = project();
-      const file = proj.write("sub dir/my app.vis", helloSource());
+      const file = proj.write("sub dir/my app.ult", helloSource());
       expectExit(await cli(["check", file.split("\\").join("/")]), 0);
     },
     T,
@@ -334,9 +334,9 @@ describe("T16 ultron check", () => {
     "(Windows only) an absolute backslash path, a .\\ relative path and a lower-case drive letter",
     async () => {
       const proj = project();
-      const file = proj.write("sub dir/my app.vis", helloSource());
+      const file = proj.write("sub dir/my app.ult", helloSource());
       expectExit(await cli(["check", backslashed(file)]), 0);
-      expectExit(await cli(["check", ".\\sub dir\\my app.vis"]), 0);
+      expectExit(await cli(["check", ".\\sub dir\\my app.ult"]), 0);
       const lower = backslashed(file).replace(/^([A-Z]):/, (_, d: string) => `${d.toLowerCase()}:`);
       expect(lower).not.toBe(backslashed(file));
       expectExit(await cli(["check", lower]), 0);
@@ -350,7 +350,7 @@ describe("T16 ultron build", () => {
     "hello.vis builds with exit 0 into <cwd>/.ultron/build/",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       expectExit(await cli(["build", file]), 0);
       const build = join(proj.root, ".ultron", "build");
       expect(existsSync(join(build, "Summarizer.json"))).toBe(true);
@@ -364,11 +364,11 @@ describe("T16 ultron build", () => {
     "a compile error or parse error exits 2 and writes no program.json",
     async () => {
       const proj = project();
-      const two = proj.write("two.vis", TWO_PROGRAMS);
+      const two = proj.write("two.ult", TWO_PROGRAMS);
       expectExit(await cli(["build", two]), 2);
       const semi = proj.write(
-        "semi.vis",
-        readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.vis"), "utf8"),
+        "semi.ult",
+        readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.ult"), "utf8"),
       );
       expectExit(await cli(["build", semi]), 2);
       expect(existsSync(join(proj.root, ".ultron", "build", "program.json"))).toBe(false);
@@ -401,7 +401,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("reviewers.vis", reviewersSource());
+      const file = proj.write("reviewers.ult", reviewersSource());
       const fx = proj.fixtures("fx", reviewFixtures("approve"));
       const r = await cli(["run", file, "--arg", `doc=${DOC_REF}`, ...fake(fx)]);
       expectExit(r, 0);
@@ -418,7 +418,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("reviewers.vis", reviewersSource());
+      const file = proj.write("reviewers.ult", reviewersSource());
       const fx = proj.fixtures("fx", reviewFixtures("reject"));
       const r = await cli(["run", file, "--arg", `doc=${DOC_REF}`, ...fake(fx)]);
       expectExit(r, 1);
@@ -433,7 +433,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
     "an uncaught raise (BOOM) exits 1 and names the kind",
     async () => {
       const proj = project();
-      const file = proj.write("boom.vis", BOOM);
+      const file = proj.write("boom.ult", BOOM);
       const r = await cli(["run", file]);
       expectExit(r, 1);
       expect(r.stderr).toContain("CommandFailed");
@@ -446,7 +446,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
     "a fixture missing for a call is a runtime error, exit 1",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const fx = proj.fixtures("fx", { "Summarizer.init": [[]] });
       expectExit(await cli(["run", file, "--arg", "file=file:///doc.md", ...fake(fx)]), 1);
     },
@@ -457,7 +457,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
     "a try that always fails, escalated to FileEscalator: exit 3, an escalation: E1 line, the doc on disk",
     async () => {
       const proj = project();
-      const file = proj.write("esc.vis", escalatingSource());
+      const file = proj.write("esc.ult", escalatingSource());
       const r = await cli(["run", file]);
       expectExit(r, 3);
       expect(r.stdout, show(r)).toMatch(/^escalation: E1\b/m);
@@ -474,7 +474,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
     "the plan's usage limit pauses: exit 75, and the output says how to resume this run",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const fx = proj.fixtures("fx", HELLO_USAGE_LIMIT);
       const r = await cli(["run", file, "--arg", "file=file:///doc.md", ...fake(fx)]);
       expectExit(r, 75);
@@ -493,7 +493,7 @@ describe("T16 HumanGate on the real stdin", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("gated.vis", GATED);
+      const file = proj.write("gated.ult", GATED);
       const r = await cli(["run", file, "--arg", `doc=${DOC_REF}`], { input: "approve\nlooks fine\n" });
       expectExit(r, 0);
       expect(r.stdout).toContain("Ship it?");
@@ -507,7 +507,7 @@ describe("T16 HumanGate on the real stdin", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("gated.vis", GATED);
+      const file = proj.write("gated.ult", GATED);
       const r = await cli(["run", file, "--arg", `doc=${DOC_REF}`], {
         input: "quit\napprove\nmore\n",
         keepStdinOpen: true,
@@ -525,7 +525,7 @@ describe("T16 HumanGate on the real stdin", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("gated.vis", GATED);
+      const file = proj.write("gated.ult", GATED);
       expectExit(await cli(["run", file, "--arg", `doc=${DOC_REF}`], { input: "" }), 75);
     },
     T,
@@ -538,7 +538,7 @@ describe("T16 --bind I=C reaches the runtime", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("reviewers.vis", reviewersSource(LENIENT));
+      const file = proj.write("reviewers.ult", reviewersSource(LENIENT));
       const fx = proj.fixtures("fx", reviewFixtures("approve", "LenientCritic"));
       const r = await cli(["run", file, "--arg", `doc=${DOC_REF}`, "--bind", "Reviewer=LenientCritic", ...fake(fx)]);
       expectExit(r, 0);
@@ -553,7 +553,7 @@ describe("T16 --bind I=C reaches the runtime", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("reviewers.vis", reviewersSource());
+      const file = proj.write("reviewers.ult", reviewersSource());
       const fx = proj.fixtures("fx", reviewFixtures("approve"));
       const base = ["run", file, "--arg", `doc=${DOC_REF}`, ...fake(fx)];
       expectUsage(await cli([...base, "--bind", "Reviewer"]), "--bind");
@@ -608,7 +608,7 @@ describe("T16 --max-steps and --max-depth (decision 40)", () => {
     "a tiny --max-steps ends a looping program with exit 1 (LimitExceeded), quickly",
     async () => {
       const proj = project();
-      const file = proj.write("spin.vis", LOOP_FOREVER);
+      const file = proj.write("spin.ult", LOOP_FOREVER);
       const r = await cli(["run", file, "--max-steps", "50"], { timeoutMs: 30_000 });
       expectExit(r, 1);
       expect(r.stderr).toContain("LimitExceeded");
@@ -620,7 +620,7 @@ describe("T16 --max-steps and --max-depth (decision 40)", () => {
     "--max-steps reaches the runtime: a 30-step loop passes by default and fails under --max-steps 5",
     async () => {
       const proj = project();
-      const file = proj.write("thirty.vis", LOOP_30);
+      const file = proj.write("thirty.ult", LOOP_30);
       let r = await cli(["run", file]);
       expectExit(r, 0);
       expect(resultOf(r.stdout)).toBe("dd");
@@ -637,7 +637,7 @@ describe("T16 --max-steps and --max-depth (decision 40)", () => {
     "--max-depth reaches the runtime: depth 6 passes with --max-depth 50 and fails with --max-depth 3",
     async () => {
       const proj = project();
-      const file = proj.write("deep.vis", DEPTH_6);
+      const file = proj.write("deep.ult", DEPTH_6);
       let r = await cli(["run", file, "--max-depth", "50"]);
       expectExit(r, 0);
       expect(resultOf(r.stdout)).toBe("bottom");
@@ -652,7 +652,7 @@ describe("T16 --max-steps and --max-depth (decision 40)", () => {
     "non-numeric, zero, negative, fractional, empty or missing values are refused with exit 2",
     async () => {
       const proj = project();
-      const file = proj.write("thirty.vis", LOOP_30);
+      const file = proj.write("thirty.ult", LOOP_30);
       for (const flag of ["--max-steps", "--max-depth"]) {
         for (const bad of ["abc", "0", "-1", "1.5", "", "1e3x"]) {
           expectUsage(await cli(["run", file, flag, bad]), flag);
@@ -702,7 +702,7 @@ describe("T16 ultron objects", () => {
     "objects takes no file or flags",
     async () => {
       project();
-      expectUsage(await cli(["objects", "x.vis"]));
+      expectUsage(await cli(["objects", "x.ult"]));
       expectUsage(await cli(["objects", "--driver", "fake"]), "--driver");
     },
     T,
@@ -740,11 +740,11 @@ describe("T16 output is plain text", () => {
         const proj = project();
         const { file, fx } = hello(proj);
         const semi = proj.write(
-          "semi.vis",
-          readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.vis"), "utf8"),
+          "semi.ult",
+          readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.ult"), "utf8"),
         );
         writeDoc(proj.root, DOC_REF);
-        const gated = proj.write("gated.vis", GATED);
+        const gated = proj.write("gated.ult", GATED);
         const runs = [
           await cli(["check", semi], { env }),
           await cli(["run", file, "--nope"], { env }),

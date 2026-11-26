@@ -118,7 +118,7 @@ export interface Program {
 
 /** Compiles SOURCE with the real T02/T04/T05 code. Adds `Basher`: Writer with `Bash` forced into its tools. */
 export function program(): Program {
-  const { ast, diagnostics } = parseString(SOURCE, "t10.vis");
+  const { ast, diagnostics } = parseString(SOURCE, "t10.ult");
   expect(diagnostics, "T10 sample must parse").toEqual([]);
   const result = compile(ast);
   expect(

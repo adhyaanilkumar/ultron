@@ -1,7 +1,7 @@
 // expect-line: 5
 // expect-message: package
 // `package` is only allowed as the first declaration, before imports.
-import "std/sdlc.vis"
+import "std/sdlc.ult"
 package ultron.sdlc
 
 enum Tone { plain }

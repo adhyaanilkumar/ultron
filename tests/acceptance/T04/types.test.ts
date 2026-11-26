@@ -1,4 +1,4 @@
-// T04 acceptance: one test per Vision datatype (tasks.md T04; spec 3.3). See helpers.ts for the API.
+// T04 acceptance: one test per ultron datatype (tasks.md T04; spec 3.3). See helpers.ts for the API.
 // Written by the independent tester before any implementation exists. Developers never edit this file.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -118,9 +118,9 @@ describe("T04 ref<T> (spec 3.3: vis://<Class>/<id>/<access>/<path>)", () => {
   it("accepts vis:// URIs with public/protected/private access and a path", () => {
     const { set, root } = wrap("ref<Spec>", src);
     expect(prop(set, "W", "v").type).toBe("string");
-    expectAccepts(root, { v: "vis://SpecWriter/s1/public/spec.md" });
-    expectAccepts(root, { v: "vis://Critic/c-2/protected/findings.md" });
-    expectAccepts(root, { v: "vis://Planner/p1/private/notes/deep/a.md" });
+    expectAccepts(root, { v: "ult://SpecWriter/s1/public/spec.md" });
+    expectAccepts(root, { v: "ult://Critic/c-2/protected/findings.md" });
+    expectAccepts(root, { v: "ult://Planner/p1/private/notes/deep/a.md" });
   });
 
   it("rejects other schemes, bad access levels, and missing parts", () => {
@@ -128,11 +128,11 @@ describe("T04 ref<T> (spec 3.3: vis://<Class>/<id>/<access>/<path>)", () => {
     for (const bad of [
       "file:///spec.md",
       "https://x/SpecWriter/s1/public/spec.md",
-      "vis://SpecWriter/s1/secret/spec.md",
-      "vis://SpecWriter/s1/public/",
-      "vis://SpecWriter/s1/public",
-      "vis://SpecWriter/public/spec.md",
-      "vis:///s1/public/spec.md",
+      "ult://SpecWriter/s1/secret/spec.md",
+      "ult://SpecWriter/s1/public/",
+      "ult://SpecWriter/s1/public",
+      "ult://SpecWriter/public/spec.md",
+      "ult:///s1/public/spec.md",
       "",
     ]) {
       expectRejects(root, { v: bad });
@@ -243,7 +243,7 @@ describe("T04 lists", () => {
     const l = at(set.types, "L");
     const ok = {
       tones: ["plain", "formal"],
-      specs: ["vis://SpecWriter/s1/public/spec.md"],
+      specs: ["ult://SpecWriter/s1/public/spec.md"],
       votes: [{ value: true, confidence: 0.9 }],
       items: [{ n: 1 }],
       pics: ["file:///a.png"],
@@ -277,12 +277,12 @@ describe("T04 doc frontmatter schemas", () => {
     const d = at(compileClean(src).docs, "Spec");
     const obj = deref(d, d);
     expect((obj.properties as Json).body).toBeUndefined();
-    expectRejects(d, { title: "t", status: "draft", owner: "vis://S/s/public/a.md", body: "# x" });
+    expectRejects(d, { title: "t", status: "draft", owner: "ult://S/s/public/a.md", body: "# x" });
   });
 
   it("valid and invalid frontmatter samples", () => {
     const d = at(compileClean(src).docs, "Spec");
-    const ok = { title: "V0", status: "draft", owner: "vis://SpecWriter/s1/public/spec.md" };
+    const ok = { title: "V0", status: "draft", owner: "ult://SpecWriter/s1/public/spec.md" };
     expectAccepts(d, ok);
     expectAccepts(d, { ...ok, version: 2 });
     expectRejects(d, { ...ok, status: "done" });
@@ -342,7 +342,7 @@ describe("T04 defaults", () => {
 
 describe("T04 typeRefSchema (method params, results, state)", () => {
   it("maps hello.vis's summarize(path: uri) -> Summary", () => {
-    const source = readFileSync(join(REPO, "examples", "hello.vis"), "utf8");
+    const source = readFileSync(join(REPO, "examples", "hello.ult"), "utf8");
     const ast = parseOk(source);
     const agent = (ast.decls as unknown as Json[]).find((d) => d.$type === "Agent" && d.name === "Summarizer");
     expect(agent).toBeDefined();
@@ -360,7 +360,7 @@ describe("T04 typeRefSchema (method params, results, state)", () => {
 });
 
 describe("T04 examples: every emitted schema compiles in Ajv", () => {
-  it.each(["hello.vis", "reviewers.vis"])("%s", (file) => {
+  it.each(["hello.ult", "reviewers.ult"])("%s", (file) => {
     const ast = parseOk(readFileSync(join(REPO, "examples", file), "utf8"));
     const set = compileSchemas(ast);
     expect(set.diagnostics).toEqual([]);
@@ -368,7 +368,7 @@ describe("T04 examples: every emitted schema compiles in Ajv", () => {
   });
 
   it("hello.vis emits Tone and Summary", () => {
-    const set = compileSchemas(parseOk(readFileSync(join(REPO, "examples", "hello.vis"), "utf8")));
+    const set = compileSchemas(parseOk(readFileSync(join(REPO, "examples", "hello.ult"), "utf8")));
     expect(Object.keys(set.types).sort()).toEqual(["Summary", "Tone"]);
     expect(prop(set, "Summary", "title").description).toBe("One-line headline");
   });

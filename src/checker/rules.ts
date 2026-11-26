@@ -1,4 +1,4 @@
-// The Vision checker's rules (spec 3.1-3.3, 4, 5.1). Plain TypeScript over the AST: cross-references are
+// The ultron checker's rules (spec 3.1-3.3, 4, 5.1). Plain TypeScript over the AST: cross-references are
 // resolved by their text against the checker's own scope; the Langium linker is never used.
 import type { ModuleInfo } from "./modules.js";
 import {

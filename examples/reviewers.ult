@@ -19,7 +19,7 @@ agent StyleCritic extends Critic {
     """Check {{subject}} against the rules. Write findings, then decide."""
 }
 
-// A gate is just a class implementing Gate (std/core.vis), so an LLM reviewer can be one.
+// A gate is just a class implementing Gate (std/core.ult), so an LLM reviewer can be one.
 agent CriticGate implements Gate {
   model: "haiku"
   tools: ["Read"]

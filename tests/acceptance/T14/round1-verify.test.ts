@@ -102,7 +102,7 @@ describe("ADVISORY: one stdin line has no size cap", () => {
 
 describe("ADVISORY: sendBack with no `to`", () => {
   // spec 4 Gates row: Decision {verdict, to?: text, comment}; `to` is optional, so AutoGate(verdict: sendBack)
-  // returning no `to` meets the contract. Note: sdlc.vis's `gated` handles only `changes` and `reject`, so a
+  // returning no `to` meets the contract. Note: sdlc.ult's `gated` handles only `changes` and `reject`, so a
   // sendBack there falls through as if approved; that is a T11/T17 concern, not T14's.
   it("AutoGate(verdict: sendBack) returns a valid Decision", async () => {
     const w = await world(scripted(""));
@@ -151,7 +151,7 @@ describe("PROBE: ErrorKind parity and core.vis with the examples", () => {
   });
 
   it("core.vis + hello.vis and core.vis + reviewers.vis compile with zero errors", () => {
-    for (const ex of ["hello.vis", "reviewers.vis"]) {
+    for (const ex of ["hello.ult", "reviewers.ult"]) {
       compileOk(`${readCore()}\n${readFileSync(join(REPO, "examples", ex), "utf8")}`);
     }
   });

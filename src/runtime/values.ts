@@ -9,7 +9,7 @@ export class ObjHandle {
 
 /** Errors the runtime itself raises and that a `try` never catches. */
 export type FatalKind = "ProgramError" | "LimitExceeded" | "Internal";
-export type VisionKind = ErrorKind | FatalKind;
+export type UltronKind = ErrorKind | FatalKind;
 
 /** The failing method call behind an error, for the Escalation input. */
 export interface CallSite {
@@ -19,8 +19,8 @@ export interface CallSite {
   objectId?: string;
 }
 
-export class VisionError extends Error {
-  readonly kind: VisionKind;
+export class UltronError extends Error {
+  readonly kind: UltronKind;
   /** Error lines behind this failure (Ajv errors, SDK errors). */
   readonly errors: string[];
   call?: CallSite;
@@ -28,9 +28,9 @@ export class VisionError extends Error {
   did?: string;
   /** A user `raise K(..)` of a kind programs may not raise becomes `Raised`; this keeps K (decision 39). */
   raisedAs?: string;
-  constructor(kind: VisionKind, message: string, errors: string[] = [], options?: { cause?: unknown }) {
+  constructor(kind: UltronKind, message: string, errors: string[] = [], options?: { cause?: unknown }) {
     super(message, options);
-    this.name = "VisionError";
+    this.name = "UltronError";
     this.kind = kind;
     this.errors = errors;
   }
@@ -45,7 +45,7 @@ export function isErrorKind(k: unknown): k is ErrorKind {
   return typeof k === "string" && (ERROR_KINDS as readonly string[]).includes(k);
 }
 
-export const programError = (message: string) => new VisionError("ProgramError", message);
+export const programError = (message: string) => new UltronError("ProgramError", message);
 
 export function isPlainObject(v: unknown): v is Record<string, unknown> {
   if (v === null || typeof v !== "object" || Array.isArray(v)) return false;
@@ -59,10 +59,10 @@ export function setKey(o: Record<string, unknown>, k: string, v: unknown): void 
 }
 
 export function objectString(ref: ObjectRef): string {
-  return `vis://${ref.class}/${ref.id}`;
+  return `ult://${ref.class}/${ref.id}`;
 }
 
-/** Call data: handles become `vis://<Class>/<id>` strings (handle params are typed as strings). Iterative copy. */
+/** Call data: handles become `ult://<Class>/<id>` strings (handle params are typed as strings). Iterative copy. */
 export function toData(v: unknown): unknown {
   return convert(v, (h) => objectString(h.ref));
 }

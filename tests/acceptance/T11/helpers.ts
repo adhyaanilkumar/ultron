@@ -58,10 +58,10 @@ export async function loadInterpreter(): Promise<InterpreterApi> {
   return mod as unknown as InterpreterApi;
 }
 
-// ------------------------------------------------------------------ Vision sources
+// ------------------------------------------------------------------ ultron sources
 
 /**
- * Shared declarations for the inline test programs. std/core.vis is T14's (built in parallel), so the parts
+ * Shared declarations for the inline test programs. std/core.ult is T14's (built in parallel), so the parts
  * the tests need (Verdict, Decision, Doc, Gate, Escalator) are declared here.
  */
 export const DECLS = `enum Tone { plain, formal }
@@ -110,7 +110,7 @@ agent Mute {
 }
 `;
 
-/** Stand-in for the parts of std/core.vis that reviewers.vis uses (as in T05's tests). */
+/** Stand-in for the parts of std/core.ult that reviewers.ult uses (as in T05's tests). */
 export const STD_STUB = `enum Verdict { approve, changes, reject, sendBack }
 type Decision {
   verdict: Verdict
@@ -122,7 +122,7 @@ interface Gate {
 }
 `;
 
-/** A second Reviewer for the `--bind` override test, appended after reviewers.vis. */
+/** A second Reviewer for the `--bind` override test, appended after reviewers.ult. */
 export const LENIENT = `
 agent LenientCritic extends Critic {
   constructor fromFile(rulesFile: uri) """Lenient rules in {{rulesFile}}."""
@@ -132,11 +132,11 @@ agent LenientCritic extends Critic {
 `;
 
 export function helloSource(): string {
-  return readFileSync(join(REPO, "examples", "hello.vis"), "utf8");
+  return readFileSync(join(REPO, "examples", "hello.ult"), "utf8");
 }
 
 export function reviewersSource(extra = ""): string {
-  return `${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.vis"), "utf8")}\n${extra}`;
+  return `${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.ult"), "utf8")}\n${extra}`;
 }
 
 export interface Built {
@@ -150,7 +150,7 @@ export interface Built {
 
 /** Parses and compiles `source` with the real T02/T04/T05 code. Parse errors fail the test. */
 export function build(source: string, opts: { allowCompileErrors?: boolean; pkg?: string } = {}): Built {
-  const { ast, diagnostics } = parseString(source, "t11.vis");
+  const { ast, diagnostics } = parseString(source, "t11.ult");
   expect(diagnostics, `test source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   const result = compile(ast, { package: opts.pkg ?? "t11" });
   const errors = result.diagnostics.filter((d) => d.severity === "error");
@@ -211,12 +211,12 @@ export function makeWorld(): World {
   };
 }
 
-/** Writes a doc file with an empty frontmatter, so `vis://<Class>/<id>/<access>/<path>` names a real file. */
+/** Writes a doc file with an empty frontmatter, so `ult://<Class>/<id>/<access>/<path>` names a real file. */
 export function writeDoc(root: string, cls: string, id: string, access: string, path: string, body = ""): string {
   const abs = join(root, ".agents", cls, id, access, ...path.split("/"));
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, `---\n---\n${body}`, "utf8");
-  return `vis://${cls}/${id}/${access}/${path}`;
+  return `ult://${cls}/${id}/${access}/${path}`;
 }
 
 // ------------------------------------------------------------------ natives, escalators, runners
@@ -334,7 +334,7 @@ export async function rejection(p: Promise<unknown>): Promise<Error & { kind?: s
   }
 }
 
-/** A Vision string literal for a path (forward slashes; no backslash escapes needed). */
+/** An ultron string literal for a path (forward slashes; no backslash escapes needed). */
 export function visPath(p: string): string {
   return JSON.stringify(p.split("\\").join("/"));
 }

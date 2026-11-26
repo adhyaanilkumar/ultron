@@ -62,9 +62,9 @@ describe("r2: imports resolve relative to the importing file", () => {
     "nested: main -> a/lib.vis -> ../b/types.vis; the imported enum value is usable",
     async () => {
       const proj = project();
-      proj.write("b/types.vis", "enum Color { red, blue }\n");
-      proj.write("a/lib.vis", 'import "../b/types.vis"\nagent Rec {\n  native note(x: text) -> text\n}\n');
-      const file = proj.write("main.vis", `import "a/lib.vis"\n${RETURN_RED}`);
+      proj.write("b/types.ult", "enum Color { red, blue }\n");
+      proj.write("a/lib.ult", 'import "../b/types.ult"\nagent Rec {\n  native note(x: text) -> text\n}\n');
+      const file = proj.write("main.ult", `import "a/lib.ult"\n${RETURN_RED}`);
       const r = await main(["run", file]);
       expect(r.code, shown(r)).toBe(0);
       expect(resultOf(r.out)).toBe("red");
@@ -76,12 +76,12 @@ describe("r2: imports resolve relative to the importing file", () => {
     "the same file imported twice (directly and through a diamond) loads once: no duplicate errors",
     async () => {
       const proj = project();
-      proj.write("types.vis", "enum Color { red, blue }\n");
-      proj.write("x.vis", 'import "types.vis"\n');
-      proj.write("y.vis", 'import "./types.vis"\n');
+      proj.write("types.ult", "enum Color { red, blue }\n");
+      proj.write("x.ult", 'import "types.ult"\n');
+      proj.write("y.ult", 'import "./types.ult"\n');
       const file = proj.write(
-        "main.vis",
-        `import "types.vis"\nimport "types.vis"\nimport "x.vis"\nimport "y.vis"\n${RETURN_RED}`,
+        "main.ult",
+        `import "types.ult"\nimport "types.ult"\nimport "x.ult"\nimport "y.ult"\n${RETURN_RED}`,
       );
       const r = await main(["run", file]);
       expect(r.code, shown(r)).toBe(0);
@@ -94,8 +94,8 @@ describe("r2: imports resolve relative to the importing file", () => {
     "(Windows only) a case variant of an imported path is the same file, loaded once",
     async () => {
       const proj = project();
-      proj.write("Lib Dir/types.vis", "enum Color { red, blue }\n");
-      const file = proj.write("main.vis", `import "Lib Dir/types.vis"\nimport "lib dir/TYPES.VIS"\n${RETURN_RED}`);
+      proj.write("Lib Dir/types.ult", "enum Color { red, blue }\n");
+      const file = proj.write("main.ult", `import "Lib Dir/types.ult"\nimport "lib dir/TYPES.ULT"\n${RETURN_RED}`);
       const r = await main(["check", file]);
       expect(r.code, shown(r)).toBe(0);
     },
@@ -106,12 +106,12 @@ describe("r2: imports resolve relative to the importing file", () => {
     "a cycle (a -> b -> a) and a self-import are refused with exit 2 and import-cycle",
     async () => {
       const proj = project();
-      proj.write("a.vis", 'import "b.vis"\n');
-      proj.write("b.vis", 'import "a.vis"\n');
-      let r = await main(["check", proj.write("main.vis", `import "a.vis"\n${ECHO}`)]);
+      proj.write("a.ult", 'import "b.ult"\n');
+      proj.write("b.ult", 'import "a.ult"\n');
+      let r = await main(["check", proj.write("main.ult", `import "a.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
       expect(r.err).toContain("import-cycle");
-      r = await main(["check", proj.write("self.vis", `import "self.vis"\n${ECHO}`)]);
+      r = await main(["check", proj.write("self.ult", `import "self.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
       expect(r.err).toContain("import-cycle");
     },
@@ -122,17 +122,17 @@ describe("r2: imports resolve relative to the importing file", () => {
     "../ outside the root, an absolute path outside it, and a junction pointing outside are refused",
     async () => {
       const proj = project();
-      proj.write("../outside dir/o.vis", "enum Color { red, blue }\n");
+      proj.write("../outside dir/o.ult", "enum Color { red, blue }\n");
       const outside = join(proj.root, "..", "outside dir");
-      let r = await main(["check", proj.write("m1.vis", `import "../outside dir/o.vis"\n${ECHO}`)]);
+      let r = await main(["check", proj.write("m1.ult", `import "../outside dir/o.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
       expect(r.err).toContain("import-outside-root");
-      const abs = join(outside, "o.vis").split("\\").join("/");
-      r = await main(["check", proj.write("m2.vis", `import "${abs}"\n${ECHO}`)]);
+      const abs = join(outside, "o.ult").split("\\").join("/");
+      r = await main(["check", proj.write("m2.ult", `import "${abs}"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
       mkdirSync(join(proj.root, "inner"), { recursive: true });
       symlinkSync(outside, join(proj.root, "inner", "link"), "junction");
-      r = await main(["check", proj.write("m3.vis", `import "inner/link/o.vis"\n${ECHO}`)]);
+      r = await main(["check", proj.write("m3.ult", `import "inner/link/o.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
       expect(r.err).toContain("import-outside-root");
     },
@@ -143,11 +143,11 @@ describe("r2: imports resolve relative to the importing file", () => {
     "a missing import and a directory import are exit 2, naming the path",
     async () => {
       const proj = project();
-      let r = await main(["check", proj.write("m.vis", `import "nope/gone.vis"\n${ECHO}`)]);
+      let r = await main(["check", proj.write("m.ult", `import "nope/gone.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
-      expect(r.err).toContain("gone.vis");
-      mkdirSync(join(proj.root, "d.vis"));
-      r = await main(["check", proj.write("m2.vis", `import "d.vis"\n${ECHO}`)]);
+      expect(r.err).toContain("gone.ult");
+      mkdirSync(join(proj.root, "d.ult"));
+      r = await main(["check", proj.write("m2.ult", `import "d.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
     },
     T,
@@ -157,11 +157,11 @@ describe("r2: imports resolve relative to the importing file", () => {
     "a parse error in an imported file names that file and its own line",
     async () => {
       const proj = project();
-      proj.write("lib/bad lib.vis", "// one\n// two\nprogram Q(x: text) {\n  let y = x;\n  return y\n}\n");
-      const r = await main(["check", proj.write("main.vis", `import "lib/bad lib.vis"\n${ECHO}`)]);
+      proj.write("lib/bad lib.ult", "// one\n// two\nprogram Q(x: text) {\n  let y = x;\n  return y\n}\n");
+      const r = await main(["check", proj.write("main.ult", `import "lib/bad lib.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
-      expect(r.err, shown(r)).toMatch(/bad lib\.vis:4:\d+: error: /);
-      expect(r.err).not.toMatch(/main\.vis:4:/);
+      expect(r.err, shown(r)).toMatch(/bad lib\.ult:4:\d+: error: /);
+      expect(r.err).not.toMatch(/main\.ult:4:/);
     },
     T,
   );
@@ -178,7 +178,7 @@ describe("r2: name collisions are never silent", () => {
       `${name} is a check error (exit 2)`,
       async () => {
         const proj = project();
-        const r = await main(["check", proj.write("main.vis", `${decl}${ECHO}`)]);
+        const r = await main(["check", proj.write("main.ult", `${decl}${ECHO}`)]);
         expect(r.code, shown(r)).toBe(2);
       },
       T,
@@ -189,9 +189,9 @@ describe("r2: name collisions are never silent", () => {
     "two imported files declaring the same type is a check error (exit 2)",
     async () => {
       const proj = project();
-      proj.write("a.vis", "type T {\n  a: text\n}\n");
-      proj.write("b.vis", "type T {\n  b: number\n}\n");
-      const r = await main(["check", proj.write("main.vis", `import "a.vis"\nimport "b.vis"\n${ECHO}`)]);
+      proj.write("a.ult", "type T {\n  a: text\n}\n");
+      proj.write("b.ult", "type T {\n  b: number\n}\n");
+      const r = await main(["check", proj.write("main.ult", `import "a.ult"\nimport "b.ult"\n${ECHO}`)]);
       expect(r.code, shown(r)).toBe(2);
     },
     T,
@@ -208,10 +208,10 @@ describe("r2: package lines and imports across packages", () => {
     "each module keeps its own package: lib's class is in `lib`, main's in `app`, std's in neither",
     async () => {
       const proj = project();
-      proj.write("lib.vis", "package lib\nagent LibAgent {\n  native ping() -> text\n}\n");
+      proj.write("lib.ult", "package lib\nagent LibAgent {\n  native ping() -> text\n}\n");
       const file = proj.write(
-        "main.vis",
-        `package app\nimport "lib.vis"\nagent AppAgent {\n  native pong() -> text\n}\n${ECHO}`,
+        "main.ult",
+        `package app\nimport "lib.ult"\nagent AppAgent {\n  native pong() -> text\n}\n${ECHO}`,
       );
       const r = await main(["build", file]);
       expect(r.code, shown(r)).toBe(0);
@@ -226,8 +226,8 @@ describe("r2: package lines and imports across packages", () => {
     "a module without a package line takes its own folder, not the importing file's",
     async () => {
       const proj = project();
-      proj.write("tools/lib.vis", "agent ToolAgent {\n  native ping() -> text\n}\n");
-      const file = proj.write("main.vis", `import "tools/lib.vis"\n${ECHO}`);
+      proj.write("tools/lib.ult", "agent ToolAgent {\n  native ping() -> text\n}\n");
+      const file = proj.write("main.ult", `import "tools/lib.ult"\n${ECHO}`);
       const r = await main(["build", file]);
       expect(r.code, shown(r)).toBe(0);
       expect(pkgOf(proj, "ToolAgent")).toBe("tools");
@@ -245,7 +245,7 @@ describe("r2: the escaped result line", () => {
     "astral characters and ordinary non-ASCII text are printed as they are (not escaped) and round-trip",
     async () => {
       const proj = project();
-      const file = proj.write("echo.vis", ECHO);
+      const file = proj.write("echo.ult", ECHO);
       const v = `${cp(0x1f600)} ${cp(0x1d11e)} é café नमस्ते 日本`;
       const r = await runCli(["run", file, "--arg", `x=${v}`], { cwd: proj.root, env: proj.env(), timeoutMs: 60_000 });
       exit(r, 0);
@@ -259,7 +259,7 @@ describe("r2: the escaped result line", () => {
     "U+2028, U+2029, bidi and invisible characters are escaped: never raw in the output, exact after JSON.parse",
     async () => {
       const proj = project();
-      const file = proj.write("echo.vis", ECHO);
+      const file = proj.write("echo.ult", ECHO);
       const specials = [0x2028, 0x2029, 0x202e, 0x2066, 0x200b, 0x200d, 0xfeff, 0x00ad, 0x061c];
       const v = `x${specials.map((c) => cp(c)).join("y")}z`;
       const r = await runCli(["run", file, "--arg", `x=${v}`], { cwd: proj.root, env: proj.env(), timeoutMs: 60_000 });
@@ -274,7 +274,7 @@ describe("r2: the escaped result line", () => {
     "a lone surrogate (only possible in-process) round-trips through JSON's own escape",
     async () => {
       const proj = project();
-      const file = proj.write("echo.vis", ECHO);
+      const file = proj.write("echo.ult", ECHO);
       const lone = String.fromCharCode(0xd800);
       const r = await main(["run", file, "--arg", `x=a${lone}b`]);
       expect(r.code, shown(r)).toBe(0);
@@ -288,7 +288,7 @@ describe("r2: the escaped result line", () => {
     "nested values (objects and lists) keep every character",
     async () => {
       const proj = project();
-      const file = proj.write("obj.vis", `program O(x: text) {\n  return { a: [x, x], b: { c: x } }\n}\n`);
+      const file = proj.write("obj.ult", `program O(x: text) {\n  return { a: [x, x], b: { c: x } }\n}\n`);
       const v = `${cp(0x2028)}${cp(0x1f600)}`;
       const r = await main(["run", file, "--arg", `x=${v}`]);
       expect(r.code, shown(r)).toBe(0);

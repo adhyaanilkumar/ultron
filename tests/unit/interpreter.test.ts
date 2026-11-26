@@ -8,7 +8,7 @@ import { parseString } from "../../src/language/parse.js";
 import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
 import { execRequest, parseTimeout } from "../../src/runtime/program-exec.js";
-import { deepEqual, ObjHandle, toData, VisionError } from "../../src/runtime/values.js";
+import { deepEqual, ObjHandle, toData, UltronError } from "../../src/runtime/values.js";
 import type { SessionRunner } from "../../src/session/index.js";
 
 const DECLS = `enum Tone { plain, formal }
@@ -21,7 +21,7 @@ agent Esc implements Escalator { }
 `;
 
 function build(program: string): { program: ProgramIR; classes: Record<string, ClassIR> } {
-  const { ast, diagnostics } = parseString(`${DECLS}\n${program}`, "u.vis");
+  const { ast, diagnostics } = parseString(`${DECLS}\n${program}`, "u.ult");
   expect(diagnostics).toEqual([]);
   const r = compile(ast, { package: "unit" });
   return {
@@ -64,12 +64,12 @@ async function run(program: string, extra: { natives?: NativeRegistry; args?: Re
   });
 }
 
-async function failure(p: Promise<unknown>): Promise<VisionError> {
+async function failure(p: Promise<unknown>): Promise<UltronError> {
   try {
     await p;
   } catch (e) {
-    expect(e).toBeInstanceOf(VisionError);
-    return e as VisionError;
+    expect(e).toBeInstanceOf(UltronError);
+    return e as UltronError;
   }
   throw new Error("expected a failure");
 }
@@ -84,9 +84,9 @@ describe("values", () => {
     expect(deepEqual(h, new ObjHandle({ class: "C", id: "c1", dir: "/y", sessionId: null }))).toBe(false);
   });
 
-  it("toData turns handles into vis:// object strings and keeps __proto__ keys as data", () => {
+  it("toData turns handles into ult:// object strings and keeps __proto__ keys as data", () => {
     const h = new ObjHandle({ class: "C", id: "c1", dir: "/x", sessionId: null });
-    expect(toData({ o: h, l: [h] })).toEqual({ o: "vis://C/c1", l: ["vis://C/c1"] });
+    expect(toData({ o: h, l: [h] })).toEqual({ o: "ult://C/c1", l: ["ult://C/c1"] });
     const o: Record<string, unknown> = {};
     Object.defineProperty(o, "__proto__", { value: 1, enumerable: true, writable: true, configurable: true });
     expect(Object.keys(toData(o) as object)).toEqual(["__proto__"]);
@@ -138,7 +138,7 @@ describe("interpreter edges", () => {
     expect(e.kind).toBe("ProgramError");
   });
 
-  it("an object handle passed to a native becomes a vis:// object string", async () => {
+  it("an object handle passed to a native becomes a ult:// object string", async () => {
     const natives = new NativeRegistry();
     const seen: unknown[] = [];
     natives.register("Rec", "take", (_s, a) => {
@@ -148,7 +148,7 @@ describe("interpreter edges", () => {
     natives.register("Rec", "note", (_s, a) => a.x);
     const out = await run(`program P() {\n  let r = new Rec() as "r1"\n  return r.take(o: r)\n}`, { natives });
     expect(out.value).toBe("ok");
-    expect(seen).toEqual(["vis://Rec/r1"]);
+    expect(seen).toEqual(["ult://Rec/r1"]);
   });
 
   it("a returned object comes back as a plain ObjectRef", async () => {
@@ -177,9 +177,9 @@ describe("interpreter edges", () => {
         runDir: w.runDir,
         runner: noRunner,
       });
-    expect((await go("vis://A/a1/public/x.md")).value).toBe("v");
-    await failure(go("vis://A/a1/public/../public/x.md"));
-    await failure(go("vis://A/a1/public/missing.md"));
+    expect((await go("ult://A/a1/public/x.md")).value).toBe("v");
+    await failure(go("ult://A/a1/public/../public/x.md"));
+    await failure(go("ult://A/a1/public/missing.md"));
   });
 
   it("member access on a missing object field fails closed and names it", async () => {

@@ -27,15 +27,48 @@ describe(`T26 round 2: since ${START_COMMIT}, only T17's reviewed test changes`,
   it("the guard from the start commit flags exactly the T16 resume test that T17 rewrote (81e0369)", () => {
     const r = guardRepo(REPO, START_COMMIT);
     expect(r.removedFiles).toEqual([]);
+    // Reviewed by the owner 2026-11-27: the language rename (Vision -> ultron, .vis -> .ult, vis:// -> ult://); every line differs from its old form only by those substitutions.
     expect(r.removedTests).toEqual([
+      'tests/acceptance/T04/round1-verify.test.ts: it.each([ "vis://Planner/p1/public/../private/secret.md", "vis://Planner/p1/public/a/../../private/secret.md", "vis://Planner/../public/spec.md", "vis://Planner/./public/spec.md", "vis://Planner/p1/public/..", "vis://Planner/p1/public/a/..", ]) rejects %s',
+      `tests/acceptance/T04/round2-verify.test.ts: it.each([ "VIS://Planner/p1/public/a.md", "vis://Planner/p1/PUBLIC/a.md", "vis://Planner/p1/public/%2e%2e/private/a.md", "vis://Planner/p1/public/..%2fprivate/a.md", "vis://Planner/p1/public/..\\\\private\\\\a.md", "vis://Planner/p1/public//a.md", "vis://Planner/p1/public/a.md/", \`vis://Planner/p1/public/a\${String.fromCodePoint(0x3000)}/b.md\`, "vis://Planner/p1/public/a\\nb.md", " vis://Planner/p1/public/a.md", "vis://Pl/anner/p1/public/a.md", ]) rejects %j`,
+      'tests/acceptance/T04/round2-verify.test.ts: it.each([ "vis://Planner/p1/public/notes/résumé.md", "vis://Planner/p1/protected/.hidden", "vis://Planner/p1/private/a/...b", "vis://pkg.sub.Planner/p-1_x/public/a.md", ]) accepts %j',
+      'tests/acceptance/T04/types.test.ts: it.each(["hello.vis", "reviewers.vis"]) %s',
+      'tests/acceptance/T11/round2-verify.test.ts: it.each([ "vis://Doer/d1/public/../private/x.md", "vis://Doer/d1/public/./x.md", "vis://Doer/d1/public//x.md", "vis://Doer/d1/public/a\\\\b.md", "vis://Doer/d1/public/a%2e%2e.md", "vis://Doer/d1/public/a b.md", "vis://Doer/.d1/public/x.md", "vis://Doer/d1/secret/x.md", "vis://Doer/d1/public/", "vis://Doer/d1/public", "vis://1Doer/d1/public/x.md", "vis://t11..Doer/d1/public/x.md", "vis://Doer/d1/public/x.md\\n", "VIS://Doer/d1/public/x.md", "", ]) PROBE: refuses %j',
       "tests/acceptance/T16/round1-verify.test.ts: describe r1: resume without T12",
       "tests/acceptance/T16/round1-verify.test.ts: it the default resume exits 1 with a message, after a real paused run",
     ]);
     expect(r.removedAssertions).toEqual([
-      // Reviewed in T27 round 1: decision 51 adds a second `while` to sdlc.vis (see guard.test.ts).
+      'tests/acceptance/T02/build.test.ts: expect(existsSync(join(root, "src/language/vision.langium"))).toBe(true)',
+      'tests/acceptance/T02/build.test.ts: expect(git("ls-files", "--error-unmatch", "src/language/vision.langium").status).toBe(0)',
+      'tests/acceptance/T02/parse.test.ts: expect((ast.imports as Node[]).map((i) => i.path)).toEqual(["std/sdlc.vis"])',
       'tests/acceptance/T02/parse.test.ts: expect(ofType(ast, "While")).toHaveLength(1)',
+      'tests/acceptance/T02/parse.test.ts: expect((ast.imports as Node[])[0]?.path).toBe("lib/my types.vis")',
+      'tests/acceptance/T05/compiler.test.ts: expect(subject["x-vision-ref"]).toBe("Doc")',
+      'tests/acceptance/T05/compiler.test.ts: expect(checkIn({subject: "vis://Writer/w1/public/spec.md"})).toBe(true)',
+      'tests/acceptance/T11/helpers-proof.test.ts: expect(r.structured).toBe("vis://Doer/d1/public/note.md")',
+      'tests/acceptance/T11/round2-verify.test.ts: expect(parseRef("vis://a.b.Doer/d1/protected/dir/x.md")).toEqual({className: "Doer", qualified: "a.b.Doer", id: "d1", access: "protected", segments: ["dir", "x.md"]})',
+      'tests/acceptance/T14/adversarial.test.ts: expect(w.approve(gate, {subject: "vis://Writer/w1/public/../private/secret.md"})).rejects.toThrow()',
+      'tests/acceptance/T14/core.test.ts: expect(props.subject?.["x-vision-ref"]).toBe("Doc")',
+      'tests/acceptance/T14/helpers-proof.test.ts: expect(input({subject: "vis://Writer/w1/public/../private/secret.md"})).toBe(false)',
+      "tests/acceptance/T16/cli-main.test.ts: expect(all).toMatch(/hello\\.vis:3:7: error: /)",
+      'tests/acceptance/T16/cli-process.test.ts: expect(Number(m?.[1]), "line 5 of the user\'s file, not of std/core.vis + file").toBe(5)',
+      'tests/acceptance/T16/cli-process.test.ts: expect(r.stderr).toContain("no such.vis")',
+      'tests/acceptance/T16/cli-process.test.ts: expect(r.stderr).toContain("adir.vis")',
+      'tests/acceptance/T16/helpers-proof.test.ts: expect(backslashed("C:/a b/c.vis")).toBe("C:\\\\a b\\\\c.vis")',
+      "tests/acceptance/T16/round1-verify.test.ts: expect(r.err).toMatch(/hello\\.vis:2:4: error: /)",
       "tests/acceptance/T16/round1-verify.test.ts: expect(r.code, shown(r)).toBe(1)",
       "tests/acceptance/T16/round1-verify.test.ts: expect(r.err).toMatch(/resum/i)",
+      'tests/acceptance/T16/round2-verify.test.ts: expect(r.err).toContain("gone.vis")',
+      "tests/acceptance/T16/round2-verify.test.ts: expect(r.err, shown(r)).toMatch(/bad lib\\.vis:4:\\d+: error: /)",
+      "tests/acceptance/T16/round2-verify.test.ts: expect(r.err).not.toMatch(/main\\.vis:4:/)",
+      'tests/acceptance/T25/decision-doc.test.ts: expect(d, "std/core.vis must declare `doc DecisionDoc`").toBeDefined()',
+      `tests/acceptance/integration-w6/doc-refs.test.ts: expect(parseRef(\`vis://Doer/d1/public/\${seg}\`)).toBeUndefined()`,
+      `tests/acceptance/integration-w6/doc-refs.test.ts: expect(parseRef(\`vis://Doer/d1/public/dir/\${seg}/x.md\`)).toBeUndefined()`,
+      `tests/acceptance/integration-w6/doc-refs.test.ts: expect(parseRef(\`vis://Doer/\${id}/public/note.md\`)).toBeUndefined()`,
+      `tests/acceptance/integration-w6/doc-refs.test.ts: expect(parseRef(\`vis://\${cls}/d1/public/note.md\`)).toBeUndefined()`,
+      'tests/acceptance/integration-w6/doc-refs.test.ts: expect(parseRef("vis://Doer/d1/public/note.md")?.segments).toEqual(["note.md"])',
+      'tests/acceptance/integration-w6/doc-refs.test.ts: expect(parseRef("vis://a.b.Doer/d-1_x/private/dir/v1.2.json")?.className).toBe("Doer")',
+      'tests/acceptance/integration-w6/doc-refs.test.ts: expect(checkDocRef(OUTPUT, "vis://Doer/d1/public/note.md", root, schemas as never, new Validator())).toEqual([])',
     ]);
     // ...and that rewrite is already in the T17 merge, so it is T17's, not T26's.
     const atMerge = textsAt(BASE_COMMIT, ["tests/acceptance/T16/round1-verify.test.ts"]).get(

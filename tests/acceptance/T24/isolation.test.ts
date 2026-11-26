@@ -45,7 +45,12 @@ describe("T24: the T01/T02 build and lint tests keep their assertions", () => {
       const now = assertionLines(readFileSync(join(REPO, file), "utf8"));
       for (const t of base.titles) expect(now.titles, `title removed: ${t}`).toContain(t);
       const left = [...now.expects];
-      for (const e of base.expects) {
+      // Reviewed by the owner 2026-11-27: the language rename moved the grammar file, so the one expect line that
+      // names it follows (src/language/vision.langium -> ultron.langium). Nothing else may change.
+      const renamed = base.expects.map((x) =>
+        x.replaceAll("src/language/vision.langium", "src/language/ultron.langium"),
+      );
+      for (const e of renamed) {
         const i = left.indexOf(e);
         expect(i, `expect line removed or changed: ${e}`).toBeGreaterThanOrEqual(0);
         left.splice(i, 1);
@@ -87,7 +92,7 @@ describe.skipIf(inChild)("T24 criterion: every build and lint check still runs a
     const sb = sandbox();
     const index = join(sb.dir, "src", "index.ts");
     writeFileSync(index, `${readFileSync(index, "utf8")}\nexport const t24Mutant: number = "not a number";\n`);
-    const grammar = join(sb.dir, "src", "language", "vision.langium");
+    const grammar = join(sb.dir, "src", "language", "ultron.langium");
     writeFileSync(grammar, `${readFileSync(grammar, "utf8")}\nthis is not langium ((( \n`);
 
     const run = await runVitest(sb.dir, [...BUILD_SUITES]);

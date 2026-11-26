@@ -1,4 +1,4 @@
-// T27 (spec decision 51): std/sdlc.vis `WaveLog`, one wave's record for its end-of-wave gate. Vision has no list
+// T27 (spec decision 51): std/sdlc.ult `WaveLog`, one wave's record for its end-of-wave gate. ultron has no list
 // append, so a program cannot collect what its `parallel for` did; these natives keep it in the object's own
 // `public/report.md` (a `WaveReport` doc), which is also the gate's subject. The report is the only state: each
 // call reads it, changes it and writes it back synchronously, so calls from parallel iterations never interleave.
@@ -61,7 +61,7 @@ function fromArgs(self: ObjectRef): Report {
 /** The `waves` of the TaskList doc that `ref` names (under the same `.agents/` as this object). */
 function wavesOf(self: ObjectRef, ref: string): unknown[] {
   const r = parseRef(ref);
-  if (!r) throw new Error(`WaveLog ${self.id}: ${JSON.stringify(ref)} is not a vis:// doc ref`);
+  if (!r) throw new Error(`WaveLog ${self.id}: ${JSON.stringify(ref)} is not a ult:// doc ref`);
   const agents = dirname(dirname(self.dir));
   const p = parseState("doc", readFileSync(join(agents, r.className, r.id, r.access, ...r.segments), "utf8"));
   const fm = p.ok ? p.value : undefined;
@@ -145,7 +145,7 @@ function taskOf(self: ObjectRef, r: Report, args: Record<string, unknown>): stri
 
 const without = (list: string[], x: string) => list.filter((y) => y !== x);
 
-/** Registers the `WaveLog` natives (std/sdlc.vis). Reads nothing at registration time. */
+/** Registers the `WaveLog` natives (std/sdlc.ult). Reads nothing at registration time. */
 export function registerWaveLog(registry: NativeRegistry): void {
   registry.register("WaveLog", "due", (self, args) => {
     const r = load(self);
@@ -200,6 +200,6 @@ export function registerWaveLog(registry: NativeRegistry): void {
   });
   registry.register("WaveLog", "report", (self) => {
     save(self, load(self));
-    return `vis://${self.class}/${self.id}/public/${FILE}`;
+    return `ult://${self.class}/${self.id}/public/${FILE}`;
   });
 }

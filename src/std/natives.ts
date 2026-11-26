@@ -81,7 +81,7 @@ export function registerGates(registry: NativeRegistry, options: GateOptions): v
 // ------------------------------------------------------------------ shared helpers
 
 const ACCESS = new Set(["public", "protected", "private"]);
-const REF = /^vis:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/;
+const REF = /^ult:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/;
 
 interface ParsedRef {
   cls: string;
@@ -373,7 +373,7 @@ class AutoChecker {
 
   private checkOrThrow(subject: string): string | undefined {
     const ref = parseRef(subject);
-    if (!ref) return "is not a vis://<Class>/<id>/<access>/<path> ref";
+    if (!ref) return "is not a ult://<Class>/<id>/<access>/<path> ref";
     if (classNameProblem(ref.cls) || !Object.hasOwn(this.o.classes, ref.cls)) return `no class ${ref.cls} is known`;
     const ir = this.o.classes[ref.cls] as ClassIR;
     if (ref.pkg !== undefined && ref.pkg !== ir.package) return `class ${ref.cls} is not in package ${ref.pkg}`;

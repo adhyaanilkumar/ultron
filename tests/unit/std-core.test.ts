@@ -1,4 +1,4 @@
-// T14 developer unit tests: std/core.vis stays in sync with the runtime's TypeScript (spec 4 Errors row, 5.1).
+// T14 developer unit tests: std/core.ult stays in sync with the runtime's TypeScript (spec 4 Errors row, 5.1).
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -8,7 +8,7 @@ import { ERROR_KINDS } from "../../src/escalation/index.js";
 import { parseString } from "../../src/language/parse.js";
 import { kindOfSubtype } from "../../src/session/errors.js";
 
-const CORE = join(import.meta.dirname, "..", "..", "std", "core.vis");
+const CORE = join(import.meta.dirname, "..", "..", "std", "core.ult");
 
 function core() {
   const { ast, diagnostics } = parseString(readFileSync(CORE, "utf8"), CORE);
@@ -18,7 +18,7 @@ function core() {
   return { result, schemas: compileSchemas(ast) };
 }
 
-describe("std/core.vis ErrorKind", () => {
+describe("std/core.ult ErrorKind", () => {
   it("lists exactly T15's ERROR_KINDS, in the same order", () => {
     expect(core().schemas.types.ErrorKind?.enum).toEqual([...ERROR_KINDS]);
   });
@@ -39,7 +39,7 @@ describe("std/core.vis ErrorKind", () => {
   });
 });
 
-describe("std/core.vis gates", () => {
+describe("std/core.ult gates", () => {
   it("HumanGate and AutoGate are concrete, implement Gate and have a native approve", () => {
     const { result } = core();
     for (const name of ["HumanGate", "AutoGate"]) {

@@ -36,7 +36,7 @@ export interface JournalEntry {      // existing fields, plus:
 // src/runtime/natives.ts: NativeImpl = (self, args, ctx?: { iteration?: number[] }) => unknown;
 //   the interpreter passes ctx to natives.invoke(classIr, self, method, args, ctx) and on to the impl.
 
-// src/escalation/types.ts: ERROR_KINDS gains "WriteConflict"; std/core.vis enum ErrorKind too (same order).
+// src/escalation/types.ts: ERROR_KINDS gains "WriteConflict"; std/core.ult enum ErrorKind too (same order).
 ```
 
 ## Behaviour the tests pin

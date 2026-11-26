@@ -4,14 +4,14 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 # ultron: an Agentic Programming Language
 
-**Vision** (`.vis`) is a **programming language for agents** and **ultron** is its runtime and CLI (`ultron run app.vis`), like JavaScript and Node.js. Vision applies object-oriented programming's ideas to LLM agents. A pipeline (like the AI-Native SDLC) is no longer hard-coded. It is a **program** written in Vision, so stages can be composed, swapped, and orchestrated any way. It runs as a thin layer on Claude Code and the Claude Agent SDK. It is not a new model runtime.
+**ultron** is a **programming language for agents** (source files end in `.ult`); `ultron run app.ult` runs a program. ultron applies object-oriented programming's ideas to LLM agents. A pipeline (like the AI-Native SDLC) is no longer hard-coded. It is a **program** written in ultron, so stages can be composed, swapped, and orchestrated any way. It runs as a thin layer on Claude Code and the Claude Agent SDK. It is not a new model runtime.
 
 Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrapped (archived as git tag `v0-archive`). The language is still **V0**: new work lives in `sdlc/v0/` (the old `intent.md` there gets replaced), and escalations go under ESC-1 `ultron V0`. Commands are under "Commands" below (T01). The method is Anthropic's *AI-Native SDLC Playbook* (the PDF in the repo root). Until ultron can run itself, run the SDLC below by hand in Claude Code.
 
 ## The language model
 | OOP | ultron | Enforced by |
 |---|---|---|
-| Class | `agent` in a Vision `.vis` file (model, tools, skills, MCPs, hooks, state, constructors, methods). Compiled to `.ultron/build/` | compiler + tool allowlist |
+| Class | `agent` in an ultron `.ult` file (model, tools, skills, MCPs, hooks, state, constructors, methods). Compiled to `.ultron/build/` | compiler + tool allowlist |
 | Object | Instance dir `.agents/<Class>/<id>/` + an SDK session id. A method call resumes that session | runtime |
 | Constructor | Args validated against a schema, then dirs and template md files created, then an `init` skill | runtime (args) |
 | State | md/code files plus **agentic datatypes**: md files with a typed frontmatter (`Spec`, `Plan`, `TaskList`, `Escalation`, `Review`); `Decision` is a plain `type` (decision 35) | hooks validate on write |
@@ -28,7 +28,7 @@ Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrappe
 
 LLMs are probabilistic: never promise exact OOP semantics. Contracts and enforcement live in **runtime code**, never in prompt text. Prefer composition over deep inheritance (it hides what text the model sees). Before designing, read NVIDIA NOOA (arXiv 2607.20709), DSPy signatures, A2A Agent Cards, and Agent Behavioral Contracts (arXiv 2602.22302). Borrow; don't reinvent.
 
-**v0 scope:** language spec (`sdlc/v0/spec.md`), Vision grammar + checker + compiler (TypeScript, Langium), contracts, constructor/instances, access-modifier guard, inheritance, polymorphism, `try/escalate` → Jira, an offline fake agent for tests, and **the old SDLC rewritten as a sample ultron program** (proof). Cut: the full pattern library, gate UI, eval harness, deploy and maintain stages, parallel-merge engine, and marketplace.
+**v0 scope:** language spec (`sdlc/v0/spec.md`), ultron grammar + checker + compiler (TypeScript, Langium), contracts, constructor/instances, access-modifier guard, inheritance, polymorphism, `try/escalate` → Jira, an offline fake agent for tests, and **the old SDLC rewritten as a sample ultron program** (proof). Cut: the full pattern library, gate UI, eval harness, deploy and maintain stages, parallel-merge engine, and marketplace.
 
 ## Design rules (from old-ultron lessons, `docs/design-requirements.md`)
 - Only the runtime's own contract run counts; agent-reported results are advisory. Record flaky tests.
@@ -53,7 +53,7 @@ Every stage commits an artifact the next stage reads, and the owner approves eac
 6. **Deploy:** branches only; never push to `main`. The PR is the gate; the owner reviews and merges.
 7. **Maintain:** anything found becomes the next cycle's `intent.md`.
 
-Self-host as early as possible (target: right after V0, when `sdlc.vis` from T17 runs; it needs waves 1–7). When Claude makes the same mistake twice, add it under "Things Claude gets wrong". Keep this file short.
+Self-host as early as possible (target: right after V0, when `sdlc.ult` from T17 runs; it needs waves 1–7). When Claude makes the same mistake twice, add it under "Things Claude gets wrong". Keep this file short.
 
 ## Jira
 Site `adhyasworkspace-45421657.atlassian.net`, project **ESC** (kanban, no sprints). Escalate **only** when a task fails 3 rounds or is rejected: a Story, Feature, or Bug under the epic **ESC-1 `ultron V0`** (closed 2026-11-24 when the old engine was scrapped; reopen it at the first new escalation; never rename it). Put the key next to the task in `tasks.md`.
@@ -65,7 +65,7 @@ Within 280 characters unless the content needs more. Explain new terms in one li
 npm (not pnpm), ESM, Node 20+. Run `npm install` once.
 | Command | Does | Success line |
 |---|---|---|
-| `npm run build` | `langium generate` (`src/language/vision.langium` to gitignored `src/language/generated/`), then `tsc` to `dist/` | exits 0; `Langium generator finished successfully`, no tsc output |
+| `npm run build` | `langium generate` (`src/language/ultron.langium` to gitignored `src/language/generated/`), then `tsc` to `dist/` | exits 0; `Langium generator finished successfully`, no tsc output |
 | `npm run lint` | `biome check .` + `tsc --noEmit` (tsconfig.check.json) + `scripts/lint-chars.mjs` (BOM, invisible, bidi, U+2028/9, control chars, literal `\u` escapes) | `lint-chars: N files clean` |
 | `npm test` | `vitest run` (projects `process`, 2 files at a time, then `default`), offline | `Test Files  N passed (N)` |
 | `npm run test:stress` | T26 stability check: 3 child runs of the process-heavy files under CPU load. Run before merging a wave | `Tests  N passed (N)` |

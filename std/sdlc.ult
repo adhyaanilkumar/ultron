@@ -1,5 +1,5 @@
-// std/sdlc.vis: the AI-native SDLC datatypes as library code (spec 3.3, 3.6, 5.6). Not built-ins: a program
-// that runs the SDLC imports this file (`import "std/sdlc.vis"`). Each stage's output is a doc (a markdown file
+// std/sdlc.ult: the AI-native SDLC datatypes as library code (spec 3.3, 3.6, 5.6). Not built-ins: a program
+// that runs the SDLC imports this file (`import "std/sdlc.ult"`). Each stage's output is a doc (a markdown file
 // with typed frontmatter) that the next stage reads and a gate approves.
 
 /// Stage 1 (Plan): the problem and the proposed outcome.
@@ -90,7 +90,7 @@ doc WaveReport {
   body: markdown
 }
 
-/// Keeps one wave's record for its end-of-wave gate (decision 51). Vision has no list append, so a program
+/// Keeps one wave's record for its end-of-wave gate (decision 51). ultron has no list append, so a program
 /// cannot collect what a `parallel for` did; this class does, in its own `public/report.md`. Native methods
 /// (src/std/wavelog.ts): no session, no agent writes the report.
 agent WaveLog {

@@ -14,6 +14,6 @@ export interface Diagnostic {
 export interface CheckOptions {
   /** Path of the module being checked: its directory resolves relative imports and is the default package. */
   path?: string;
-  /** Directory that `import "std/<x>.vis"` resolves against; `<stdDir>/core.vis` is the implicit prelude. */
+  /** Directory that `import "std/<x>.ult"` resolves against; `<stdDir>/core.ult` is the implicit prelude. */
   stdDir?: string;
 }

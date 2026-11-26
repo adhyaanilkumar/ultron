@@ -75,7 +75,7 @@ describe("resume at the second of two wave gates (same question id owner@[])", (
       const first = await cli(
         [
           "run",
-          "examples/sdlc/sdlc.vis",
+          "examples/sdlc/sdlc.ult",
           "--arg",
           "idea=Add a slugify() helper",
           "--arg",
@@ -113,7 +113,7 @@ describe("decision 52: at most 3 `changes` re-runs per wave", () => {
       if (prev) rmSync(prev, { recursive: true, force: true });
       cpSync(join(REPO, "std"), join(root, "std"), { recursive: true });
       cpSync(join(REPO, "examples", "sdlc"), join(root, "examples", "sdlc"), { recursive: true });
-      const vis = join(root, "examples", "sdlc", "sdlc.vis");
+      const vis = join(root, "examples", "sdlc", "sdlc.ult");
       const src = readFileSync(vis, "utf8");
       const ask = "await approval(log.report(), by: owner,";
       expect(src).toContain(ask);
@@ -130,7 +130,7 @@ describe("decision 52: at most 3 `changes` re-runs per wave", () => {
       const r = await cli(
         [
           "run",
-          "examples/sdlc/sdlc.vis",
+          "examples/sdlc/sdlc.ult",
           "--arg",
           "idea=Add a slugify() helper",
           "--arg",

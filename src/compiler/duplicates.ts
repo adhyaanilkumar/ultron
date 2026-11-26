@@ -1,5 +1,5 @@
 // Duplicate top-level names (spec 3.1): every enum, type, doc, interface and agent name is unique across the
-// whole module set (std/core.vis, imports and the main file), whatever its kind. A clash is a compile error
+// whole module set (std/core.ult, imports and the main file), whatever its kind. A clash is a compile error
 // naming both places, never a silent overwrite. Programs are counted by `multiple-programs` instead.
 import type { Module } from "../language/generated/ast.js";
 import type { Diagnostics } from "./program.js";

@@ -70,10 +70,10 @@ async function runSmall(
   fx: Fixtures,
   args: Record<string, string> = {},
 ): Promise<RunOutcome> {
-  const file = join(root, "small.vis");
+  const file = join(root, "small.ult");
   writeFileSync(file, source, "utf8");
   const loaded = await loadProject(root, file);
-  if (!loaded.built?.program) throw new Error(`small.vis does not compile:\n${loaded.errors.join("\n")}`);
+  if (!loaded.built?.program) throw new Error(`small.ult does not compile:\n${loaded.errors.join("\n")}`);
   const built = loaded.built;
   const runDir = join(root, ".ultron", "runs", "proof-wire");
   mkdirSync(runDir, { recursive: true });
@@ -123,7 +123,7 @@ agent Loose {
 }
 `;
 
-/** A 3-item `parallel for` with cap `max`; each iteration runs a 300 ms command (as sdlc.vis runs node --test). */
+/** A 3-item `parallel for` with cap `max`; each iteration runs a 300 ms command (as sdlc.ult runs node --test). */
 function loopSource(max: number): string {
   return `${WORKER}
 program Par() {
@@ -133,10 +133,10 @@ program Par() {
     let w = new Worker(i: x)
     let o = w.work()
     let r = exec(cmd: "node sleep.cjs", cwd: ".", timeout: "1m")
-    let d = await approval("vis://Worker/none/public/a.md", by: g)
+    let d = await approval("ult://Worker/none/public/a.md", by: g)
     let o2 = w.work()
   }
-  let d2 = await approval("vis://Worker/none/public/a.md", by: g)
+  let d2 = await approval("ult://Worker/none/public/a.md", by: g)
   return "done"
 }
 `;
@@ -290,7 +290,7 @@ describe("T17 helper proofs: fixture paths and mutations", () => {
 
   it("runArgs is the task's command line; AutoGate is bound unless autoGate is false", () => {
     const a = runArgs({ fixtures: "f" });
-    expect(a.slice(0, 2)).toEqual(["run", "examples/sdlc/sdlc.vis"]);
+    expect(a.slice(0, 2)).toEqual(["run", "examples/sdlc/sdlc.ult"]);
     expect(a.join(" ")).toContain("--arg repo=examples/sdlc/toy-repo --driver fake --fixtures f --bind Gate=AutoGate");
     expect(a.join(" ")).toContain("--bind Escalator=FileEscalator");
     expect(runArgs({ fixtures: "f", autoGate: false })).not.toContain("Gate=AutoGate");
@@ -333,8 +333,8 @@ describe("T17 helper proofs: docs, schemas and projects", () => {
 
   it("makeSdlcProject copies std/ and examples/sdlc/ from the source tree (T17_SRC_ROOT), and fails when missing", () => {
     const src = project();
-    write(join(src.root, "std", "sdlc.vis"), "// std\n");
-    write(join(src.root, "examples", "sdlc", "sdlc.vis"), "// app\n");
+    write(join(src.root, "std", "sdlc.ult"), "// std\n");
+    write(join(src.root, "examples", "sdlc", "sdlc.ult"), "// app\n");
     write(join(src.root, "examples", "sdlc", "toy-repo", "package.json"), "{}\n");
     write(join(src.root, "examples", "sdlc", "toy-repo", "node_modules", "x.js"), "\n");
     const old = process.env.T17_SRC_ROOT;
@@ -342,7 +342,7 @@ describe("T17 helper proofs: docs, schemas and projects", () => {
     try {
       const copy = makeSdlcProject();
       try {
-        expect(readFileSync(join(copy.root, "std", "sdlc.vis"), "utf8")).toBe("// std\n");
+        expect(readFileSync(join(copy.root, "std", "sdlc.ult"), "utf8")).toBe("// std\n");
         expect(existsSync(join(toyRepo(copy.root), "package.json"))).toBe(true);
         expect(existsSync(join(toyRepo(copy.root), "node_modules"))).toBe(false);
       } finally {

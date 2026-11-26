@@ -14,17 +14,17 @@ function usage(argv: string[]): string {
 
 describe("parseArgv: commands", () => {
   it("check and build take exactly one file", () => {
-    expect(parseArgv(["check", "a.vis"])).toEqual({ cmd: "check", file: "a.vis" });
-    expect(parseArgv(["build", "a b.vis"])).toEqual({ cmd: "build", file: "a b.vis" });
+    expect(parseArgv(["check", "a.ult"])).toEqual({ cmd: "check", file: "a.ult" });
+    expect(parseArgv(["build", "a b.ult"])).toEqual({ cmd: "build", file: "a b.ult" });
     usage(["check"]);
-    usage(["check", "a.vis", "b.vis"]);
-    expect(usage(["check", "a.vis", "--arg", "x=1"])).toContain("--arg");
-    expect(usage(["build", "a.vis", "-x"])).toContain("-x");
+    usage(["check", "a.ult", "b.ult"]);
+    expect(usage(["check", "a.ult", "--arg", "x=1"])).toContain("--arg");
+    expect(usage(["build", "a.ult", "-x"])).toContain("-x");
   });
 
   it("objects takes nothing", () => {
     expect(parseArgv(["objects"])).toEqual({ cmd: "objects" });
-    usage(["objects", "x.vis"]);
+    usage(["objects", "x.ult"]);
     expect(usage(["objects", "--driver", "fake"])).toContain("--driver");
   });
 
@@ -38,9 +38,9 @@ describe("parseArgv: commands", () => {
 
 describe("parseArgv: run flags", () => {
   it("defaults", () => {
-    expect(parseArgv(["run", "a.vis"])).toEqual({
+    expect(parseArgv(["run", "a.ult"])).toEqual({
       cmd: "run",
-      file: "a.vis",
+      file: "a.ult",
       flags: { args: {}, binds: {}, driver: "sdk", allowApiKey: false },
     });
   });
@@ -48,7 +48,7 @@ describe("parseArgv: run flags", () => {
   it("--arg splits at the first '=' and keeps text; --bind; --allow-api-key; limits", () => {
     const c = parseArgv([
       "run",
-      "a.vis",
+      "a.ult",
       "--arg",
       "x=a=b",
       "--arg",
@@ -67,7 +67,7 @@ describe("parseArgv: run flags", () => {
     ]);
     expect(c).toEqual({
       cmd: "run",
-      file: "a.vis",
+      file: "a.ult",
       flags: {
         args: { x: "a=b", y: "" },
         binds: { Reviewer: "Lenient" },
@@ -81,44 +81,44 @@ describe("parseArgv: run flags", () => {
   });
 
   it("a __proto__ arg name stays data", () => {
-    const c = parseArgv(["run", "a.vis", "--arg", "__proto__=x"]);
+    const c = parseArgv(["run", "a.ult", "--arg", "__proto__=x"]);
     if (c.cmd !== "run") throw new Error("not run");
     expect(Object.keys(c.flags.args)).toEqual(["__proto__"]);
     expect(Object.getPrototypeOf(c.flags.args)).toBe(Object.prototype);
   });
 
   it("malformed --arg and --bind", () => {
-    expect(usage(["run", "a.vis", "--arg"])).toContain("--arg");
-    expect(usage(["run", "a.vis", "--arg", "x"])).toContain("x");
-    expect(usage(["run", "a.vis", "--arg", "=v"])).toContain("--arg");
-    expect(usage(["run", "a.vis", "--arg", "x=1", "--arg", "x=2"])).toContain("x");
-    expect(usage(["run", "a.vis", "--bind", "R"])).toContain("--bind");
-    expect(usage(["run", "a.vis", "--bind", "=C"])).toContain("--bind");
-    expect(usage(["run", "a.vis", "--bind", "R="])).toContain("--bind");
-    expect(usage(["run", "a.vis", "--bind"])).toContain("--bind");
+    expect(usage(["run", "a.ult", "--arg"])).toContain("--arg");
+    expect(usage(["run", "a.ult", "--arg", "x"])).toContain("x");
+    expect(usage(["run", "a.ult", "--arg", "=v"])).toContain("--arg");
+    expect(usage(["run", "a.ult", "--arg", "x=1", "--arg", "x=2"])).toContain("x");
+    expect(usage(["run", "a.ult", "--bind", "R"])).toContain("--bind");
+    expect(usage(["run", "a.ult", "--bind", "=C"])).toContain("--bind");
+    expect(usage(["run", "a.ult", "--bind", "R="])).toContain("--bind");
+    expect(usage(["run", "a.ult", "--bind"])).toContain("--bind");
   });
 
   it("driver and fixtures go together", () => {
-    expect(usage(["run", "a.vis", "--driver", "bogus", "--fixtures", "f"])).toContain("bogus");
-    expect(usage(["run", "a.vis", "--driver", "fake"])).toContain("--fixtures");
-    expect(usage(["run", "a.vis", "--fixtures", "f"])).toContain("--driver");
-    expect(usage(["run", "a.vis", "--driver", "sdk", "--fixtures", "f"])).toContain("--driver");
+    expect(usage(["run", "a.ult", "--driver", "bogus", "--fixtures", "f"])).toContain("bogus");
+    expect(usage(["run", "a.ult", "--driver", "fake"])).toContain("--fixtures");
+    expect(usage(["run", "a.ult", "--fixtures", "f"])).toContain("--driver");
+    expect(usage(["run", "a.ult", "--driver", "sdk", "--fixtures", "f"])).toContain("--driver");
   });
 
   it("limits must be positive whole numbers", () => {
     for (const flag of ["--max-steps", "--max-depth"]) {
       for (const bad of ["abc", "0", "-1", "1.5", "", "1e3x", "1e3", " 5", "99999999999999999999"]) {
-        expect(usage(["run", "a.vis", flag, bad]), `${flag} ${JSON.stringify(bad)}`).toContain(flag);
+        expect(usage(["run", "a.ult", flag, bad]), `${flag} ${JSON.stringify(bad)}`).toContain(flag);
       }
-      expect(usage(["run", "a.vis", flag])).toContain(flag);
+      expect(usage(["run", "a.ult", flag])).toContain(flag);
     }
   });
 
   it("unknown flags are named; run needs one file", () => {
-    expect(usage(["run", "a.vis", "--drvier", "fake"])).toContain("--drvier");
+    expect(usage(["run", "a.ult", "--drvier", "fake"])).toContain("--drvier");
     usage(["run"]);
     usage(["run", ""]);
-    usage(["run", "a.vis", "b.vis"]);
+    usage(["run", "a.ult", "b.ult"]);
   });
 });
 

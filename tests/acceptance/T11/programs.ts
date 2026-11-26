@@ -1,4 +1,4 @@
-// T11 acceptance programs (not a test file): Vision program texts that are appended to DECLS (helpers.ts).
+// T11 acceptance programs (not a test file): ultron program texts that are appended to DECLS (helpers.ts).
 // helpers-proof.test.ts checks that every one of them parses and compiles with the real T02-T05 code.
 // Written by the independent tester. Developers never edit this file.
 

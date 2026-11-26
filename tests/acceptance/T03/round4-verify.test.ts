@@ -27,8 +27,8 @@ let n = 0;
 async function checkSource(src: string, stdDir = stubStd): Promise<Diag[]> {
   const dir = join(tmpRoot, `case ${n++}`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "main.vis"), src);
-  return (await checker()).checkFile(join(dir, "main.vis"), { stdDir });
+  writeFileSync(join(dir, "main.ult"), src);
+  return (await checker()).checkFile(join(dir, "main.ult"), { stdDir });
 }
 
 // Every Bash form earlier rounds covered: plain, other case, padded, a permission rule, a rule with a colon.
@@ -232,17 +232,17 @@ describe("T03 verify 4: qualified match labels (decision 38)", () => {
 });
 
 describe("T03 verify 4: no regression against the real std/", () => {
-  it.each(["core.vis", "sdlc.vis"])("std/%s checks clean against itself", async (f) => {
+  it.each(["core.ult", "sdlc.ult"])("std/%s checks clean against itself", async (f) => {
     const ds = await (await checker()).checkFile(join(realStd, f), { stdDir: realStd });
     expect(ds, show(ds)).toEqual([]);
   });
 
-  it.each(["hello.vis", join("sdlc", "sdlc.vis")])("examples/%s checks clean against the real std/", async (f) => {
+  it.each(["hello.ult", join("sdlc", "sdlc.ult")])("examples/%s checks clean against the real std/", async (f) => {
     const ds = await (await checker()).checkFile(join(root, "examples", f), { stdDir: realStd });
     expect(ds, show(ds)).toEqual([]);
   });
 
-  // examples/reviewers.vis:26 declares `approve(subject, ask: text)` while the real std Gate has `ask?: text`.
+  // examples/reviewers.ult:26 declares `approve(subject, ask: text)` while the real std Gate has `ask?: text`.
   // Spec 4 (`implements`: identical signature) makes that a signature-mismatch: the example, not the checker,
   // is out of date. This pins the checker's side only, so fixing the example does not break it.
   it("implementing the real std Gate with `ask: text` (not `ask?: text`) is signature-mismatch", async () => {
@@ -258,7 +258,7 @@ describe("T03 verify 4: no regression against the real std/", () => {
   });
 
   it("the std stub's WaveLog matches the real one: a program using it checks clean against both", async () => {
-    const src = `import "std/sdlc.vis"
+    const src = `import "std/sdlc.ult"
 program P(tasks: ref<TaskList>, w: Wave) {
   let log = new WaveLog(wave: w, tasks: tasks)
   for t in w.tasks {

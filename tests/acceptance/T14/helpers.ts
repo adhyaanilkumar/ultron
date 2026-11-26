@@ -11,13 +11,13 @@ import { expect } from "vitest";
 import { parse as parseYaml } from "yaml";
 import { type ClassIR, type CompileResult, compile } from "../../../src/compiler/index.js";
 import { compileSchemas, type JsonSchema, type SchemaSet } from "../../../src/compiler/schema.js";
-import { parseString, type VisionAst } from "../../../src/language/parse.js";
+import { parseString, type UltronAst } from "../../../src/language/parse.js";
 import { NativeRegistry } from "../../../src/runtime/natives.js";
 import { newObject, type ObjectRef } from "../../../src/runtime/objects.js";
 import type { SessionRunner } from "../../../src/session/index.js";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-export const CORE_PATH = join(REPO, "std", "core.vis");
+export const CORE_PATH = join(REPO, "std", "core.ult");
 
 // ------------------------------------------------------------------ the API under test (loaded by URL)
 
@@ -53,20 +53,20 @@ export async function loadGates(): Promise<GatesApi> {
   return (await import(/* @vite-ignore */ url)) as GatesApi;
 }
 
-// ------------------------------------------------------------------ Vision sources
+// ------------------------------------------------------------------ ultron sources
 
 export function readCore(): string {
   return readFileSync(CORE_PATH, "utf8");
 }
 
-export function parseOk(source: string, path = "memory.vis"): VisionAst {
+export function parseOk(source: string, path = "memory.ult"): UltronAst {
   const { ast, diagnostics } = parseString(source, path);
   expect(diagnostics, `source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   return ast;
 }
 
 export interface Compiled {
-  ast: VisionAst;
+  ast: UltronAst;
   result: CompileResult;
   classes: Record<string, ClassIR>;
   schemas: SchemaSet;
@@ -223,9 +223,9 @@ export function make(
   return newObject({ root, classIr, args, runner: noSession, ...(id !== undefined ? { id } : {}) });
 }
 
-/** `vis://<Class>/<id>/<access>/<path>` for an object. */
+/** `ult://<Class>/<id>/<access>/<path>` for an object. */
 export function refOf(o: ObjectRef, access: string, path: string): string {
-  return `vis://${o.class}/${o.id}/${access}/${path}`;
+  return `ult://${o.class}/${o.id}/${access}/${path}`;
 }
 
 export interface World {
@@ -239,7 +239,7 @@ export interface World {
 }
 
 /**
- * Compiles core.vis + `extra`, builds a registry with `registerGates`, and returns helpers. `input` is the
+ * Compiles core.ult + `extra`, builds a registry with `registerGates`, and returns helpers. `input` is the
  * HumanGate stdin; output is captured in `out`.
  */
 export async function world(

@@ -2,7 +2,7 @@
 # Update `date:` whenever any value changes. Loaded by src/facts.ts (loadFacts).
 date: 2026-11-24
 
-# Model aliases used in Vision `model:` fields -> current Claude model ids.
+# Model aliases used in ultron `model:` fields -> current Claude model ids.
 # Source: Anthropic model table (claude-api skill, cached 2026-11-03).
 models:
   opus: claude-opus-5-5

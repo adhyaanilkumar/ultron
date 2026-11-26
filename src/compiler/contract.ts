@@ -1,6 +1,6 @@
 // contract.json and A2A card.json for a concrete class (spec 2, 4). A2A 1.0 Agent Card fields checked against
 // a2a-protocol.org on 2026-11-25; A2A has no schema field on a skill, so `inputSchema` / `outputSchema` are the
-// Vision extension. The card has no service URL: objects are reached through the ultron runtime, not HTTP.
+// ultron extension. The card has no service URL: objects are reached through the ultron runtime, not HTTP.
 import type { AgentCard, ClassIR, Contract, MethodIR } from "./ir.js";
 
 /** Error kinds a prompt method call may raise (spec 4, Errors row). */
@@ -57,7 +57,7 @@ export function contractOf(ir: ClassIR): Contract {
 export function cardOf(ir: ClassIR): AgentCard {
   return {
     name: ir.name,
-    description: ir.doc ?? (ir.prompt || `Vision agent ${ir.name}.`),
+    description: ir.doc ?? (ir.prompt || `ultron agent ${ir.name}.`),
     version: CARD_VERSION,
     capabilities: { streaming: false, pushNotifications: false },
     defaultInputModes: [JSON_MODE],

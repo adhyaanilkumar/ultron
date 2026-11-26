@@ -71,18 +71,18 @@ export async function loadInterpreter(): Promise<InterpreterApi> {
   return mod as unknown as InterpreterApi;
 }
 
-// ------------------------------------------------------------------ Vision sources
+// ------------------------------------------------------------------ ultron sources
 
-export const CORE = readFileSync(join(REPO, "std", "core.vis"), "utf8");
+export const CORE = readFileSync(join(REPO, "std", "core.ult"), "utf8");
 
 /**
- * `interface Escalator { }` for core.vis versions that lack it. Since T17, std/core.vis declares it (spec 5.1), and
+ * `interface Escalator { }` for core.ult versions that lack it. Since T17, std/core.ult declares it (spec 5.1), and
  * declaring it twice is a duplicate-interface compile error (decision 44), so it is added only when core lacks it,
  * as T16's escalatingSource() does.
  */
 const ESCALATOR = /^\s*interface\s+Escalator\b/m.test(CORE) ? "" : "interface Escalator { }";
 
-/** std/core.vis (Verdict, Decision, Doc, Gate, HumanGate, AutoGate, Escalator) plus the T13 test classes. */
+/** std/core.ult (Verdict, Decision, Doc, Gate, HumanGate, AutoGate, Escalator) plus the T13 test classes. */
 export const DECLS = `${CORE}
 ${ESCALATOR}
 agent StubEsc implements Escalator { }
@@ -478,12 +478,12 @@ export function stubEscalators(): {
   };
 }
 
-/** Writes a doc with an empty frontmatter under an object dir and returns its vis:// ref. */
+/** Writes a doc with an empty frontmatter under an object dir and returns its ult:// ref. */
 export function writeDoc(root: string, cls: string, id: string, access: string, path: string): string {
   const abs = join(root, ".agents", cls, id, access, ...path.split("/"));
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, "---\n---\nbody\n", "utf8");
-  return `vis://${cls}/${id}/${access}/${path}`;
+  return `ult://${cls}/${id}/${access}/${path}`;
 }
 
 /** Forward-slash form of a path (FakeDriver and the guard accept both). */

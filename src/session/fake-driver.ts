@@ -111,10 +111,10 @@ export class FakeDriver implements AgentDriver {
 
 const SELF = "{{self}}";
 
-/** `vis://<Class>/<id>` of the calling object: its instance dir (the request's cwd) is `.agents/<Class>/<id>`. */
+/** `ult://<Class>/<id>` of the calling object: its instance dir (the request's cwd) is `.agents/<Class>/<id>`. */
 function selfRef(cwd: string): string {
   const dir = resolve(cwd);
-  return `vis://${basename(dirname(dir))}/${basename(dir)}`;
+  return `ult://${basename(dirname(dir))}/${basename(dir)}`;
 }
 
 function hasSelf(v: unknown): boolean {

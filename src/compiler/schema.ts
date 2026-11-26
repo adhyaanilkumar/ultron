@@ -1,4 +1,4 @@
-// Vision datatypes to JSON Schema 2020-12 (spec 3.3). Two modes:
+// ultron datatypes to JSON Schema 2020-12 (spec 3.3). Two modes:
 // - "validate" (default): the full schema the runtime checks with Ajv.
 // - "output": the conservative subset Claude structured outputs accept (spec 8; docs checked 2026-11-25):
 //   no recursion, no oneOf/not, no numeric or string-length bounds, objects closed, no $schema, no
@@ -67,8 +67,8 @@ const DEFS_PREFIX = "#/$defs/";
  */
 const SEGMENT = "([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)";
 
-/** `vis://<Class>/<id>/<access>/<path>` (spec 3.3). Class may be package-qualified; id starts with a non-dot. */
-export const REF_PATTERN = `^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/${SEGMENT}(/${SEGMENT})*$`;
+/** `ult://<Class>/<id>/<access>/<path>` (spec 3.3). Class may be package-qualified; id starts with a non-dot. */
+export const REF_PATTERN = `^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/${SEGMENT}(/${SEGMENT})*$`;
 
 const REF_RE = new RegExp(REF_PATTERN);
 
@@ -82,10 +82,10 @@ export interface ParsedRef {
   segments: string[];
 }
 
-/** The one parser for `vis://` doc refs (REF_PATTERN); undefined when the text is not a valid ref. */
+/** The one parser for `ult://` doc refs (REF_PATTERN); undefined when the text is not a valid ref. */
 export function parseRef(value: unknown): ParsedRef | undefined {
   if (typeof value !== "string" || !REF_RE.test(value)) return undefined;
-  const [qualified = "", id = "", access = "", ...segments] = value.slice("vis://".length).split("/");
+  const [qualified = "", id = "", access = "", ...segments] = value.slice("ult://".length).split("/");
   const className = qualified.split(".").pop() ?? "";
   // The same allowlists that name the files (T05 state paths, T09 ids and class dirs): no Windows aliases.
   if (classNameProblem(className) || idProblem(id) || statePathProblem(segments.join("/"))) return undefined;
@@ -344,15 +344,15 @@ class Compiler {
       ? {
           type: "string",
           pattern: REF_PATTERN,
-          description: `ref<${target}>: a vis://<Class>/<id>/<access>/<path> URI.`,
+          description: `ref<${target}>: a ult://<Class>/<id>/<access>/<path> URI.`,
         }
-      : { type: "string", pattern: REF_PATTERN, "x-vision-ref": target };
+      : { type: "string", pattern: REF_PATTERN, "x-ultron-ref": target };
   }
 
   private handle(name: string): JsonSchema {
     return this.mode === "output"
       ? { type: "string", description: `Handle of a ${name} object.` }
-      : { type: "string", "x-vision-handle": name };
+      : { type: "string", "x-ultron-handle": name };
   }
 
   private enumSchema(decl: Enum): JsonSchema {

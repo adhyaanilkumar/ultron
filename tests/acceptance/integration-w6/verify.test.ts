@@ -36,10 +36,10 @@ describe("wave 6 verify: nested state refs still work", () => {
       const abs = join(world.root, ".agents", "Doer", "d1", ...rel.split("/"));
       mkdirSync(dirname(abs), { recursive: true });
       writeFileSync(abs, NOTE, "utf8");
-      const ref = `vis://Doer/d1/${rel}`;
+      const ref = `ult://Doer/d1/${rel}`;
       expect(parseRef(ref)?.segments).toEqual(rel.split("/").slice(1));
       const built = buildProgram(P.docAccess);
-      const out = { type: "string", "x-vision-ref": "Note" };
+      const out = { type: "string", "x-ultron-ref": "Note" };
       expect(checkDocRef(out, ref, world.root, built.schemas as never, new Validator())).toEqual([]);
     },
   );
@@ -50,7 +50,7 @@ describe("wave 6 verify: nested state refs still work", () => {
     const built = buildProgram(P.docAccess);
     const steps: FakeStep[] = [
       { tool: "Write", input: { file_path: "public/notes/2026/note.md", content: NOTE } },
-      { structured: "vis://t11.Doer/d1/public/notes/2026/note.md" },
+      { structured: "ult://t11.Doer/d1/public/notes/2026/note.md" },
     ];
     const f = fake(world, built, { "Doer.write": [steps] });
     expect((await api.runProgram(options(world, built, f.manager))).value).toBe("formal");

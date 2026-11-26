@@ -57,7 +57,7 @@ interface I {
 
 const holder = {
   const: [{ default: [{ default: "a", const: 1 }], enumish: { default: "b" } }],
-  other: "vis://W/w1/public/o.md",
+  other: "ult://W/w1/public/o.md",
 };
 
 describe("T04 round 3: $defs closure", () => {
@@ -70,13 +70,13 @@ describe("T04 round 3: $defs closure", () => {
       }
       const main = at(set.docs, "Main");
       expect(Object.keys((main.$defs as Json) ?? {}).sort()).toEqual(["Holder", "Leaf", "Mid"]);
-      expectAccepts(main, { default: [holder], link: "vis://W/w1/public/o.md" });
-      expectAccepts(main, { default: [], required: { default: "x" }, link: "vis://W/w1/public/o.md" });
+      expectAccepts(main, { default: [holder], link: "ult://W/w1/public/o.md" });
+      expectAccepts(main, { default: [], required: { default: "x" }, link: "ult://W/w1/public/o.md" });
       expectRejects(main, {
         default: [{ ...holder, const: [{ default: [{ default: "a", x: 1 }], enumish: { default: "b" } }] }],
-        link: "vis://W/w1/public/o.md",
+        link: "ult://W/w1/public/o.md",
       });
-      expectRejects(main, { default: [holder], link: "vis://W/w1/public/../private/o.md" });
+      expectRejects(main, { default: [holder], link: "ult://W/w1/public/../private/o.md" });
       expect(at(set.types, "Leaf").$defs).toBeUndefined();
       expect(at(set.types, "Unused").$defs).toBeUndefined();
     });

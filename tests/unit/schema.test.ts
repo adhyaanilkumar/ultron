@@ -108,7 +108,7 @@ describe("schema compiler unit", () => {
     expect(d?.message).toContain("A -> B -> A");
   });
 
-  it("a doc used as a field value is a vis:// ref string", () => {
+  it("a doc used as a field value is a ult:// ref string", () => {
     const set = compileSchemas(parsed("doc S {\n  t: text\n}\ntype T {\n  s: S\n}\n"));
     expect(field(set.types.T, "s").type).toBe("string");
     expect(field(set.types.T, "s").pattern).toBeDefined();
@@ -116,22 +116,22 @@ describe("schema compiler unit", () => {
 
   describe("ref<T> pattern", () => {
     const good = [
-      "vis://Planner/p1/public/spec.md",
-      "vis://Planner/p-1/protected/notes/v1.2/a.b.md",
-      "vis://pkg.Planner/p1/private/.hidden",
-      "vis://Planner/p1/public/..x/...",
+      "ult://Planner/p1/public/spec.md",
+      "ult://Planner/p-1/protected/notes/v1.2/a.b.md",
+      "ult://pkg.Planner/p1/private/.hidden",
+      "ult://Planner/p1/public/..x/...",
     ];
     const bad = [
-      "vis://Planner/p1/public/../private/secret.md",
-      "vis://Planner/p1/public/./a.md",
-      "vis://Planner/p1/public/a/.",
-      "vis://Planner/./public/a.md",
-      "vis://Planner/../public/a.md",
-      "vis://Planner/p1/public/a//b.md",
-      "vis://Planner/p1/public/a\\..\\b.md",
-      "vis://Planner/p1/public/%2e%2e/private/a.md",
-      "vis://Planner/p1/public/a b.md",
-      "vis://Planner/p1/public/a.md\n",
+      "ult://Planner/p1/public/../private/secret.md",
+      "ult://Planner/p1/public/./a.md",
+      "ult://Planner/p1/public/a/.",
+      "ult://Planner/./public/a.md",
+      "ult://Planner/../public/a.md",
+      "ult://Planner/p1/public/a//b.md",
+      "ult://Planner/p1/public/a\\..\\b.md",
+      "ult://Planner/p1/public/%2e%2e/private/a.md",
+      "ult://Planner/p1/public/a b.md",
+      "ult://Planner/p1/public/a.md\n",
     ];
     const regex = new RegExp(REF_PATTERN, "u");
     it.each(good)("accepts %s", (uri) => {
@@ -242,7 +242,7 @@ describe("schema compiler unit", () => {
 
 /**
  * Field names that are JSON Schema keywords (data keywords, subschema keywords, map keywords) and parse as names.
- * `enum` and `ref` are hard Vision keywords and `$ref`/`$defs` are not identifiers, so none of those can be a field.
+ * `enum` and `ref` are hard ultron keywords and `$ref`/`$defs` are not identifiers, so none of those can be a field.
  */
 const KEYWORD_NAMES = [
   "default",
@@ -310,8 +310,8 @@ describe("$defs come from the type graph, not from walking emitted JSON", () => 
       for (const [name, schema] of Object.entries(all)) {
         expect(unresolvedRefs(schema), name).toEqual([]);
         const ajv = new Ajv2020({ strict: true, allowUnionTypes: true });
-        ajv.addKeyword("x-vision-ref");
-        ajv.addKeyword("x-vision-handle");
+        ajv.addKeyword("x-ultron-ref");
+        ajv.addKeyword("x-ultron-handle");
         ajv.addFormat("uri", true);
         expect(() => ajv.compile(schema), name).not.toThrow();
       }

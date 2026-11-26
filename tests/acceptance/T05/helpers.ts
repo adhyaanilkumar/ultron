@@ -1,4 +1,4 @@
-// T05 acceptance helpers: compile Vision source to ClassIR / ProgramIR, contract.json and card.json.
+// T05 acceptance helpers: compile ultron source to ClassIR / ProgramIR, contract.json and card.json.
 // Written by the independent tester before any implementation exists. Developers never edit this file.
 //
 // ---------------------------------------------------------------------------------------------
@@ -51,20 +51,20 @@
 // AgentCard (card.json), A2A 1.0 shape (a2a-protocol.org, checked 2026-11-25): name, description (non-empty),
 //   version, capabilities (object), defaultInputModes / defaultOutputModes (arrays incl. "application/json"),
 //   skills: one per vtable method: { id: <method>, name, description, tags: string[],
-//   inputSchema, outputSchema }  (A2A has no standard schema field; these two keys are the Vision extension).
+//   inputSchema, outputSchema }  (A2A has no standard schema field; these two keys are the ultron extension).
 //
-// std/core.vis does not exist yet (T14), so tests prepend STD_STUB below to the source text.
+// std/core.ult does not exist yet (T14), so tests prepend STD_STUB below to the source text.
 // ---------------------------------------------------------------------------------------------
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { expect } from "vitest";
-import { parseString, type VisionAst } from "../../../src/language/parse.js";
+import { parseString, type UltronAst } from "../../../src/language/parse.js";
 
 export type Json = Record<string, unknown>;
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** Stand-in for the parts of std/core.vis that reviewers.vis uses (Doc, Decision, Verdict, Gate). */
+/** Stand-in for the parts of std/core.ult that reviewers.ult uses (Doc, Decision, Verdict, Gate). */
 export const STD_STUB = `enum Verdict { approve, changes, reject, sendBack }
 type Decision {
   verdict: Verdict
@@ -86,7 +86,7 @@ export interface CompileResult {
 
 type SafeParse = { success: boolean };
 export interface CompilerApi {
-  compile(module: VisionAst): CompileResult;
+  compile(module: UltronAst): CompileResult;
   writeBuild(root: string, result: CompileResult): Promise<string[]> | string[];
   ClassIRSchema: { safeParse(v: unknown): SafeParse };
   ProgramIRSchema: { safeParse(v: unknown): SafeParse };
@@ -101,14 +101,14 @@ export async function loadCompiler(): Promise<CompilerApi> {
   return (await import(/* @vite-ignore */ url)) as CompilerApi;
 }
 
-export function parseOk(source: string, path = "memory.vis"): VisionAst {
+export function parseOk(source: string, path = "memory.ult"): UltronAst {
   const { ast, diagnostics } = parseString(source, path);
   expect(diagnostics, `test source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   return ast;
 }
 
 export function reviewersSource(): string {
-  return `${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.vis"), "utf8")}`;
+  return `${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.ult"), "utf8")}`;
 }
 
 export function cls(result: CompileResult, name: string): Json {

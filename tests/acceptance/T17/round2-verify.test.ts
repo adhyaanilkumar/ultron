@@ -186,7 +186,7 @@ program P(doc: ref<Doc>) {
   return "ok"
 }
 `;
-  const DOC = "vis://Author/a1/public/draft.md";
+  const DOC = "ult://Author/a1/public/draft.md";
   const step = [{ tool: "Write", input: { file_path: "../../../shared.txt", content: "w" } }, { structured: { n: 1 } }];
 
   it(
@@ -194,11 +194,11 @@ program P(doc: ref<Doc>) {
     async () => {
       p = makeProject();
       writeDoc(p.root, DOC);
-      p.write("c.vis", SRC);
+      p.write("c.ult", SRC);
       const fx = p.fixtures("fx", { "W.work": [step, step] });
       const r = await ultron(
         p,
-        ["run", "c.vis", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
+        ["run", "c.ult", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
         "approve\nok\n",
       );
       expect(r.code, show(r)).toBe(3);
@@ -212,11 +212,11 @@ program P(doc: ref<Doc>) {
     async () => {
       p = makeProject();
       writeDoc(p.root, DOC);
-      p.write("c.vis", SRC);
+      p.write("c.ult", SRC);
       const fx = p.fixtures("fx", { "W.work": [step, step] });
       const first = await ultron(
         p,
-        ["run", "c.vis", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
+        ["run", "c.ult", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
         "quit\n",
       );
       expect(first.code, show(first)).toBe(75);

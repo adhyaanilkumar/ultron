@@ -1,4 +1,4 @@
-// The Vision checker (T03; spec 5.1): pure functions over the AST plus the imported files it reads.
+// The ultron checker (T03; spec 5.1): pure functions over the AST plus the imported files it reads.
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "../language/parse.js";
@@ -16,7 +16,7 @@ const byPosition = (a: Diagnostic, b: Diagnostic) =>
   (a.file ?? "").localeCompare(b.file ?? "") || a.line - b.line || a.column - b.column;
 
 /**
- * Checks a parsed module. Synchronous; reads the files it imports (and the prelude `<stdDir>/core.vis`).
+ * Checks a parsed module. Synchronous; reads the files it imports (and the prelude `<stdDir>/core.ult`).
  * Never throws: an internal failure comes back as one `internal` diagnostic.
  */
 export function check(ast: unknown, options: CheckOptions = {}): Diagnostic[] {

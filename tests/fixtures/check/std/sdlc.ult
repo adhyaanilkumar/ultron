@@ -1,5 +1,5 @@
-// Test stub of std/sdlc.vis (T03 tester). It carries only what examples/sdlc/sdlc.vis uses, with the shapes of
-// the real std/sdlc.vis (T17, and T27's WaveLog for the end-of-wave gate, decisions 51 and 52).
+// Test stub of std/sdlc.ult (T03 tester). It carries only what examples/sdlc/sdlc.ult uses, with the shapes of
+// the real std/sdlc.ult (T17, and T27's WaveLog for the end-of-wave gate, decisions 51 and 52).
 doc Intent {
   problem: markdown
 }

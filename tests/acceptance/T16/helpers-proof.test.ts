@@ -49,10 +49,10 @@ afterEach(() => {
   p = undefined;
 });
 
-const CORE = readFileSync(join(REPO, "std", "core.vis"), "utf8");
+const CORE = readFileSync(join(REPO, "std", "core.ult"), "utf8");
 
 function compiled(src: string) {
-  const { ast, diagnostics } = parseString(`${CORE}\n${src}`, "proof.vis");
+  const { ast, diagnostics } = parseString(`${CORE}\n${src}`, "proof.ult");
   const result = compile(ast, { package: "t16" });
   const classes: Record<string, ClassIR> = {};
   for (const c of result.classes) classes[c.name] = c;
@@ -79,9 +79,9 @@ const noRunner = {
 
 describe("T16 proof: sources parse and compile with std/core.vis", () => {
   const clean: [string, string][] = [
-    ["hello.vis", helloSource()],
-    ["reviewers.vis", reviewersSource()],
-    ["reviewers.vis + LenientCritic", reviewersSource(LENIENT)],
+    ["hello.ult", helloSource()],
+    ["reviewers.ult", reviewersSource()],
+    ["reviewers.ult + LenientCritic", reviewersSource(LENIENT)],
     ["ECHO", ECHO],
     ["ECHO2", ECHO2],
     ["BOOM", BOOM],
@@ -108,8 +108,8 @@ describe("T16 proof: sources parse and compile with std/core.vis", () => {
   });
 
   it("the semicolon fixture gives a parse error on line 5", () => {
-    const text = readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.vis"), "utf8");
-    const { diagnostics } = parseString(text, "bad.vis");
+    const text = readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.ult"), "utf8");
+    const { diagnostics } = parseString(text, "bad.ult");
     expect(diagnostics.some((d) => d.severity === "error" && d.line === 5)).toBe(true);
   });
 
@@ -261,7 +261,7 @@ process.stdin.on("end", () => {
   });
 
   it("backslashed turns a path into a Windows-style one", () => {
-    expect(backslashed("C:/a b/c.vis")).toBe("C:\\a b\\c.vis");
+    expect(backslashed("C:/a b/c.ult")).toBe("C:\\a b\\c.ult");
   });
 });
 

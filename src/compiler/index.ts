@@ -1,4 +1,4 @@
-// The Vision compiler (spec 5.1, 5.2): AST -> ClassIR / ProgramIR, contract.json and A2A card.json, written to
+// The ultron compiler (spec 5.1, 5.2): AST -> ClassIR / ProgramIR, contract.json and A2A card.json, written to
 // `<root>/.ultron/build/`. `compile` never throws on a bad program; problems come back as diagnostics.
 import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, sep } from "node:path";
@@ -21,7 +21,7 @@ export interface CompileOptions {
   /** Explicit package for a module without a `package` line; wins over `root`. */
   package?: string;
   /**
-   * For a module set (`compileModules`): a fixed package for some modules (T16 gives `std/core.vis` "std").
+   * For a module set (`compileModules`): a fixed package for some modules (T16 gives `std/core.ult` "std").
    * Undefined for a module means its own `package` line, else its folder relative to `root`.
    */
   modulePackage?: (module: Module) => string | undefined;
@@ -82,7 +82,7 @@ export function compile(module: Module, options: CompileOptions = {}): CompileRe
  * Several parsed modules (each its own Langium document) as one program: library modules first, the main module
  * last. The view holds every module's decls; the main module gives the package line and the file (for the
  * root rule), and its program is the one compiled. Each module keeps its own document, so diagnostic positions
- * stay in their own files. T16 uses it for `std/core.vis` + imports + the user's file.
+ * stay in their own files. T16 uses it for `std/core.ult` + imports + the user's file.
  */
 export function moduleSet(modules: readonly Module[]): Module {
   const main = modules[modules.length - 1];

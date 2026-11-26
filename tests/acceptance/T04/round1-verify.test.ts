@@ -59,23 +59,23 @@ describe("T04 round 1: ref<T> URIs must not escape their access level", () => {
   })();
 
   it.each([
-    "vis://Planner/p1/public/../private/secret.md",
-    "vis://Planner/p1/public/a/../../private/secret.md",
-    "vis://Planner/../public/spec.md",
-    "vis://Planner/./public/spec.md",
-    "vis://Planner/p1/public/..",
-    "vis://Planner/p1/public/a/..",
+    "ult://Planner/p1/public/../private/secret.md",
+    "ult://Planner/p1/public/a/../../private/secret.md",
+    "ult://Planner/../public/spec.md",
+    "ult://Planner/./public/spec.md",
+    "ult://Planner/p1/public/..",
+    "ult://Planner/p1/public/a/..",
   ])("rejects %s", (bad) => {
     expectRejects(root, { v: bad });
   });
 
   it("output mode rejects the same escape", () => {
     const set = compileClean(`${src}type W {\n  v: ref<Spec>\n}\n`, "output");
-    expectRejects(at(set.types, "W"), { v: "vis://Planner/p1/public/../private/secret.md" });
+    expectRejects(at(set.types, "W"), { v: "ult://Planner/p1/public/../private/secret.md" });
   });
 
   it("still accepts nested paths and dotted file names", () => {
-    expectAccepts(root, { v: "vis://Planner/p1/public/notes/v1.2/a.b.md" });
+    expectAccepts(root, { v: "ult://Planner/p1/public/notes/v1.2/a.b.md" });
   });
 });
 

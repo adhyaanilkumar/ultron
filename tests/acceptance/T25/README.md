@@ -28,7 +28,7 @@ green. When a module or export does not exist yet, the tests load it by file URL
 - In `try … escalate`: `EscalationInput.raisedAs?: string` (`src/escalation/types.ts`) is set, and the
   handler's `e` is `{kind, message, raisedAs}`. `raisedAs` is present only when the raise was mapped.
 - `writeEscalationDoc` writes the frontmatter key `raisedAs` only when it is given. `doc Escalation` in
-  `std/core.vis` gets `raisedAs?: text`.
+  `std/core.ult` gets `raisedAs?: text`.
 
 ### 3. Gate question ids and TTY input (decision 37; format shared with T13 and T12)
 - Native call context: `NativeRegistry.invoke(classIr, self, method, args, ctx?)` passes `ctx` to the impl as
@@ -46,7 +46,7 @@ green. When a module or export does not exist yet, the tests load it by file URL
   read. With nothing new typed, the gate waits.
 - **Piped** input (no `isTTY`) keeps its buffer, as in T14.
 
-### 4. `doc DecisionDoc` (decision 35): `std/core.vis`
+### 4. `doc DecisionDoc` (decision 35): `std/core.ult`
 - `doc DecisionDoc { verdict: Verdict  to?: text  comment: text }`, closed (T04). `Decision` stays a `type`.
 - Every file a HumanGate writes validates against `schemas.docs.DecisionDoc`. T08's `createDocValidator` with
   `{[file]: {kind: "doc", schema: DecisionDoc}}` allows a gate-written file. It refuses a bad verdict, an extra

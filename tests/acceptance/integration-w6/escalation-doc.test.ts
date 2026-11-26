@@ -1,4 +1,4 @@
-// Wave 6 integration 2: std/core.vis `doc Escalation` makes `object` optional, so the doc T15 writes for a
+// Wave 6 integration 2: std/core.ult `doc Escalation` makes `object` optional, so the doc T15 writes for a
 // bare program `raise` (no object involved, T11 round 2) validates against the compiled schema.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";

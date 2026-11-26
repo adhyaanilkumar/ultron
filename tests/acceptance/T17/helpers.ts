@@ -21,15 +21,15 @@ const WIN = process.platform === "win32";
 // ------------------------------------------------------------------ where the T17 sources live
 
 /**
- * The tree that holds `std/sdlc.vis` and `examples/sdlc/`: the repo, or (tester-only) `T17_SRC_ROOT`, a throwaway
+ * The tree that holds `std/sdlc.ult` and `examples/sdlc/`: the repo, or (tester-only) `T17_SRC_ROOT`, a throwaway
  * stub tree used to prove these tests can pass. Never set in a normal run.
  */
 export function srcRoot(): string {
   return process.env.T17_SRC_ROOT ?? REPO;
 }
 
-export const SDLC_STD = "std/sdlc.vis";
-export const SDLC_VIS = "examples/sdlc/sdlc.vis";
+export const SDLC_STD = "std/sdlc.ult";
+export const SDLC_VIS = "examples/sdlc/sdlc.ult";
 export const TOY_REPO = "examples/sdlc/toy-repo";
 export const FIXTURES = {
   pass: "examples/sdlc/fixtures/pass",
@@ -375,9 +375,9 @@ export function frontmatter(file: string): Record<string, unknown> {
   return y.value;
 }
 
-/** The compiled `doc` schemas of std/core.vis (the repo's, which the CLI loads). */
+/** The compiled `doc` schemas of std/core.ult (the repo's, which the CLI loads). */
 export function coreDocSchemas(): Record<string, JsonSchema> {
-  const parsed = parseString(readFileSync(join(REPO, "std", "core.vis"), "utf8"), join(REPO, "std", "core.vis"));
+  const parsed = parseString(readFileSync(join(REPO, "std", "core.ult"), "utf8"), join(REPO, "std", "core.ult"));
   return compileSchemas(parsed.ast as Module).docs;
 }
 

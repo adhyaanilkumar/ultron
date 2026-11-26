@@ -224,7 +224,7 @@ function stateProblem(ir: ClassIR): string | undefined {
 
 const isText = (s: StateIR) => s.type === "markdown" || s.type === "text";
 const isDoc = (s: StateIR) =>
-  (s.schema as Record<string, unknown> | undefined)?.["x-vision-ref"] === s.type ||
+  (s.schema as Record<string, unknown> | undefined)?.["x-ultron-ref"] === s.type ||
   s.path.toLowerCase().endsWith(".md");
 
 /** Template text for a state field, or undefined when the field starts absent (struct with no `init`). */

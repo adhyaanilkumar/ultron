@@ -28,9 +28,9 @@ export type Command =
   | { cmd: "objects" };
 
 export const USAGE = [
-  "usage: ultron check <file.vis>",
-  "       ultron build <file.vis>",
-  "       ultron run <file.vis> [--arg k=v]... [--bind I=C]... [--driver fake --fixtures <dir>] [--allow-api-key]",
+  "usage: ultron check <file.ult>",
+  "       ultron build <file.ult>",
+  "       ultron run <file.ult> [--arg k=v]... [--bind I=C]... [--driver fake --fixtures <dir>] [--allow-api-key]",
   "                  [--max-steps <n>] [--max-depth <n>]",
   "       ultron resume <runId> [the run flags, without --arg]",
   "       ultron objects",

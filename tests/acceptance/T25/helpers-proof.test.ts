@@ -40,7 +40,7 @@ describe("T25 proof: the test programs", () => {
 
   it("the qualified match case labels parse (round 1: T25 extended the grammar's Case rule)", () => {
     for (const src of Object.values(NEEDS_GRAMMAR)) {
-      const { diagnostics } = parseString(`${DECLS}\n${CHOICE}\n${src}`, "t25.vis");
+      const { diagnostics } = parseString(`${DECLS}\n${CHOICE}\n${src}`, "t25.ult");
       expect(diagnostics).toEqual([]);
     }
   });

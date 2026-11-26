@@ -21,7 +21,7 @@ import { chooseConstructor, newObject, ObjectError } from "../../src/runtime/obj
 import type { SessionResult, SessionRunner } from "../../src/session/index.js";
 
 function one(source: string): ClassIR {
-  const { ast, diagnostics } = parseString(source, "r2.vis");
+  const { ast, diagnostics } = parseString(source, "r2.ult");
   expect(diagnostics).toEqual([]);
   const c = compile(ast, { package: "unit" }).classes[0];
   if (!c) throw new Error("no class");

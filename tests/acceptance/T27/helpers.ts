@@ -171,7 +171,7 @@ export function stringsIn(v: unknown, out: string[] = []): string[] {
   return out;
 }
 
-/** The file a `vis://` subject ref names in project `root`, or undefined when it is not a ref. */
+/** The file a `ult://` subject ref names in project `root`, or undefined when it is not a ref. */
 export function subjectFile(root: string, subject: string): string | undefined {
   const ref = parseRef(subject);
   if (!ref) return undefined;
@@ -182,7 +182,7 @@ export function subjectFile(root: string, subject: string): string | undefined {
 export function subjectFrontmatter(root: string, q: GateQuestion): Record<string, unknown> {
   if (q.subject === undefined) throw new Error(`question has no Subject line:\n${q.lines.join("\n")}`);
   const file = q.file ?? subjectFile(root, q.subject);
-  if (!file) throw new Error(`subject ${q.subject} is not a vis:// doc ref`);
+  if (!file) throw new Error(`subject ${q.subject} is not a ult:// doc ref`);
   return frontmatter(file);
 }
 
@@ -318,7 +318,7 @@ export function owner(waveAnswers: Answer[]): Answerer {
   };
 }
 
-/** `ultron run examples/sdlc/sdlc.vis ...` with the program's own HumanGate (no `--bind Gate=...`). */
+/** `ultron run examples/sdlc/sdlc.ult ...` with the program's own HumanGate (no `--bind Gate=...`). */
 export function humanRunArgs(fixtures: string): string[] {
   return [
     "run",

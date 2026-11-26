@@ -1,4 +1,4 @@
-import "std/sdlc.vis"     // doc Intent, Spec, TaskList (waves of Task), Plan; type Review; interface Revisable
+import "std/sdlc.ult"     // doc Intent, Spec, TaskList (waves of Task), Plan; type Review; interface Revisable
 
 abstract agent Stage implements Revisable {
   model: "sonnet"
@@ -79,7 +79,7 @@ program Sdlc(idea: text, repo: text) {
     // try escalated, in a fresh try, and asks again (at most 3 times); `approve` goes on to the next wave;
     // `reject` (or sendBack, which has no stage to go back to inside a wave) ends the run with Rejected.
     let log = new WaveLog(wave: wave, tasks: tasks)
-    // At most 3 `changes` re-runs per wave; a 4th stops the run (decision 52). Vision has no arithmetic, so the
+    // At most 3 `changes` re-runs per wave; a 4th stops the run (decision 52). ultron has no arithmetic, so the
     // count is three flags: re-run 1, 2 and 3 were asked for.
     let rerun1 = false
     let rerun2 = false

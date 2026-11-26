@@ -1,15 +1,15 @@
 # T14 acceptance tests: gates
 
 Written by the independent tester before any implementation exists. Developers never edit files in this
-folder. Spec refs: 3.3, 3.5 (`reviewers.vis`), 3.6 (`sdlc.vis`), 4 (Gates, Native methods, Errors rows),
+folder. Spec refs: 3.3, 3.5 (`reviewers.ult`), 3.6 (`sdlc.ult`), 4 (Gates, Native methods, Errors rows),
 5.1, 5.5 (exit 75), 5.6, 6.2 (Gates row), decisions 8 and 16.
 
 ## API contract (implement to this)
 
-### `std/core.vis` (repo root, spec 5.6)
+### `std/core.ult` (repo root, spec 5.6)
 
 Must parse with zero diagnostics, compile on its own with zero errors (no `program`), pass lint-chars, and
-replace the T05/T09 test stub: `core.vis` + `examples/reviewers.vis` concatenated compiles with zero errors.
+replace the T05/T09 test stub: `core.ult` + `examples/reviewers.ult` concatenated compiles with zero errors.
 Required declarations (the compiled schemas are checked, not the text):
 
 ```vis
@@ -25,10 +25,10 @@ doc Escalation { ... }      // frontmatter T15's writeEscalationDoc writes must 
                             // object, method, kind: ErrorKind, rounds[{round, did, error}], lastErrors,
                             // links), with or without `issue` (setEscalationIssue)
 interface Gate {
-  approve(subject: ref<Doc>, ask?: text) -> Decision          // ask is optional (sdlc.vis omits it)
+  approve(subject: ref<Doc>, ask?: text) -> Decision          // ask is optional (sdlc.ult omits it)
 }
 agent HumanGate implements Gate {   // no prompted constructor: a gate never starts an SDK session
-  constructor(name?: text)          // `new Gate(name: "owner")` in sdlc.vis
+  constructor(name?: text)          // `new Gate(name: "owner")` in sdlc.ult
   native approve(subject: ref<Doc>, ask?: text) -> Decision
 }
 agent AutoGate implements Gate {
@@ -62,7 +62,7 @@ export function registerGates(registry: NativeRegistry, options: GateOptions): v
 ```
 
 Tests call gates as the interpreter will: `registry.invoke(classIr, objectRef, "approve", args)` on
-objects made by T09's `newObject` from the compiled `core.vis` (a runner that throws if called).
+objects made by T09's `newObject` from the compiled `core.ult` (a runner that throws if called).
 
 ### HumanGate behaviour
 
@@ -89,7 +89,7 @@ objects made by T09's `newObject` from the compiled `core.vis` (a runner that th
 
 - Configured `verdict` (from `object.json` `args`): always returned, subject not checked. A stored verdict
   that is not a Verdict is never returned (throw, or fall back to checking).
-- Otherwise: `vis://<Class>/<id>/<access>/<path>` -> `<root>/.agents/<Class>/<id>/<access>/<path>`, matched to
+- Otherwise: `ult://<Class>/<id>/<access>/<path>` -> `<root>/.agents/<Class>/<id>/<access>/<path>`, matched to
   the class's state field with that access and path. Doc type: frontmatter checked against
   `schemas.docs[type]`; struct type: JSON against `schemas.types[type]`; plain markdown/text: exists is enough.
   Valid -> `approve`. Invalid -> `changes` with the Ajv errors in `comment` (naming the field).
@@ -101,7 +101,7 @@ objects made by T09's `newObject` from the compiled `core.vis` (a runner that th
 
 | File | Covers |
 |---|---|
-| `core.test.ts` | `std/core.vis`: parse, compile, schemas, Escalation vs T15, gate classes |
+| `core.test.ts` | `std/core.ult`: parse, compile, schemas, Escalation vs T15, gate classes |
 | `human-gate.test.ts` | stdin protocol, Decision doc, exit 75 pause, resume re-asks |
 | `auto-gate.test.ts` | validate-as-type, configured verdict, registration |
 | `adversarial.test.ts` | garbage/EOF, long comment, invisible/control chars, bad Decisions, no answer |

@@ -1,5 +1,5 @@
-// T14 acceptance: std/core.vis parses, compiles, and its types give the expected JSON Schemas (spec 3.3, 3.5,
-// 4 Gates row, 5.1 std/). Tester-written (round 0), red first: std/core.vis does not exist yet.
+// T14 acceptance: std/core.ult parses, compiles, and its types give the expected JSON Schemas (spec 3.3, 3.5,
+// 4 Gates row, 5.1 std/). Tester-written (round 0), red first: std/core.ult does not exist yet.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -32,7 +32,7 @@ describe("T14 std/core.vis exists, parses and compiles (spec 5.1, 5.6, 6.2 Parse
   });
 
   it("replaces the T05/T09 std stub: core.vis + examples/reviewers.vis compiles with zero errors", () => {
-    const rev = readFileSync(join(REPO, "examples", "reviewers.vis"), "utf8");
+    const rev = readFileSync(join(REPO, "examples", "reviewers.ult"), "utf8");
     const c = compileOk(`${readCore()}\n${rev}`);
     expect(Object.keys(c.result.contracts)).toEqual(expect.arrayContaining(["StyleCritic", "CriticGate"]));
   });
@@ -140,7 +140,7 @@ describe("T14 Gate interface and the native gate classes (spec 3.5, 4 Gates and 
       expect(m?.input.required).toEqual(["subject"]);
       const props = m?.input.properties as Record<string, Record<string, unknown>>;
       expect(Object.keys(props).sort()).toEqual(["ask", "subject"]);
-      expect(props.subject?.["x-vision-ref"]).toBe("Doc");
+      expect(props.subject?.["x-ultron-ref"]).toBe("Doc");
       expect(props.ask?.type).toBe("string");
       expect(m?.output.properties).toEqual(c.schemas.types.Decision?.properties);
       expect(m?.output.required).toEqual(c.schemas.types.Decision?.required);

@@ -1,7 +1,7 @@
 // runtime/interpreter (spec 4, 5.1, 6.2): runs a ProgramIR. Statements, expressions, scopes, `fn`, `bind` and
 // the `--bind` override, interface dispatch through the class method table, `try (rounds) … escalate`, `raise`
 // and program-level `exec`. There is no checker in V0 (T03, ESC-11), so every operation fails closed at run
-// time with a VisionError naming the problem. Design: sdlc/v0/tasks/T11/plan.md. No git, Bash or network here.
+// time with a UltronError naming the problem. Design: sdlc/v0/tasks/T11/plan.md. No git, Bash or network here.
 import { randomBytes } from "node:crypto";
 import { readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join, resolve, sep } from "node:path";
@@ -30,7 +30,7 @@ import {
   toData,
   toResult,
   typeName,
-  VisionError,
+  UltronError,
 } from "./values.js";
 
 export interface Limits {
@@ -138,17 +138,17 @@ function positiveInt(v: unknown, fallback: number, name: string): number {
 }
 
 /** `Kind: message` text for `lastError` and Escalation rounds. */
-function errorText(e: VisionError): string {
+function errorText(e: UltronError): string {
   return e.message.startsWith(`${e.kind}:`) ? e.message : `${e.kind}: ${e.message}`;
 }
 
-/** Any thrown value as a VisionError: kinds are kept, ObjectErrors are mapped, anything else is Internal. */
-export function asVision(e: unknown, call?: CallSite): VisionError {
-  let ve: VisionError;
-  if (e instanceof VisionError) ve = e;
+/** Any thrown value as a UltronError: kinds are kept, ObjectErrors are mapped, anything else is Internal. */
+export function asUltron(e: unknown, call?: CallSite): UltronError {
+  let ve: UltronError;
+  if (e instanceof UltronError) ve = e;
   else if (e instanceof ObjectError) {
     const contract = ["bad-args", "contract-violation", "no-constructor-match", "ambiguous-constructor", "exists"];
-    ve = new VisionError(contract.includes(e.code) ? "ContractViolation" : "ProgramError", e.message, [], {
+    ve = new UltronError(contract.includes(e.code) ? "ContractViolation" : "ProgramError", e.message, [], {
       cause: e,
     });
   } else {
@@ -157,15 +157,15 @@ export function asVision(e: unknown, call?: CallSite): VisionError {
     const errors = (e as { errors?: unknown } | null)?.errors;
     const lines = Array.isArray(errors) ? errors.filter((x): x is string => typeof x === "string") : [];
     ve = isErrorKind(kind)
-      ? new VisionError(kind, msg, lines, { cause: e })
-      : new VisionError("Internal", `Internal failure: ${msg}`, lines, { cause: e });
+      ? new UltronError(kind, msg, lines, { cause: e })
+      : new UltronError("Internal", `Internal failure: ${msg}`, lines, { cause: e });
   }
   if (call && !ve.call) ve.call = call;
   return ve;
 }
 
 /** What a failed round tried: the raise, the method call, or the block. */
-function didText(e: VisionError): string {
+function didText(e: UltronError): string {
   if (e.did) return e.did;
   const c = e.call;
   if (c && c.method !== "raise") {
@@ -244,7 +244,7 @@ class Interpreter {
   private async step(): Promise<void> {
     this.steps++;
     if (this.steps > this.maxSteps) {
-      throw new VisionError(
+      throw new UltronError(
         "LimitExceeded",
         `The run hit the step limit (${this.maxSteps} steps): an endless loop? Raise limits.maxSteps if it is not.`,
       );
@@ -317,8 +317,8 @@ class Interpreter {
         const text = typeof msg === "string" ? msg : describe(msg);
         // A program may not fake a runtime-only kind (a UsageLimit would pause the run): those become Raised.
         const err = USER_KINDS.has(s.error)
-          ? new VisionError(s.error as ErrorKind, text)
-          : new VisionError("Raised", `${s.error}: ${text}`);
+          ? new UltronError(s.error as ErrorKind, text)
+          : new UltronError("Raised", `${s.error}: ${text}`);
         if (!USER_KINDS.has(s.error)) err.raisedAs = s.error;
         const obj = currentFrame().lastObject;
         err.call = {
@@ -343,7 +343,7 @@ class Interpreter {
     const rounds = positiveInt(s.rounds, 1, "rounds (try)");
     this.notEnumValue(s.err, "escalate");
     const history: EscalationRound[] = [];
-    let last: VisionError | undefined;
+    let last: UltronError | undefined;
     for (let round = 1; round <= rounds; round++) {
       const inner = new Scope(scope);
       inner.declare("round", round);
@@ -352,14 +352,14 @@ class Interpreter {
       try {
         return await this.block(s.body, inner);
       } catch (e) {
-        const ve = asVision(e);
+        const ve = asUltron(e);
         if (!ve.catchable) throw ve;
         last = ve;
         history.push({ round, did: didText(ve), error: errorText(ve) });
         this.o.log?.(`try round ${round}/${rounds} failed: ${errorText(ve)}`);
       }
     }
-    const err = last as VisionError;
+    const err = last as UltronError;
     const target = await this.expr(s.target, scope);
     if (!(target instanceof ObjHandle)) {
       throw programError(`escalate (${s.err}) to ...: the target is ${typeName(target)}, not an escalator object.`);
@@ -385,7 +385,7 @@ class Interpreter {
     try {
       result = await this.effect(eff, () => make({ ...target.ref }).escalate(input));
     } catch (e) {
-      throw new VisionError(
+      throw new UltronError(
         "Internal",
         `The escalation itself failed: ${e instanceof Error ? e.message : String(e)}`,
         [],
@@ -627,16 +627,16 @@ class Interpreter {
       if (!Object.hasOwn(recv, name)) throw programError(`${describe(recv)} has no field '${name}'.`);
       return recv[name];
     }
-    if (typeof recv === "string" && recv.startsWith("vis://")) return this.docField(recv, name);
+    if (typeof recv === "string" && recv.startsWith("ult://")) return this.docField(recv, name);
     throw programError(`Cannot read '${name}' of ${typeName(recv)} ${describe(recv)}.`);
   }
 
-  /** `vis://<Class>/<id>/<access>/<path>`: a field of the doc's YAML frontmatter (spec 3.3). */
+  /** `ult://<Class>/<id>/<access>/<path>`: a field of the doc's YAML frontmatter (spec 3.3). */
   private docField(ref: string, name: string): unknown {
     const r = parseRef(ref);
     if (!r || classNameProblem(r.className) || idProblem(r.id)) {
       throw programError(
-        `Cannot read '${name}': ${JSON.stringify(ref)} is not a safe vis://<Class>/<id>/<access>/<path> ref.`,
+        `Cannot read '${name}': ${JSON.stringify(ref)} is not a safe ult://<Class>/<id>/<access>/<path> ref.`,
       );
     }
     const agents = join(resolve(this.o.root), ".agents");
@@ -701,7 +701,7 @@ class Interpreter {
     return this.effect(eff, () => this.liveNew(e, ir, args, runner, site, () => ctorError)).then(
       (ref) => new ObjHandle(ref),
       (err: unknown) => {
-        throw asVision(err, site);
+        throw asUltron(err, site);
       },
     );
   }
@@ -727,12 +727,12 @@ class Interpreter {
       });
     } catch (err) {
       if (err instanceof ObjectError && err.code === "constructor-failed" && ctorError() !== undefined) {
-        const inner = asVision(ctorError(), site);
+        const inner = asUltron(ctorError(), site);
         this.notePause(inner);
-        throw new VisionError(inner.kind, err.message, inner.errors, { cause: ctorError() });
+        throw new UltronError(inner.kind, err.message, inner.errors, { cause: ctorError() });
       }
       this.notePause(err);
-      throw asVision(err, site);
+      throw asUltron(err, site);
     }
   }
 
@@ -763,7 +763,7 @@ class Interpreter {
         return await this.effect(eff, () => natives.invoke(ir, { ...ref }, method, data, ctx));
       } catch (err) {
         this.notePause(err);
-        throw asVision(err, site);
+        throw asUltron(err, site);
       }
     }
     if (holdsExec(m.ensures)) {
@@ -779,7 +779,7 @@ class Interpreter {
     try {
       return await this.effect(eff, () => this.promptCall(ref, ir, method, data, site, iteration));
     } catch (err) {
-      throw asVision(err, site);
+      throw asUltron(err, site);
     } finally {
       release();
     }
@@ -804,12 +804,12 @@ class Interpreter {
       r = await this.o.runner.call(call);
     } catch (err) {
       this.notePause(err);
-      throw asVision(err, site);
+      throw asUltron(err, site);
     }
     if (r?.subtype !== "success") {
       const kind = r?.subtype ? kindOfSubtype(r.subtype) : "ApiError";
       const lines = Array.isArray(r?.errors) ? r.errors : [];
-      throw Object.assign(new VisionError(kind, `${ir.name}.${method} ended with ${String(r?.subtype)}`, lines), {
+      throw Object.assign(new UltronError(kind, `${ir.name}.${method} ended with ${String(r?.subtype)}`, lines), {
         call: site,
       });
     }
@@ -862,7 +862,7 @@ class Interpreter {
     }
     const frame = currentFrame();
     if (frame.depth >= this.maxDepth) {
-      throw new VisionError(
+      throw new UltronError(
         "LimitExceeded",
         `The run hit the call depth limit (${this.maxDepth}) in fn ${e.name}: runaway recursion? Raise limits.maxCallDepth if it is not.`,
       );
@@ -898,7 +898,7 @@ function resolveBinds(o: RunProgramOptions): Map<string, string> {
   return merged;
 }
 
-/** Runs a compiled program. Rejects with a VisionError (it always has a `kind`). */
+/** Runs a compiled program. Rejects with a UltronError (it always has a `kind`). */
 export async function runProgram(o: RunProgramOptions): Promise<RunResult> {
   try {
     if (!o || typeof o !== "object") throw programError("runProgram needs options.");
@@ -926,6 +926,6 @@ export async function runProgram(o: RunProgramOptions): Promise<RunResult> {
     const c = await runInFrame({ iteration: [], depth: 0 }, () => interp.block(o.program.body, scope));
     return { value: toResult(c?.value), escalations: interp.escalations };
   } catch (e) {
-    throw asVision(e);
+    throw asUltron(e);
   }
 }

@@ -41,7 +41,7 @@ program P(xs: text[]) {
 `;
 
 function built(): { program: ProgramIR; classes: Record<string, ClassIR> } {
-  const { ast, diagnostics } = parseString(SRC, "w7g.vis");
+  const { ast, diagnostics } = parseString(SRC, "w7g.ult");
   expect(diagnostics).toEqual([]);
   const r = compile(ast, { package: "unit" });
   return { program: r.program as ProgramIR, classes: Object.fromEntries(r.classes.map((c) => [c.name, c])) };

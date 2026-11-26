@@ -65,7 +65,7 @@ program P() {
   parallel for x in xs (max: 2) {
     try {
       if x == "b" {
-        let d = await approval("vis://Author/a1/public/draft.md", by: g, ask: "go?")
+        let d = await approval("ult://Author/a1/public/draft.md", by: g, ask: "go?")
       }
       let w = new W()
       let o = w.work(x: x)
@@ -78,7 +78,7 @@ program P() {
 describe("write claims across ultron resume", () => {
   it("a call's claims are journaled with it and re-held on replay, so the resumed iteration conflicts", async () => {
     const root = tmp();
-    writeFileSync(join(root, "c.vis"), SRC, "utf8");
+    writeFileSync(join(root, "c.ult"), SRC, "utf8");
     mkdirSync(join(root, "fx"));
     const step = [
       { tool: "Write", input: { file_path: "../../../shared.txt", content: "w" } },
@@ -86,7 +86,7 @@ describe("write claims across ultron resume", () => {
     ];
     writeFileSync(join(root, "fx", "W.work.json"), JSON.stringify([step, step]), "utf8");
     const args = ["--driver", "fake", "--fixtures", "fx"];
-    const first = await cli(root, ["run", "c.vis", ...args], "quit\n");
+    const first = await cli(root, ["run", "c.ult", ...args], "quit\n");
     expect(first.code, first.out + first.err).toBe(75);
     const id = /^run: (\S+)/m.exec(first.out)?.[1] as string;
     const work = readJournal(join(root, ".ultron", "runs", id)).find((e) => e.key === "W.work");

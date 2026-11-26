@@ -1,7 +1,7 @@
 # T16 acceptance tests: the CLI
 
 Written by the independent tester before any T16 code exists. Developers never edit files in this folder.
-Spec refs: 3.1 (`std/core.vis` is implicit), 5.2, 5.3 (Max plan), 5.5 (CLI, exit codes, plain text), 5.6,
+Spec refs: 3.1 (`std/core.ult` is implicit), 5.2, 5.3 (Max plan), 5.5 (CLI, exit codes, plain text), 5.6,
 6.2 (Max plan guard row), decisions 13, 16, 34, 37, 40; `tests/acceptance/integration-w6/README.md` (T16 note).
 
 ## Invocation (implement to this)
@@ -45,8 +45,8 @@ interface CheckDiagnostic { severity: "error" | "warning"; code: string; message
 - **The project root is the cwd.** Objects go in `<cwd>/.agents/`, the build in `<cwd>/.ultron/build/`, and
   runs in `<cwd>/.ultron/runs/<runId>/`. Files are given as relative, absolute, forward-slash or backslash
   paths, with spaces, and with a lower-case drive letter.
-- **`std/core.vis` is implicit** (spec 3.1). `examples/reviewers.vis` checks, builds and runs as it is. Parse
-  diagnostics give the line in the user's own file, not in `core.vis` + file.
+- **`std/core.ult` is implicit** (spec 3.1). `examples/reviewers.ult` checks, builds and runs as it is. Parse
+  diagnostics give the line in the user's own file, not in `core.ult` + file.
 - `ultron check <file>` parses, compiles (writes nothing) and calls `deps.check` when there are no parse
   errors. Exit 0, or 2 on any error. Each diagnostic prints as `<path>:<line>:<col>: error: <message>`. A
   compile diagnostic has no position, so its line must name its code (e.g. `multiple-programs`). Warnings are
@@ -102,8 +102,8 @@ always inject `sdkDriver`. `T16_CLI_MODULE`/`T16_CLI_BIN` (tester-only) point th
 - An unknown run id on `resume` is exit 1.
 - The stdout line formats (`run:`, `result:`, `escalation:`) and the fixtures-dir layout are not in the spec.
 - `--arg` values are always text. Typed parsing (a `number` param) is not tested.
-- `std/core.vis` has no `Escalator`/`FileEscalator` yet (§5.1 lists them). `escalatingSource()` declares them
-  only when core.vis does not.
+- `std/core.ult` has no `Escalator`/`FileEscalator` yet (§5.1 lists them). `escalatingSource()` declares them
+  only when core.ult does not.
 - `ANTHROPIC_AUTH_TOKEN` (decision 24) is not tested here. T19 is ESC-10.
 - Risk: T01's build test rewrites `dist/` while other suites run (T24 fixes that in this wave), so a child test
   could see a half-written `dist/`.

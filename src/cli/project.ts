@@ -1,4 +1,4 @@
-// T16 source loading (spec 3.1, 5.2): `std/core.vis` is implicit. It, every imported file and the user's file are
+// T16 source loading (spec 3.1, 5.2): `std/core.ult` is implicit. It, every imported file and the user's file are
 // parsed as separate modules (own Langium documents, own lines), then T05 compiles the set (root = the cwd) and
 // T03's checker, when given, runs on the user's module when nothing failed to parse.
 import { readFileSync, statSync } from "node:fs";
@@ -19,13 +19,13 @@ export interface CheckDiagnostic {
 }
 
 /**
- * T03's checker: a pure function over the user's parsed module (its own lines, without std/core.vis) and the
+ * T03's checker: a pure function over the user's parsed module (its own lines, without std/core.ult) and the
  * absolute file path. Diagnostic lines are lines of that file. T03 resolves core names itself.
  */
 export type CheckFn = (ast: Module, file: string) => CheckDiagnostic[];
 
 export const STD_PACKAGE = "std";
-export const CORE_PATH = fileURLToPath(new URL("../../std/core.vis", import.meta.url));
+export const CORE_PATH = fileURLToPath(new URL("../../std/core.ult", import.meta.url));
 const BOM = String.fromCodePoint(0xfeff);
 
 let coreText: string | undefined;
@@ -34,7 +34,7 @@ function core(): string {
   return coreText;
 }
 
-/** Lines in std/core.vis. */
+/** Lines in std/core.ult. */
 export function coreLineCount(): number {
   return core().split("\n").length;
 }
@@ -79,7 +79,7 @@ interface Source {
 }
 
 /**
- * Parses `file` and, depth first, every file it imports (`import "x.vis"`, relative to the importing file), each as
+ * Parses `file` and, depth first, every file it imports (`import "x.ult"`, relative to the importing file), each as
  * its own module. Dependencies come before the files that import them; a file reached twice loads once. A cycle,
  * a missing file or a path outside the project root is an error line naming the importing file.
  */
@@ -96,7 +96,7 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
     if (parsed.diagnostics.some((d) => d.severity === "error")) failed = true;
     for (const imp of parsed.ast.imports ?? []) {
       // Relative to the importing file; when no such file exists, relative to the project root (T17, decision 49:
-      // `import "std/sdlc.vis"` from examples/sdlc/sdlc.vis finds <root>/std/sdlc.vis).
+      // `import "std/sdlc.ult"` from examples/sdlc/sdlc.ult finds <root>/std/sdlc.ult).
       let c = canonical(dirname(abs), imp.path);
       if (c.ok && !isFile(c.abs)) {
         const fromRoot = canonical(root, imp.path);
@@ -154,7 +154,7 @@ function readText(file: string): string {
 }
 
 /**
- * Parses, compiles and (with `check`) checks `file`. std/core.vis, every import and the file are separate modules
+ * Parses, compiles and (with `check`) checks `file`. std/core.ult, every import and the file are separate modules
  * (each its own document, so a `package` line stays first and every line is its own file's). Never writes anything.
  */
 export async function loadProject(root: string, file: string, check?: CheckFn): Promise<Loaded> {
@@ -171,7 +171,7 @@ export async function loadProject(root: string, file: string, check?: CheckFn): 
   const own = sources[sources.length - 1] as Source;
 
   const modules = [coreAst.ast as Module, ...sources.map((s) => s.ast)];
-  // std/core.vis lives outside the project; its classes keep their own package, "std".
+  // std/core.ult lives outside the project; its classes keep their own package, "std".
   const result = compileModules(modules, { root, modulePackage: (m) => (m === modules[0] ? STD_PACKAGE : undefined) });
   for (const d of result.diagnostics) {
     const about = d.name ? ` (${d.name})` : "";

@@ -22,7 +22,7 @@ const show = (ds: Diag[]) => ds.map((d) => `${d.line}:${d.column} ${d.code} ${d.
 
 const tmpRoot = mkdtempSync(join(tmpdir(), "T03 verify "));
 let n = 0;
-async function checkFiles(files: Record<string, string>, main = "main.vis"): Promise<Diag[]> {
+async function checkFiles(files: Record<string, string>, main = "main.ult"): Promise<Diag[]> {
   const dir = join(tmpRoot, `case ${n++}`);
   for (const [name, src] of Object.entries(files)) {
     mkdirSync(dirname(join(dir, name)), { recursive: true });
@@ -33,7 +33,7 @@ async function checkFiles(files: Record<string, string>, main = "main.vis"): Pro
 
 describe("T03 verify: inheritance cycles give a diagnostic, not silence or a hang", () => {
   it("an agent extending itself is inheritance-cycle at the extends target", async () => {
-    const ds = await checkFiles({ "main.vis": `agent A extends A {\n  model: "sonnet"\n}\n` });
+    const ds = await checkFiles({ "main.ult": `agent A extends A {\n  model: "sonnet"\n}\n` });
     const hit = errors(ds).find((d) => d.code === "inheritance-cycle");
     expect(hit, show(ds)).toBeDefined();
     expect([hit?.line, hit?.column]).toEqual([1, 17]);
@@ -41,7 +41,7 @@ describe("T03 verify: inheritance cycles give a diagnostic, not silence or a han
 
   it("A extends B extends A is inheritance-cycle", async () => {
     const ds = await checkFiles({
-      "main.vis": `agent A extends B {\n  model: "sonnet"\n}\nagent B extends A {\n  model: "sonnet"\n}\n`,
+      "main.ult": `agent A extends B {\n  model: "sonnet"\n}\nagent B extends A {\n  model: "sonnet"\n}\n`,
     });
     const hits = errors(ds).filter((d) => d.code === "inheritance-cycle");
     expect(hits.length, show(ds)).toBeGreaterThan(0);
@@ -50,8 +50,8 @@ describe("T03 verify: inheritance cycles give a diagnostic, not silence or a han
 
   it("a cycle across two imported files is inheritance-cycle", async () => {
     const ds = await checkFiles({
-      "main.vis": `import "other.vis"\nagent A extends B {\n  model: "sonnet"\n}\n`,
-      "other.vis": `import "main.vis"\nagent B extends A {\n  model: "sonnet"\n}\n`,
+      "main.ult": `import "other.ult"\nagent A extends B {\n  model: "sonnet"\n}\n`,
+      "other.ult": `import "main.ult"\nagent B extends A {\n  model: "sonnet"\n}\n`,
     });
     expect(
       errors(ds).some((d) => d.code === "inheritance-cycle"),
@@ -61,7 +61,7 @@ describe("T03 verify: inheritance cycles give a diagnostic, not silence or a han
 
   it("interface I extends J extends I is inheritance-cycle", async () => {
     const ds = await checkFiles({
-      "main.vis": `interface I extends J {\n  a() -> text\n}\ninterface J extends I {\n  b() -> text\n}\n`,
+      "main.ult": `interface I extends J {\n  a() -> text\n}\ninterface J extends I {\n  b() -> text\n}\n`,
     });
     expect(
       errors(ds).some((d) => d.code === "inheritance-cycle"),
@@ -73,7 +73,7 @@ describe("T03 verify: inheritance cycles give a diagnostic, not silence or a han
     let src = `agent C0 extends C299 {\n  model: "sonnet"\n}\n`;
     for (let i = 1; i < 300; i++) src += `agent C${i} extends C${i - 1} {\n}\n`;
     const t = Date.now();
-    const ds = await checkFiles({ "main.vis": src });
+    const ds = await checkFiles({ "main.ult": src });
     expect(Date.now() - t).toBeLessThan(5000);
     expect(
       errors(ds).some((d) => d.code === "inheritance-cycle"),
@@ -85,7 +85,7 @@ describe("T03 verify: inheritance cycles give a diagnostic, not silence or a han
 describe("T03 verify: Bash in any form is forbidden", () => {
   it('a permission-rule form "Bash(npm test)" is bash-forbidden (it would grant Bash to the SDK)', async () => {
     const ds = await checkFiles({
-      "main.vis": `agent A {\n  model: "sonnet"\n  tools: ["Read", "Bash(npm test)"]\n}\n`,
+      "main.ult": `agent A {\n  model: "sonnet"\n  tools: ["Read", "Bash(npm test)"]\n}\n`,
     });
     const hit = errors(ds).find((d) => d.code === "bash-forbidden");
     expect(hit, show(ds)).toBeDefined();
@@ -96,7 +96,7 @@ describe("T03 verify: Bash in any form is forbidden", () => {
 describe("T03 verify: the std stub's Escalator.escalate (soft keyword) checks clean", () => {
   it("a class implementing Escalator with an escalate method, used in try ... escalate, is clean", async () => {
     const ds = await checkFiles({
-      "main.vis": `agent Logger implements Escalator {
+      "main.ult": `agent Logger implements Escalator {
   model: "haiku"
   escalate(error: Escalation) -> Escalation """Log {{error}}."""
 }

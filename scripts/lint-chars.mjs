@@ -37,7 +37,7 @@ const EXTENSIONS = new Set([
   ".mjs",
   ".cjs",
   ".json",
-  ".vis",
+  ".ult",
   ".langium",
   ".md",
   ".yaml",

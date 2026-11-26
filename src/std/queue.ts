@@ -1,4 +1,4 @@
-// One question at a time per input stream (T14 round 2). sdlc.vis runs gates inside `parallel for`, so several
+// One question at a time per input stream (T14 round 2). sdlc.ult runs gates inside `parallel for`, so several
 // HumanGate calls can be open on one stdin. Each waits its turn in a FIFO queue keyed on the stream; only the
 // call holding the turn prints or reads. A pause drains the queue: every waiting call is refused without reading.
 

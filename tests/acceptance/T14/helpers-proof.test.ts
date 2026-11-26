@@ -29,7 +29,7 @@ import {
   ZWSP,
 } from "./helpers.js";
 
-/** Hand-built stand-in for std/core.vis: just enough for the helpers. */
+/** Hand-built stand-in for std/core.ult: just enough for the helpers. */
 const FIXTURE_CORE = `enum Verdict { approve, changes, reject, sendBack }
 doc Doc { }
 type Decision {
@@ -121,7 +121,7 @@ describe("T14 helper proofs", () => {
     expect(input({ subject: refOf(writer, "public", `a${ESC}[2Jb.md`) }), "hostile subject reaches the gate").toBe(
       true,
     );
-    expect(input({ subject: "vis://Writer/w1/public/../private/secret.md" })).toBe(false);
+    expect(input({ subject: "ult://Writer/w1/public/../private/secret.md" })).toBe(false);
     expect(input({ subject: "not a ref" })).toBe(false);
     expect(input({})).toBe(false);
     expect(validator(c.schemas.types.Decision ?? {})({ verdict: "approve", comment: "" })).toBe(true);

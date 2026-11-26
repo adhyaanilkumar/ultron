@@ -41,7 +41,7 @@ afterEach(() => {
   p = undefined;
 });
 
-/** In-process run of sdlc.vis with a FakeDriver on `fx` behind `--driver sdk`, recording every request. */
+/** In-process run of sdlc.ult with a FakeDriver on `fx` behind `--driver sdk`, recording every request. */
 async function recordRun(proj: Project, fx: Fixtures): Promise<{ code: number; seen: SessionRequest[]; text: string }> {
   const fake = new FakeDriver({ fixtures: fx });
   const seen: SessionRequest[] = [];
@@ -129,8 +129,8 @@ describe("T17 r1: decision 49 (imports fall back to the project root)", () => {
   it("the fallback still refuses a path outside the project root (`..` from the file or the root, absolute)", async () => {
     p = makeProject();
     const proj = p;
-    // A real file just outside the root: `<base>/outside.vis`, where the root is `<base>/my proj`.
-    const outside = join(dirname(proj.root), "outside.vis");
+    // A real file just outside the root: `<base>/outside.ult`, where the root is `<base>/my proj`.
+    const outside = join(dirname(proj.root), "outside.ult");
     writeFileSync(outside, LIB, "utf8");
     const app = (imp: string, at: string) => {
       const abs = join(proj.root, ...at.split("/"));
@@ -138,10 +138,10 @@ describe("T17 r1: decision 49 (imports fall back to the project root)", () => {
       writeFileSync(abs, APP(imp), "utf8");
       return loadProject(proj.root, abs);
     };
-    // Relative to the file: <root>/outside.vis is missing; the root fallback reaches <base>/outside.vis.
-    const viaFallback = await app("../outside.vis", "sub/app.vis");
-    const direct = await app("../outside.vis", "app.vis");
-    const absolute = await app(outside.split("\\").join("/"), "app2.vis");
+    // Relative to the file: <root>/outside.ult is missing; the root fallback reaches <base>/outside.ult.
+    const viaFallback = await app("../outside.ult", "sub/app.ult");
+    const direct = await app("../outside.ult", "app.ult");
+    const absolute = await app(outside.split("\\").join("/"), "app2.ult");
     for (const l of [viaFallback, direct, absolute]) {
       expect(l.built, l.errors.join("\n")).toBeUndefined();
       expect(l.errors.join("\n")).toMatch(/import-outside-root/);
@@ -150,13 +150,13 @@ describe("T17 r1: decision 49 (imports fall back to the project root)", () => {
 
   it("a file next to the importer wins over the root fallback; a missing one in both places is an error", async () => {
     const near = await load(
-      { "lib.vis": "type RootLib {\n  x: text\n}\n", "sub/lib.vis": LIB, "sub/app.vis": APP("lib.vis") },
-      "sub/app.vis",
+      { "lib.ult": "type RootLib {\n  x: text\n}\n", "sub/lib.ult": LIB, "sub/app.ult": APP("lib.ult") },
+      "sub/app.ult",
     );
     expect(near.errors).toEqual([]);
     expect(near.built?.schemas.types.Lib).toBeDefined();
     expect(near.built?.schemas.types.RootLib).toBeUndefined();
-    const none = await load({ "sub/app.vis": APP("nope.vis") }, "sub/app.vis");
+    const none = await load({ "sub/app.ult": APP("nope.ult") }, "sub/app.ult");
     expect(none.errors.join("\n")).toMatch(/import-missing/);
   });
 });
@@ -214,13 +214,13 @@ program P() {
     "REAL GAP: two iterations writing one workspace file: the second is a WriteConflict (exit 3), as with runProgram",
     async () => {
       p = makeProject();
-      p.write("claims.vis", SRC);
+      p.write("claims.ult", SRC);
       const step = (c: string) => [
         { tool: "Write", input: { file_path: "../../../shared.txt", content: c } },
         { structured: { n: 1 } },
       ];
       const fx = p.fixtures("fx", { "W.work": [step("first"), step("second")] });
-      const r = await ultron(p, ["run", "claims.vis", "--driver", "fake", "--fixtures", fx]);
+      const r = await ultron(p, ["run", "claims.ult", "--driver", "fake", "--fixtures", fx]);
       const id = runIdOf(r.stdout) as string;
       const kinds = escalationFiles(p.root, id).map((f) => frontmatter(f).kind);
       expect(kinds, show(r)).toEqual(["WriteConflict"]);

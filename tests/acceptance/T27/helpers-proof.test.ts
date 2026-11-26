@@ -32,7 +32,7 @@ const BLOCK = (ask?: string, extra: string[] = []) =>
     "",
     'Gate "owner" asks for a decision.',
     "  Question id: o-1@[]",
-    "  Subject: vis://Decomposer/o-2/public/tasks.md",
+    "  Subject: ult://Decomposer/o-2/public/tasks.md",
     "  File:    C:\\x y\\tasks.md",
     ...(ask ? [`  Question: ${ask}`] : []),
     ...extra,
@@ -47,7 +47,7 @@ describe("T27 helpers on hand-built text", () => {
     const qs = questions(out);
     expect(qs).toHaveLength(2);
     expect(qs[0]?.id).toBe("o-1@[]");
-    expect(qs[0]?.subject).toBe("vis://Decomposer/o-2/public/tasks.md");
+    expect(qs[0]?.subject).toBe("ult://Decomposer/o-2/public/tasks.md");
     expect(qs[0]?.file).toBe("C:\\x y\\tasks.md");
     expect(qs[0]?.ask).toBeUndefined();
     expect(qs[1]?.ask).toBe("Wave 1 done. Continue?");

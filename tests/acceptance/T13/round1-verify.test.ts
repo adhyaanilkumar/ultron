@@ -31,7 +31,7 @@ describe("T13 round 1: REAL GAP", () => {
     // Spec 4 Contract row: a contract names the errors a call may raise. Since T13 a prompt method of a class
     // that may write the workspace can raise WriteConflict (SessionManager rejects with it), so a caller
     // typed by the contract must see it. Fixing this changes T05's snapshot of PROMPT_METHOD_ERRORS.
-    const { ast } = parseString(DECLS, "t13.vis");
+    const { ast } = parseString(DECLS, "t13.ult");
     const r = compile(ast, { package: "t13" });
     expect(r.contracts.Writer?.methods.write?.errors).toContain("WriteConflict");
   });

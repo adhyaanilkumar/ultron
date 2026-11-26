@@ -55,8 +55,8 @@ A failed run rejects with an `Error`. Errors from `raise` and from sessions carr
   method call looks the method up in the object's `ClassIR.methods`. Native methods go to
   `natives.invoke`. Prompt methods go to `runner.call` with the object's `sessionId`, which the interpreter keeps
   up to date, so the second call resumes the session.
-- **Doc refs**: member access on a `vis://<Class>/<id>/<access>/<path>` value reads that field of the doc's YAML
-  frontmatter (`n.status`, as in sdlc.vis's `tasks.waves`).
+- **Doc refs**: member access on a `ult://<Class>/<id>/<access>/<path>` value reads that field of the doc's YAML
+  frontmatter (`n.status`, as in sdlc.ult's `tasks.waves`).
 - **Gates**: `await approval(..)` is the compiler's `g.approve(subject, ask)`. It works with any `Gate` class.
   A missing gate, or one that is not an object, fails with no call.
 - **try / escalate**: each round runs the block in a fresh scope with `round` (1-based) and `lastError` (`""`
@@ -79,7 +79,7 @@ A failed run rejects with an `Error`. Errors from `raise` and from sessions carr
   missing binary gives a nonzero exit or kind `CommandFailed`. `exec` inside an agent (an `ensures exec(..)`)
   is refused with "exec" in the message, with no request for that method and no spawn. Agent `commands:` use
   the SessionManager `runCommand` option (T23), never the interpreter's own spawn.
-- **Examples**: `hello.vis` and `reviewers.vis` (with the std stub, as in T05) run end to end on FakeDriver through
+- **Examples**: `hello.ult` and `reviewers.ult` (with the std stub, as in T05) run end to end on FakeDriver through
   the real `newObject` and `SessionManager`.
 
 ## Files

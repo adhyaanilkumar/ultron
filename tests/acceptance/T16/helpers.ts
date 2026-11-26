@@ -67,7 +67,7 @@ export interface ResumeOutcome {
 export interface CliDeps {
   /** Builds the real-SDK driver (default: SdkDriver). Never called with `--driver fake`. */
   sdkDriver?: (o: { allowApiKey: boolean }) => AgentDriver;
-  /** T12's resume. Rejects like runProgram: a VisionError (kind) or a GatePaused. */
+  /** T12's resume. Rejects like runProgram: a UltronError (kind) or a GatePaused. */
   resume?: (r: ResumeRequest) => Promise<ResumeOutcome>;
   /** T03's checker (default: none, so only parse and compile diagnostics). */
   check?: CheckFn;
@@ -281,9 +281,9 @@ export function makeProject(): Project {
   };
 }
 
-/** Writes a doc with an empty frontmatter so `vis://<Class>/<id>/<access>/<path>` names a real file. */
+/** Writes a doc with an empty frontmatter so `ult://<Class>/<id>/<access>/<path>` names a real file. */
 export function writeDoc(root: string, ref: string, body = "# Draft\n"): void {
-  const m = /^vis:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/.exec(ref);
+  const m = /^ult:\/\/([^/]+)\/([^/]+)\/([^/]+)\/(.+)$/.exec(ref);
   if (!m) throw new Error(`not a vis ref: ${ref}`);
   const [, cls, id, access, path] = m as unknown as [string, string, string, string, string];
   const abs = join(root, ".agents", cls, id, access, ...path.split("/"));

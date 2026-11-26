@@ -10,7 +10,7 @@ import type { EscalationInput } from "../../src/escalation/index.js";
 import { parseString } from "../../src/language/parse.js";
 import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
-import { VisionError } from "../../src/runtime/values.js";
+import { UltronError } from "../../src/runtime/values.js";
 import type { SessionCall, SessionRunner } from "../../src/session/index.js";
 
 const DECLS = `agent Rec {
@@ -26,7 +26,7 @@ agent Pr {
 `;
 
 function build(program: string): { program: ProgramIR; classes: Record<string, ClassIR> } {
-  const { ast, diagnostics } = parseString(`${DECLS}\n${program}`, "u.vis");
+  const { ast, diagnostics } = parseString(`${DECLS}\n${program}`, "u.ult");
   expect(diagnostics).toEqual([]);
   const r = compile(ast, { package: "unit" });
   return { program: r.program as ProgramIR, classes: Object.fromEntries(r.classes.map((c) => [c.name, c])) };
@@ -84,17 +84,17 @@ async function go(program: string, extra: { runner?: SessionRunner; args?: Recor
 
 describe("shared ref parser", () => {
   it("parses bare and package-qualified refs and refuses dot segments", () => {
-    expect(parseRef("vis://A/a1/public/x.md")).toEqual({
+    expect(parseRef("ult://A/a1/public/x.md")).toEqual({
       className: "A",
       qualified: "A",
       id: "a1",
       access: "public",
       segments: ["x.md"],
     });
-    expect(parseRef("vis://pkg.sub.A/a1/private/d/x.md")?.className).toBe("A");
-    expect(parseRef("vis://pkg.sub.A/a1/private/d/x.md")?.segments).toEqual(["d", "x.md"]);
-    expect(parseRef("vis://A/a1/public/../private/x.md")).toBeUndefined();
-    expect(parseRef("vis://A/a1/secret/x.md")).toBeUndefined();
+    expect(parseRef("ult://pkg.sub.A/a1/private/d/x.md")?.className).toBe("A");
+    expect(parseRef("ult://pkg.sub.A/a1/private/d/x.md")?.segments).toEqual(["d", "x.md"]);
+    expect(parseRef("ult://A/a1/public/../private/x.md")).toBeUndefined();
+    expect(parseRef("ult://A/a1/secret/x.md")).toBeUndefined();
     expect(parseRef("file:///x.md")).toBeUndefined();
   });
 });
@@ -109,7 +109,7 @@ describe("doc refs in the interpreter", () => {
       program: b.program,
       classes: b.classes,
       enums: {},
-      args: { d: "vis://unit.A/a1/public/x.md" },
+      args: { d: "ult://unit.A/a1/public/x.md" },
       root: w.root,
       runDir: w.runDir,
       runner: noRunner,
@@ -139,8 +139,8 @@ describe("runtime-only kinds raised by programs", () => {
       () => undefined,
       (x: unknown) => x,
     );
-    expect(e).toBeInstanceOf(VisionError);
-    expect((e as VisionError).kind).toBe("Raised");
+    expect(e).toBeInstanceOf(UltronError);
+    expect((e as UltronError).kind).toBe("Raised");
   });
 
   it("Rejected and CommandFailed keep their kinds", async () => {

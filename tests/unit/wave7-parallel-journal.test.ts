@@ -40,7 +40,7 @@ agent Doer {
 `;
 
 function built(program: string): { program: ProgramIR; classes: Record<string, ClassIR> } {
-  const { ast, diagnostics } = parseString(`${SRC}\n${program}`, "w7.vis");
+  const { ast, diagnostics } = parseString(`${SRC}\n${program}`, "w7.ult");
   expect(diagnostics).toEqual([]);
   const r = compile(ast, { package: "unit" });
   return { program: r.program as ProgramIR, classes: Object.fromEntries(r.classes.map((c) => [c.name, c])) };

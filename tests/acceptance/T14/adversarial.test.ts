@@ -214,7 +214,7 @@ describe("T14 a Decision that fails its schema", () => {
     const w = await world(scripted(""));
     roots.push(w.root);
     const gate = await make(w.root, w.c, "AutoGate", {}, "auto");
-    await expect(w.approve(gate, { subject: "vis://Writer/w1/public/../private/secret.md" })).rejects.toThrow();
+    await expect(w.approve(gate, { subject: "ult://Writer/w1/public/../private/secret.md" })).rejects.toThrow();
   });
 
   it("AutoGate on a YAML alias bomb returns `changes` quickly, never approves", async () => {

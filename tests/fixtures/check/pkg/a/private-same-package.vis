@@ -1,8 +1,0 @@
-// expect: access-denied @o.secret
-// Same package as owner.vis, but private state is readable by the owner object only.
-import "owner.vis"
-
-program P() {
-  let o = new Owner()
-  return o.secret
-}

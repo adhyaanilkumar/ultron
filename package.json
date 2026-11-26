@@ -2,7 +2,7 @@
   "name": "ultron",
   "version": "0.0.1",
   "private": true,
-  "description": "ultron: the runtime and CLI for Vision, a programming language for agents",
+  "description": "ultron: a programming language for agents, and the CLI that runs it (`ultron run app.ult`)",
   "type": "module",
   "engines": {
     "node": ">=20"
