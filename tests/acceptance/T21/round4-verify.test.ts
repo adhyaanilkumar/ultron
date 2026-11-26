@@ -484,12 +484,17 @@ describe("T21 round 4 verify: wrong types", () => {
     expectRefusal((await runSdk({ env: fn })).error, KEY);
   });
 
+  // Aligned in the T21 round 6 verify (tester, 2026-11-26): decision 59 (a)/(b) keeps the unlisted name `1` from
+  // the child and refuses it by name when the caller writes it in options.env; it used to expect `1=one` in the
+  // child. The symbol half is unchanged: a symbol key is no env name and never reaches the child.
   it("[wrong type] env with symbol and numeric keys: symbols never reach the child, numbers are names", async () => {
-    const r = await runSdk({ env: { [Symbol(KEY)]: SECRET, 1: "one" } });
+    const numbered = await runSdk({ env: { [Symbol(KEY)]: SECRET, 1: "one" } });
+    expectRefusal(numbered.error, "1");
+    expect(numbered.cap.calls, "refused, yet a child was started").toBe(0);
+    const r = await runSdk({ env: { [Symbol(KEY)]: SECRET, PATH: process.env.PATH ?? "" } });
     expectProceeds(r);
-    // Node's process.env cannot read an integer-like name (the child lists "1" but process.env["1"] is undefined),
-    // so the raw env block is read with the OS's own `set` / `env` instead of realChildEnv.
-    expect(rawChildBlock(r.cap.envRef)["1"]).toBe("one");
+    // The raw env block is read with the OS's own `set` / `env`: no name holds the symbol's value.
+    expect(Object.values(rawChildBlock(r.cap.envRef))).not.toContain(SECRET);
     expectSafe(r);
   });
 
