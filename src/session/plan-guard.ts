@@ -190,15 +190,18 @@ function helpersIn(settings: Record<string, unknown>): string[] {
   });
 }
 
-/** Decision 61 (a): a settings key is a plugin key when its name holds one of these words, in any letter case. */
-const PLUGIN_KEY = /plugin|marketplace/i;
+/**
+ * Decision 61 (a): a settings key is a plugin key when its name holds one of these words, in any letter case.
+ * "sideload" is the CLI's word for its plugin flags (`disableSideloadFlags`).
+ */
+const PLUGIN_KEY = /plugin|marketplace|sideload/i;
 /** A settings key a refusal shows as written; any other is described, so nothing hidden in a key is shown. */
 const PLAIN_KEY = /^[A-Za-z0-9_.-]{1,64}$/;
 
 /**
  * Decision 61 (a): the plugin and marketplace keys at the top level of `settings`, as a refusal shows them.
  * Set at all counts, whatever the value. The rule is the name, not a list: CLI 2.1.331 knows `enabledPlugins`,
- * six marketplace keys and eight more plugin keys, and every one holds "plugin" or "marketplace".
+ * six marketplace keys and nine more plugin keys, and every one holds one of the words of PLUGIN_KEY.
  */
 function pluginKeysIn(settings: Record<string, unknown>): string[] {
   const out = new Set<string>();
