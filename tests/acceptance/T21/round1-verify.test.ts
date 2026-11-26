@@ -173,10 +173,19 @@ describe("T21 round 1: file formats the CLI loads, and ones it does not", () => 
     expectHelperRefusal(check({ cwd: dir("c") }));
   });
 
-  it("comments or a trailing comma: the CLI's JSON.parse rejects the file, so it proceeds", () => {
-    for (const text of [`// note\n${json(HELPER)}`, `{ /* c */ "apiKeyHelper": "h" }`, `{ "apiKeyHelper": "h", }`]) {
+  // Round 3 (decision 55 b, owner 2026-11-26): a settings file the check reads that exists but is not UTF-8 JSON
+  // is refused, whatever the CLI would do with it. Round 1 pinned "proceeds" because the CLI's JSON.parse
+  // rejects these files; decision 55 (b) replaced that with fail closed, so the probe now expects a refusal
+  // that names the file's source. A file holding only `{}` with a comment is refused too.
+  it("round 3 (decision 55 b): comments or a trailing comma are not JSON: refused naming the settings file", () => {
+    for (const text of [
+      `// note\n${json(HELPER)}`,
+      `{ /* c */ "apiKeyHelper": "h" }`,
+      `{ "apiKeyHelper": "h", }`,
+      "// note\n{}",
+    ]) {
       write(userFile(), text);
-      expect(check({ cwd: dir("c") }), text).toBeUndefined();
+      expectRefusalNaming(check({ cwd: dir("c") }), ["settings file"]);
     }
   });
 
