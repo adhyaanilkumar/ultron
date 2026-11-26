@@ -25,6 +25,8 @@ const KEY = "ANTHROPIC_API_KEY";
 const OAUTH = "CLAUDE_CODE_OAUTH_TOKEN";
 const SECRET = "tok-T19-r4-secret";
 const VARS = [TOKEN, KEY, OAUTH] as const;
+/** T21 round 6 (tester, decision 59 b): a benign name the SDK adds itself, so it is on SAFE_ENV_NAMES (was FOO). */
+const FOO = "CLAUDE_CODE_ENTRYPOINT";
 const win = process.platform === "win32";
 const saved = new Map<string, { had: boolean; value: string | undefined }>();
 let proj: Project | undefined;
@@ -241,17 +243,17 @@ describe("T19 round 4: the checked env is the env query() gets", () => {
   // Decision 56 (a), owner 2026-11-26: query() gets an equal frozen copy of options.env, never the caller's
   // object (this replaced the round-4 identity rule `expect(passed).toBe(env)`).
   it("SdkDriver hands query() an equal frozen copy of options.env, not the caller's object, nothing added", async () => {
-    const env = { FOO: "1" };
+    const env = { [FOO]: "1" };
     const q = stubQuery();
     const r = await settle(new SdkDriver({ query: q as never }), req({ env }));
     expect(r.error).toBeUndefined();
     expect(q).toHaveBeenCalledTimes(1);
     const passed = (q.mock.calls[0]?.[0]?.options as { env?: unknown } | undefined)?.env;
     expect(passed).toEqual(env);
-    expect(Object.keys(passed as object)).toEqual(["FOO"]);
+    expect(Object.keys(passed as object)).toEqual([FOO]);
     expect(passed).not.toBe(env);
     expect(Object.isFrozen(passed)).toBe(true);
-    expect(Object.keys(env)).toEqual(["FOO"]);
+    expect(Object.keys(env)).toEqual([FOO]);
   });
 
   it("withPlanGuard checks req.options.env on every run, not a value cached from an earlier run", async () => {

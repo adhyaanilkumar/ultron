@@ -39,6 +39,7 @@ import {
   type SessionRequest,
   withPlanGuard,
 } from "../../../src/session/index.js";
+import * as guard from "../../../src/session/plan-guard.js";
 import {
   assertPlanAuth,
   assertPlanAuthOn,
@@ -52,6 +53,14 @@ const KEY = "ANTHROPIC_API_KEY";
 const TOKEN = "ANTHROPIC_AUTH_TOKEN";
 const SECRET = "t21-r4v-secret-value-do-not-print";
 const HELPER = "t21-r4v-helper.sh";
+/**
+ * Round 6 (tester, decision 59 b): an unlisted name the caller writes in options.env is now refused, so the benign
+ * names these tests write (FOO, BAR and EMPTY before) are listed ones: names the SDK itself adds, which 59 (a) puts
+ * on SAFE_ENV_NAMES, and which SDK 0.3.331 leaves as the caller wrote them.
+ */
+const FOO = "CLAUDE_CODE_ENTRYPOINT";
+const BAR = "CLAUDE_AGENT_SDK_VERSION";
+const EMPTY = "CLAUDE_CODE_SDK_READS_SESSION_STATE";
 const TOUCHED = [KEY, TOKEN, "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_MANAGED_SETTINGS_PATH", "NODE_OPTIONS"];
 const EMPTY_PROBE: ManagedPolicyProbe = { files: () => [], registryKeyExists: () => false };
 const win = process.platform === "win32";
@@ -628,7 +637,7 @@ describe("T21 round 4 verify: getters, Proxies, inherited keys, conversions", ()
         bump("get");
         if (k === "env") {
           envReads += 1;
-          return envReads === 1 ? { FOO: "1" } : { [KEY]: SECRET };
+          return envReads === 1 ? { [FOO]: "1" } : { [KEY]: SECRET };
         }
         return Reflect.get(t, k, rcv);
       },
@@ -661,7 +670,7 @@ describe("T21 round 4 verify: getters, Proxies, inherited keys, conversions", ()
     );
     expectSafe({ error, cap, passed });
     expect(envReads).toBe(1);
-    expect(lookup(cap.childEnv, "FOO")).toBe("1");
+    expect(lookup(cap.childEnv, FOO)).toBe("1");
     expect(counts.ownKeys).toBeGreaterThan(0);
   });
 
@@ -744,7 +753,7 @@ describe("T21 round 4 verify: getters, Proxies, inherited keys, conversions", ()
       },
     };
     expectSafe(await runSdk({ env: { [KEY]: throwsOnce } }));
-    expectSafe(await runSdk({ env: { FOO: throwsOnce } }, {})); // not a billing name: stored as "<unreadable>"
+    expectSafe(await runSdk({ env: { [FOO]: throwsOnce } }, {})); // not a billing name: stored as "<unreadable>"
   });
 
   it("[indirection] env value getter that throws on the first read only: the whole env is refused", async () => {
@@ -768,7 +777,7 @@ describe("T21 round 4 verify: getters, Proxies, inherited keys, conversions", ()
     // builds the request by hand to keep the prototype (the inherited-env case is the third one below).
     const cap: Captured = { calls: 0 };
     const options = Object.assign(Object.create({ env: { [KEY]: SECRET } }), {
-      env: { FOO: "1" },
+      env: { [FOO]: "1" },
       abortController: aborter(),
       spawnClaudeCodeProcess: spawnStub(cap),
     });
@@ -800,7 +809,7 @@ describe("T21 round 4 verify: getters, Proxies, inherited keys, conversions", ()
         return {
           abortController: aborter(),
           spawnClaudeCodeProcess: spawnStub(cap),
-          env: reads === 1 ? { FOO: "1" } : { [KEY]: SECRET },
+          env: reads === 1 ? { [FOO]: "1" } : { [KEY]: SECRET },
         };
       },
     };
@@ -889,7 +898,7 @@ describe("T21 round 4 verify: time of check versus time of use", () => {
   });
 
   it("[toctou] getters the SDK reads inside query() write the caller's env, settings, process.env and cwd", async () => {
-    const env: Record<string, unknown> = { FOO: "1" };
+    const env: Record<string, unknown> = { [FOO]: "1" };
     const settings: Record<string, unknown> = { model: "sonnet" };
     const c = dir("checked");
     const other = dir("other");
@@ -932,7 +941,7 @@ describe("T21 round 4 verify: time of check versus time of use", () => {
         return "x";
       },
     };
-    const r = await runSdk({ env: { FOO: "1" }, settingSources: [], systemPrompt }, { cap });
+    const r = await runSdk({ env: { [FOO]: "1" }, settingSources: [], systemPrompt }, { cap });
     delete (Object.prototype as Record<string, unknown>)[KEY];
     expectSafe(r);
   });
@@ -1005,7 +1014,7 @@ describe("T21 round 4 verify: time of check versus time of use", () => {
   });
 
   it("[toctou] every auth part query() gets is frozen deep, detached from the caller, and rejects writes", async () => {
-    const env = { FOO: "1" };
+    const env = { [FOO]: "1" };
     const settings = { model: "sonnet", env: { BAR: "2" }, permissions: { allow: ["Read"] } };
     const settingSources = ["project"];
     const extraArgs = { model: "x" };
@@ -1039,7 +1048,7 @@ describe("T21 round 4 verify: time of check versus time of use", () => {
     // Writes to the caller's objects after the run change nothing query() holds.
     (env as Record<string, string>)[KEY] = SECRET;
     (settings as Record<string, unknown>).apiKeyHelper = HELPER;
-    expect(Object.keys(p.env as object)).toEqual(["FOO"]);
+    expect(Object.keys(p.env as object)).toEqual([FOO]);
     expect(Object.keys(p.settings as object)).not.toContain("apiKeyHelper");
   });
 });
@@ -1048,7 +1057,7 @@ describe("T21 round 4 verify: time of check versus time of use", () => {
 
 describe("T21 round 4 verify: the consumer's view", () => {
   it("[consumer] the child's env is the caller's env key for key, plus only the SDK's own names", async () => {
-    const env = { FOO: "1", BAR: "x=y", EMPTY: "", PATH: process.env.PATH ?? "" };
+    const env = { [FOO]: "1", [BAR]: "x=y", [EMPTY]: "", PATH: process.env.PATH ?? "" };
     const r = await runSdk({ env, settingSources: [] });
     expectProceeds(r);
     const own = r.cap.envOwn as Record<string, unknown>;
@@ -1061,15 +1070,19 @@ describe("T21 round 4 verify: the consumer's view", () => {
     }
   });
 
-  it("[consumer] env omitted: the child's env is the pinned process.env, plus the SDK's names, minus NODE_OPTIONS", async () => {
+  it("[consumer] env omitted: the child's env is the listed names of the pinned process.env, plus the SDK's names, minus NODE_OPTIONS", async () => {
     process.env.NODE_OPTIONS = "--no-warnings";
     const before = { ...process.env };
     const r = await runSdk({ settingSources: [] });
     expectProceeds(r);
     const own = r.cap.envOwn as Record<string, unknown>;
+    // Round 6 (decision 59 a, b): only names on SAFE_ENV_NAMES reach the child; the others are left out.
+    const safe = (guard as unknown as Record<string, unknown>).SAFE_ENV_NAMES;
+    const names: string[] = safe instanceof Map ? [...safe.keys()].map(String) : [];
+    const listed = (k: string) => (win ? names.some((x) => x.toUpperCase() === k.toUpperCase()) : names.includes(k));
     for (const [k, v] of Object.entries(before)) {
       if (k === "NODE_OPTIONS" || k === "DEBUG") continue;
-      expect(own[k], k).toBe(v);
+      expect(own[k], k).toBe(listed(k) ? v : undefined);
     }
     expect(own.NODE_OPTIONS).toBeUndefined();
     for (const k of Object.keys(own)) expect(k in before || SDK_ADDED.has(k), k).toBe(true);
@@ -1102,9 +1115,9 @@ describe("T21 round 4 verify: the consumer's view", () => {
 describe("T21 round 4 verify: ordinary options still proceed", () => {
   it("[over-refusal] plain env, harmless accessors, ordinary settings and all three sources (clean files) proceed", async () => {
     const accessor = {};
-    Object.defineProperty(accessor, "FOO", { enumerable: true, get: () => "bar" });
+    Object.defineProperty(accessor, FOO, { enumerable: true, get: () => "bar" });
     for (const o of [
-      { env: { PATH: process.env.PATH ?? "", FOO: "1" } },
+      { env: { PATH: process.env.PATH ?? "", [FOO]: "1" } },
       { env: accessor },
       { env: { [KEY]: "", [TOKEN]: " " } },
       { settings: { model: "sonnet", permissions: { allow: ["Read"] } } },
@@ -1160,7 +1173,7 @@ describe("T21 round 4 verify: the developer's own risk list", () => {
     expectRefusal(await settle(d, { env: { [KEY]: SECRET }, cwd: dir("c") }), KEY);
     expectRefusal(await settle(d, { settings: { apiKeyHelper: HELPER }, cwd: dir("c") }), "apiKeyHelper");
     expect(seen).toHaveLength(0);
-    const env = { FOO: "1" };
+    const env = { [FOO]: "1" };
     expect(await settle(d, { env, cwd: dir("c") })).toBeUndefined();
     const got = seen[0]?.options as Record<string, unknown>;
     expect(got.env).toEqual(env);
@@ -1199,7 +1212,7 @@ describe("T21 round 4 verify: the developer's own risk list", () => {
     (Object.prototype as Record<string, unknown>)[TOKEN] = SECRET;
     try {
       expectRefusal((await runSdk({ settingSources: [] })).error, TOKEN);
-      expectRefusal((await runSdk({ env: { FOO: "1" }, settingSources: [] })).error, TOKEN);
+      expectRefusal((await runSdk({ env: { [FOO]: "1" }, settingSources: [] })).error, TOKEN);
     } finally {
       delete (Object.prototype as Record<string, unknown>)[TOKEN];
     }

@@ -52,6 +52,13 @@ const TOKEN = "ANTHROPIC_AUTH_TOKEN";
 const SECRET = "t21-r5-secret-value-do-not-print";
 const HELPER = "t21-r5-helper.sh";
 const BENIGN = "T21_R5_BENIGN";
+/**
+ * Round 6 (tester, decision 59 b): an unlisted name the caller writes in options.env is now refused, so the benign
+ * names these tests write (FOO and BAR before) are listed ones: names the SDK itself adds, which 59 (a) puts on
+ * SAFE_ENV_NAMES, and which SDK 0.3.331 leaves as the caller wrote them.
+ */
+const FOO = "CLAUDE_CODE_ENTRYPOINT";
+const BAR = "CLAUDE_AGENT_SDK_VERSION";
 const TOUCHED = [KEY, TOKEN, "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_MANAGED_SETTINGS_PATH", "NODE_OPTIONS"];
 const PROTO_KEYS = [KEY, KEY.toLowerCase(), "Anthropic_Api_Key", `${KEY}=sk`, TOKEN, BENIGN, "CLAUDE_CODE_USE_BEDROCK"];
 const EMPTY_PROBE: ManagedPolicyProbe = { files: () => [], registryKeyExists: () => false };
@@ -404,7 +411,7 @@ describe("T21 round 5, decision 57: missing", () => {
 
   it("[missing] no caller spawn: a key put on Object.prototype inside query() is refused; the SDK's own spawn never runs", async () => {
     const r = await runDefault({
-      env: { PATH: process.env.PATH ?? "", FOO: "1" },
+      env: { PATH: process.env.PATH ?? "", [FOO]: "1" },
       systemPrompt: inQuery(() => {
         proto[KEY] = SECRET;
       }),
@@ -416,9 +423,9 @@ describe("T21 round 5, decision 57: missing", () => {
   });
 
   it("[missing] no caller spawn, nothing changed: the JS program starts and gets the caller's env", async () => {
-    const r = await runDefault({ env: { PATH: process.env.PATH ?? "", FOO: "1" } }, { label: "clean" });
+    const r = await runDefault({ env: { PATH: process.env.PATH ?? "", [FOO]: "1" } }, { label: "clean" });
     expect(r.error).not.toBeInstanceOf(PlanAuthError);
-    expect(lookup(r.child, "FOO")).toBe("1");
+    expect(lookup(r.child, FOO)).toBe("1");
     expect(lookup(r.child, KEY)).toBeUndefined();
   });
 
@@ -485,7 +492,7 @@ describe("T21 round 5, decision 57: repeated", () => {
       const cap: Captured = { calls: 0, after: clearProto };
       const r = await runSdk(
         {
-          env: { FOO: "1" },
+          env: { [FOO]: "1" },
           settingSources: [],
           systemPrompt: inQuery(() => {
             proto[name] = SECRET;
@@ -503,7 +510,7 @@ describe("T21 round 5, decision 57: repeated", () => {
     const cap: Captured = { calls: 0, after: clearProto };
     const r = await runSdk(
       {
-        env: { FOO: "1" },
+        env: { [FOO]: "1" },
         settingSources: [],
         systemPrompt: inQuery(() => {
           proto[`${KEY}=sk`] = "x"; // the child reads ANTHROPIC_API_KEY = "sk=x"
@@ -571,7 +578,7 @@ describe("T21 round 5, decision 57: wrong types", () => {
   });
 
   it("[wrong type] every value in the env the caller's spawn gets is a string, on a null-prototype object", async () => {
-    const r = await runSdk({ env: { FOO: "1", PATH: process.env.PATH ?? "" }, settingSources: [] });
+    const r = await runSdk({ env: { [FOO]: "1", PATH: process.env.PATH ?? "" }, settingSources: [] });
     expectProceeds(r);
     expect(r.cap.envProto, "the caller's spawn must get a null-prototype env").toBeNull();
     for (const k of r.cap.ownKeys ?? []) {
@@ -714,7 +721,7 @@ describe("T21 round 5, decision 57: caller code inside query()", () => {
     const cap: Captured = { calls: 0, after: clearProto };
     const r = await runSdk(
       {
-        env: { FOO: "1" },
+        env: { [FOO]: "1" },
         settingSources: [],
         systemPrompt: inQuery(() => {
           proto[KEY] = SECRET;
@@ -729,7 +736,7 @@ describe("T21 round 5, decision 57: caller code inside query()", () => {
 
   it("[indirection] ground truth: an OpenTelemetry propagator writes names into the SDK's env object (allowApiKey run)", async () => {
     installPropagator({ "x-t21-r5-benign": "1" });
-    const r = await runSdk({ env: { FOO: "1" }, settingSources: [] }, { allowApiKey: true });
+    const r = await runSdk({ env: { [FOO]: "1" }, settingSources: [] }, { allowApiKey: true });
     removePropagator();
     expectProceeds(r);
     expect(lookup(r.cap.childEnv, "X-T21-R5-BENIGN"), "harness: the SDK no longer injects carrier keys").toBe("1");
@@ -737,7 +744,7 @@ describe("T21 round 5, decision 57: caller code inside query()", () => {
 
   it("[indirection] an OpenTelemetry propagator that injects anthropic_api_key into the env object: refused, no child", async () => {
     installPropagator({ anthropic_api_key: SECRET });
-    const r = await runSdk({ env: { FOO: "1" }, settingSources: [] });
+    const r = await runSdk({ env: { [FOO]: "1" }, settingSources: [] });
     removePropagator();
     expect(lookup(r.cap.childEnv, KEY), "the child got the key from the propagator").not.toBe(SECRET);
     expectSpawnRefused(r, KEY);
@@ -816,8 +823,8 @@ describe("T21 round 5, decision 57: caller code inside query()", () => {
 // ================================================================== decision 57: [consumer]
 
 describe("T21 round 5, decision 57: what the caller's spawn and the child see", () => {
-  it("[consumer] the env handed to the caller's spawn holds exactly the checked names: own, null-prototype, inherited ones included", async () => {
-    const env = { FOO: "1", BAR: "x=y", PATH: process.env.PATH ?? "" };
+  it("[consumer] the env handed to the caller's spawn holds exactly the checked names: own, null-prototype; an unlisted inherited name is not among them", async () => {
+    const env = { [FOO]: "1", [BAR]: "x=y", PATH: process.env.PATH ?? "" };
     const cap: Captured = { calls: 0, after: clearProto };
     const r = await runSdk(
       {
@@ -830,14 +837,19 @@ describe("T21 round 5, decision 57: what the caller's spawn and the child see", 
       { cap },
     );
     clearProto();
+    // Round 6 (decision 59 a, d): BENIGN is not on SAFE_ENV_NAMES, so it never reaches the child: the run is refused
+    // before any child, or it goes on without that name (round 5 kept it as an own key).
+    if (r.error instanceof PlanAuthError) {
+      expect(cap.calls, "refused, yet a child was started").toBe(0);
+      return;
+    }
     expectProceeds(r);
     expect(cap.envProto, "the caller's spawn must get a null-prototype env").toBeNull();
     // A null-prototype env has no inherited key: what for...in sees is what is own.
     expect([...(cap.forInKeys ?? [])].sort()).toEqual(Object.keys(cap.envOwn ?? {}).sort());
-    // The inherited name the child would have read is one of the checked names, so it is kept as an own key.
-    expect(cap.envOwn?.[BENIGN]).toBe("inherited");
+    expect(cap.envOwn?.[BENIGN], "an unlisted name planted inside query() reached the caller's spawn").toBeUndefined();
     for (const [k, v] of Object.entries(env)) expect(cap.envOwn?.[k], k).toBe(v);
-    for (const k of Object.keys(cap.envOwn ?? {})) expect(k in env || SDK_ADDED.has(k) || k === BENIGN, k).toBe(true);
+    for (const k of Object.keys(cap.envOwn ?? {})) expect(k in env || SDK_ADDED.has(k), k).toBe(true);
   });
 
   it("[consumer] command, args and cwd reach the caller's spawn as the SDK built them", async () => {
@@ -888,7 +900,7 @@ describe("T21 round 5, decision 57: what the caller's spawn and the child see", 
 
   it("[consumer] ordinary runs still proceed through the wrapper: plain env, env omitted, all three sources", async () => {
     for (const o of [
-      { env: { PATH: process.env.PATH ?? "", FOO: "1" } },
+      { env: { PATH: process.env.PATH ?? "", [FOO]: "1" } },
       {},
       { settingSources: ["user", "project", "local"] },
     ]) {

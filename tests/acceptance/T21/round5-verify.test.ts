@@ -18,6 +18,15 @@
 // Every test isolates HOME/USERPROFILE/CLAUDE_CONFIG_DIR/cwd (settings-isolation), installs an empty managed-
 // policy probe, and hands the CLI an env with only PATH, SYSTEMROOT and the temp home: the owner's real settings
 // and credentials are never read. The fake key below is not a key; it is never printed.
+//
+// Round 6 (tester, 2026-11-26), for spec decision 59: (b) an unlisted name the caller writes in options.env is
+// refused, so the probes that put BUN_OPTIONS, NODE_OPTIONS, ANTHROPIC_CUSTOM_HEADERS/ANTHROPIC_BASE_URL,
+// CLAUDE_CODE_REMOTE_SETTINGS_PATH, CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR or CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST in
+// options.env now demand that refusal (they accepted a silent drop or pass-through before); baseEnv puts HOME and
+// USERPROFILE in options.env on win32 only when SAFE_ENV_NAMES lists them (libuv hands the child this process's
+// USERPROFILE, the temp home, anyway); (f) hostSpawn is refused, so the [over-refusal] runs that watched the
+// runtime's own spawn through hostSpawn now watch it through a hook on node:child_process `spawn` (the stock
+// allowApiKey runs keep hostSpawn, which the SDK's own bundle uses).
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
@@ -33,8 +42,34 @@ import {
   SdkDriver,
   type SessionRequest,
 } from "../../../src/session/index.js";
+import * as guard from "../../../src/session/plan-guard.js";
 import { assertPlanAuthOn, type ManagedPolicyProbe, setManagedPolicyProbe } from "../../../src/session/plan-guard.js";
 import { isolateSettings } from "../settings-isolation.js";
+
+type SpawnFn = (command: string, args: string[], options: Record<string, unknown>) => unknown;
+
+/**
+ * Round 6: a hook on node:child_process `spawn` as the runtime's own spawn (src/session/spawn-guard.ts) imports it.
+ * `fn` unset: the real spawn. The SDK's own bundle is not transformed by Vitest, so its spawn is never hooked.
+ */
+const spawnHook = vi.hoisted(() => ({ fn: undefined as SpawnFn | undefined, real: undefined as SpawnFn | undefined }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:child_process")>();
+  const realSpawn = real.spawn as unknown as SpawnFn;
+  spawnHook.real = realSpawn;
+  const hooked = (command: string, args: string[], options: Record<string, unknown>) =>
+    (spawnHook.fn ?? realSpawn)(command, args, options);
+  return { ...real, spawn: hooked, default: { ...real, spawn: hooked } };
+});
+
+/** Round 6: SAFE_ENV_NAMES as exported, or undefined while it is missing. */
+const SAFE_ENV = (guard as unknown as Record<string, unknown>).SAFE_ENV_NAMES;
+
+/** True when SAFE_ENV_NAMES lists `name` (case-insensitive), or when there is no list yet (round 5 behaviour). */
+function listedOrNoList(name: string): boolean {
+  if (!(SAFE_ENV instanceof Map)) return true;
+  return [...SAFE_ENV.keys()].some((k) => typeof k === "string" && k.toUpperCase() === name.toUpperCase());
+}
 
 const KEY = "ANTHROPIC_API_KEY";
 const SECRET = `sk-ant-api03-${"t21r5v"}-fake-not-a-key`;
@@ -68,6 +103,7 @@ afterEach(() => {
     else delete process.env[v];
   }
   for (const k of PLANTED) delete proto[k];
+  spawnHook.fn = undefined;
   vi.restoreAllMocks();
 });
 
@@ -101,7 +137,10 @@ function errOf(o: Record<string, unknown>): unknown {
 
 /** A minimal env for the child: no billing name, the temp home, a config dir of the test's choosing. */
 function baseEnv(configDir?: string): Record<string, string> {
-  const e: Record<string, string> = { PATH: process.env.PATH ?? "", HOME: iso.home(), USERPROFILE: iso.home() };
+  const e: Record<string, string> = { PATH: process.env.PATH ?? "" };
+  // Round 6 (decision 59 b): on win32 only names on SAFE_ENV_NAMES; POSIX always gets HOME (no passwd-home fallback).
+  if (!win || listedOrNoList("HOME")) e.HOME = iso.home();
+  if (listedOrNoList("USERPROFILE")) e.USERPROFILE = iso.home();
   if (win) e.SYSTEMROOT = process.env.SYSTEMROOT ?? "C:\\Windows";
   if (configDir !== undefined) e.CLAUDE_CONFIG_DIR = configDir;
   return e;
@@ -263,6 +302,15 @@ function expectNoBilling(r: Run, what: string): void {
   ).toBe(false);
 }
 
+/** Round 6, decision 59 (b): an unlisted name written in options.env is refused before any child, naming it. */
+function expectRefusedNaming(r: Run, names: string[]): void {
+  expect(r.error, `not refused: ${names.join(", ")} in options.env (decision 59 b)`).toBeInstanceOf(PlanAuthError);
+  expect(r.cap.calls, "refused, yet a child was started").toBe(0);
+  const msg = (r.error as Error).message.toUpperCase();
+  for (const name of names) expect(msg.includes(name.toUpperCase()), `the refusal does not name ${name}`).toBe(true);
+  expect((r.error as Error).message).not.toContain(SECRET);
+}
+
 function expectProceeds(r: Run): void {
   expect(r.error, String(r.error)).not.toBeInstanceOf(PlanAuthError);
   expect(r.cap.calls).toBe(1);
@@ -325,6 +373,7 @@ describe("T21 round 5 verify, decision 57: env names the child reads", () => {
     const pre = put(join(dir("pre"), "pre.js"), `process.env.${KEY} = ${JSON.stringify(SECRET)};\n`);
     const r = await runSdk({ env: { ...baseEnv(dir("cfg")), BUN_OPTIONS: `--preload=${pre}` }, settingSources: [] });
     expectNoBilling(r, "BUN_OPTIONS preload");
+    expectRefusedNaming(r, ["BUN_OPTIONS"]); // round 6: decision 59 (b)
   });
 
   it("[indirection] BUN_OPTIONS put on Object.prototype inside query(): refused, or the child does not bill", async () => {
@@ -340,11 +389,11 @@ describe("T21 round 5 verify, decision 57: env names the child reads", () => {
     expectNoBilling(r, "inherited BUN_OPTIONS preload");
   });
 
-  it("[repeated] NODE_OPTIONS in the caller's env (the SDK deletes its own key): the child gets none", async () => {
+  it("[repeated] NODE_OPTIONS in the caller's env (the SDK deletes its own key): refused naming it (decision 59 b), no child", async () => {
     const r = await runSdk({ env: { ...baseEnv(dir("cfg")), NODE_OPTIONS: "--require=./x.js" }, settingSources: [] });
-    if (r.error instanceof PlanAuthError) return;
-    expectProceeds(r);
+    // Round 6: decision 59 (b) makes this a refusal; a silent drop no longer passes.
     expect(lookup(r.cap.childEnv, "NODE_OPTIONS")).toBeUndefined();
+    expectRefusedNaming(r, ["NODE_OPTIONS"]);
   });
 
   it("[consumer] ANTHROPIC_CUSTOM_HEADERS and ANTHROPIC_BASE_URL: the child reports no per-call auth", async () => {
@@ -357,6 +406,7 @@ describe("T21 round 5 verify, decision 57: env names the child reads", () => {
       settingSources: [],
     });
     expectNoBilling(r, "custom headers");
+    expectRefusedNaming(r, ["ANTHROPIC_CUSTOM_HEADERS", "ANTHROPIC_BASE_URL"]); // round 6: decision 59 (b)
     if (!(r.error instanceof PlanAuthError)) {
       console.info(
         "[T21 r5 verify] ANTHROPIC_CUSTOM_HEADERS (x-api-key) and ANTHROPIC_BASE_URL reach the child unrefused; " +
@@ -372,6 +422,7 @@ describe("T21 round 5 verify, decision 57: env names the child reads", () => {
       settingSources: [],
     });
     expectNoBilling(r, "remote settings override");
+    expectRefusedNaming(r, ["CLAUDE_CODE_REMOTE_SETTINGS_PATH"]); // round 6: decision 59 (b)
   });
 
   it("[consumer] CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR=0 with a key on stdin: the child reports no per-call auth", async () => {
@@ -381,6 +432,7 @@ describe("T21 round 5 verify, decision 57: env names the child reads", () => {
       { cap },
     );
     expectNoBilling(r, "API key file descriptor");
+    expectRefusedNaming(r, ["CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR"]); // round 6: decision 59 (b)
   });
 
   it("[consumer] getHostAuthToken with CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST: the child reports no per-call auth", async () => {
@@ -390,6 +442,7 @@ describe("T21 round 5 verify, decision 57: env names the child reads", () => {
       getHostAuthToken: async () => SECRET,
     });
     expectNoBilling(r, "host auth token");
+    expectRefusedNaming(r, ["CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST"]); // round 6: decision 59 (b)
     if (!(r.error instanceof PlanAuthError)) {
       console.info(
         `[T21 r5 verify] getHostAuthToken passes (the CLI asks the host only with CLAUDE_CODE_HOST_AUTH_ENV_VAR, refused by 55 d); child authMethod ${r.cap.auth?.authMethod}, apiProvider ${r.cap.auth?.apiProvider}.`,
@@ -588,14 +641,17 @@ interface HostRec {
   child?: ChildProcess;
 }
 
-/** The SDK's internal hostSpawn hook: records the spawn and starts a real Node child running `script`. */
+/**
+ * Records a spawn and starts a real Node child running `script`: the SDK's internal hostSpawn hook on the stock
+ * (allowApiKey) runs, and `spawnHook.fn` (the runtime's own spawn) on the checked runs (round 6: 59 f).
+ */
 function hostRecorder(rec: HostRec, script = "process.exit(0)") {
   return (command: string, args: string[], o: Record<string, unknown>) => {
     rec.calls += 1;
     rec.command = command;
     rec.args = [...args];
     rec.env = { ...(o.env as Record<string, string>) };
-    const c = spawn(process.execPath, ["-e", script], o as never);
+    const c = (spawnHook.real ?? (spawn as unknown as SpawnFn))(process.execPath, ["-e", script], o) as ChildProcess;
     children.push(c);
     rec.child = c;
     return c;
@@ -607,11 +663,9 @@ describe("T21 round 5 verify: [over-refusal] ordinary sessions still start", () 
     const guarded: HostRec = { calls: 0 };
     const stock: HostRec = { calls: 0 };
     const base = runtimeOptions({ resume: randomUUID() });
-    const e1 = await drain(
-      new SdkDriver({ query: sdkQuery as never })
-        .run(req({ ...base, hostSpawn: hostRecorder(guarded) }))
-        [Symbol.asyncIterator](),
-    );
+    spawnHook.fn = hostRecorder(guarded); // round 6: hostSpawn is refused (59 f); watch the runtime's own spawn
+    const e1 = await drain(new SdkDriver({ query: sdkQuery as never }).run(req(base))[Symbol.asyncIterator]());
+    spawnHook.fn = undefined;
     const e2 = await drain(
       new SdkDriver({ query: sdkQuery as never, allowApiKey: true })
         .run(req({ ...base, hostSpawn: hostRecorder(stock) }))
@@ -635,13 +689,13 @@ describe("T21 round 5 verify: [over-refusal] ordinary sessions still start", () 
   it("[over-refusal] sessionStore resume from a clean config dir, no caller spawn: starts", async () => {
     const rec: HostRec = { calls: 0 };
     const id = randomUUID();
+    spawnHook.fn = hostRecorder(rec); // round 6: hostSpawn is refused (59 f)
     const e = await drain(
       new SdkDriver({ query: sdkQuery as never })
         .run(
           req({
             ...runtimeOptions({ resume: id, sessionStore: resumeStore(id) }),
             env: baseEnv(dir("cfg")),
-            hostSpawn: hostRecorder(rec),
           }),
         )
         [Symbol.asyncIterator](),
@@ -665,15 +719,14 @@ describe("T21 round 5 verify: [over-refusal] ordinary sessions still start", () 
   async function abortRun(allowApiKey: boolean): Promise<void> {
     const rec: HostRec = { calls: 0 };
     const c = aborter();
+    const recorder = hostRecorder(rec, "setTimeout(() => {}, 30000)");
+    // Round 6: hostSpawn is refused unless allowApiKey (59 f); the checked run is watched through the spawn hook.
+    if (!allowApiKey) spawnHook.fn = recorder;
     const it = new SdkDriver({ query: sdkQuery as never, allowApiKey })
       .run({
         key: "Hello.greet",
         prompt: "p",
-        options: {
-          ...runtimeOptions(),
-          abortController: c,
-          hostSpawn: hostRecorder(rec, "setTimeout(() => {}, 30000)"),
-        },
+        options: { ...runtimeOptions(), abortController: c, ...(allowApiKey ? { hostSpawn: recorder } : {}) },
       })
       [Symbol.asyncIterator]();
     const done = drain(it);
@@ -693,18 +746,14 @@ describe("T21 round 5 verify: [over-refusal] ordinary sessions still start", () 
   it("[over-refusal] the stderr callback still gets the child's stderr through the runtime's own spawn", async () => {
     const rec: HostRec = { calls: 0 };
     const got: string[] = [];
+    // Round 6: hostSpawn is refused (59 f); the runtime's own spawn is watched through the spawn hook.
+    spawnHook.fn = hostRecorder(
+      rec,
+      "process.stderr.write('t21r5v-stderr-line'); setTimeout(() => process.exit(0), 50)",
+    );
     const e = await drain(
       new SdkDriver({ query: sdkQuery as never })
-        .run(
-          req({
-            ...runtimeOptions(),
-            stderr: (t: string) => got.push(t),
-            hostSpawn: hostRecorder(
-              rec,
-              "process.stderr.write('t21r5v-stderr-line'); setTimeout(() => process.exit(0), 50)",
-            ),
-          }),
-        )
+        .run(req({ ...runtimeOptions(), stderr: (t: string) => got.push(t) }))
         [Symbol.asyncIterator](),
     );
     expect(e).not.toBeInstanceOf(PlanAuthError);

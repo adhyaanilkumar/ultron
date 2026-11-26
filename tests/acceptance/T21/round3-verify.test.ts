@@ -180,13 +180,13 @@ function expectSafe(error: unknown, cap: Captured): void {
 describe("T21 round 3 verify: the env query() copies is the env the check read (decision 55 e)", () => {
   it("benign: SdkDriver with the real SDK query hands the child the checked env, and a stub probe proceeds", async () => {
     const cap: Captured = {};
-    const env = { T21_R3V_BENIGN: "1" };
+    const env = { CLAUDE_CODE_ENTRYPOINT: "1" }; // T21 round 6: a listed name (decision 59 b), was T21_R3V_BENIGN
     const d: AgentDriver = new SdkDriver({ query: sdkQuery as never });
     const error = await drain(
       d.run(req({ env, settingSources: [], spawnClaudeCodeProcess: spawnStub(cap) }))[Symbol.asyncIterator](),
     );
     expect(error).not.toBeInstanceOf(PlanAuthError);
-    expect(cap.env?.T21_R3V_BENIGN).toBe("1");
+    expect(cap.env?.CLAUDE_CODE_ENTRYPOINT).toBe("1");
   });
 
   it("bypass: code that runs while SdkDriver awaits the SDK import writes the key into the checked env", async () => {

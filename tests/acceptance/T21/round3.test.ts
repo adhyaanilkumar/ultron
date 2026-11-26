@@ -709,7 +709,7 @@ describe("T21 round 3 (e): SdkDriver checks one snapshot of the options and hand
     const canUseTool = async () => ({ behavior: "allow" as const, updatedInput: {} });
     const abortController = new AbortController();
     const options: Record<string, unknown> = {
-      env: { PATH: "/bin", FOO: "bar" },
+      env: { PATH: "/bin", CLAUDE_CODE_ENTRYPOINT: "bar" }, // T21 round 6: listed names only (decision 59 b), was FOO
       settings: { model: "sonnet" },
       settingSources: [],
       cwd: c,
@@ -722,7 +722,7 @@ describe("T21 round 3 (e): SdkDriver checks one snapshot of the options and hand
     const r = await runSnapshot(options, () => {});
     expect(r.error).toBeUndefined();
     const got = r.got ?? {};
-    expect(got.env).toEqual({ PATH: "/bin", FOO: "bar" });
+    expect(got.env).toEqual({ PATH: "/bin", CLAUDE_CODE_ENTRYPOINT: "bar" });
     expect(got.settings).toEqual({ model: "sonnet" });
     expect(got.settingSources).toEqual([]);
     expect(got.cwd).toBe(c);
