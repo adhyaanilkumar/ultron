@@ -4,8 +4,10 @@
 // cwd, and a stub managed-policy probe is installed for every test.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { PassThrough } from "node:stream";
 import { types } from "node:util";
+import { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AssertPlanAuthOptions,
@@ -148,9 +150,9 @@ describe("round 4: snapshotOptions builds inert data", () => {
     expect(snapshotOptions(s)).toBe(s);
   });
 
-  it("pinEnv: an omitted env becomes a frozen copy of process.env taken now", () => {
+  it("pinChild: an omitted env becomes a frozen copy of process.env taken now", () => {
     process.env.T21_R4_MARK = "before";
-    const s = snapshotOptions({ settingSources: [] }, { pinEnv: true });
+    const s = snapshotOptions({ settingSources: [] }, { pinChild: true });
     process.env.T21_R4_MARK = "after";
     process.env[KEY] = SECRET;
     const env = s.env as Record<string, string>;
@@ -159,16 +161,26 @@ describe("round 4: snapshotOptions builds inert data", () => {
     expect(KEY in env).toBe(false);
   });
 
-  it("pinEnv keeps a given env and does not add process.env to it", () => {
+  it("pinChild keeps a given env and does not add process.env to it", () => {
     process.env.T21_R4_MARK = "x";
-    const s = snapshotOptions({ env: { PATH: "/bin" } }, { pinEnv: true });
+    const s = snapshotOptions({ env: { PATH: "/bin" } }, { pinChild: true });
     expect(s.env).toEqual({ PATH: "/bin" });
+  });
+
+  it("pinChild: cwd becomes the absolute path the check resolves, so a later chdir cannot move it", () => {
+    const here = process.cwd();
+    expect(snapshotOptions({}, { pinChild: true }).cwd).toBe(here);
+    expect(snapshotOptions({ cwd: "  " }, { pinChild: true }).cwd).toBe(here);
+    expect(snapshotOptions({ cwd: "sub" }, { pinChild: true }).cwd).toBe(resolve("sub"));
+    const abs = temp("abs");
+    expect(snapshotOptions({ cwd: abs }, { pinChild: true }).cwd).toBe(abs);
+    expect(Object.hasOwn(snapshotOptions({}), "cwd")).toBe(false);
   });
 
   it("unchecked: one frozen top-level copy that keeps the caller's values", () => {
     const managedSettings = { model: "m" };
     const env = { PATH: "/bin" };
-    const s = snapshotOptions({ managedSettings, env }, { unchecked: true, pinEnv: true });
+    const s = snapshotOptions({ managedSettings, env }, { unchecked: true, pinChild: true });
     expect(Object.isFrozen(s)).toBe(true);
     expect(s.managedSettings).toBe(managedSettings);
     expect(s.env).toBe(env);
@@ -221,7 +233,7 @@ describe("round 4: SdkDriver hands query() the checked snapshot", () => {
     expect(
       await settle(new SdkDriver({ query: q as never }), req({ env, settingSources: [], cwd: temp("c") })),
     ).toBeUndefined();
-    expect(KEY in (seen[0]?.options.env as object)).toBe(false);
+    expect(Object.keys((seen[0]?.options.env ?? {}) as object)).not.toContain(KEY);
   });
 
   it("a hooks getter that plants a toString-only value or an accessor in the env: refused, or the child reads blank", async () => {
@@ -233,6 +245,7 @@ describe("round 4: SdkDriver hands query() the checked snapshot", () => {
         let reads = 0;
         Object.defineProperty(env, KEY, {
           enumerable: true,
+          configurable: true,
           get: () => {
             reads += 1;
             return reads <= 2 ? "" : SECRET;
@@ -290,7 +303,7 @@ describe("round 4: SdkDriver hands query() the checked snapshot", () => {
     };
     const error = await settle(new SdkDriver({ query: stubQuery(seen) as never }), r);
     if (error !== undefined) expect(error).toBeInstanceOf(PlanAuthError);
-    else expect(KEY in (seen[0]?.options.env as object)).toBe(false);
+    else expect(Object.keys((seen[0]?.options.env ?? {}) as object)).not.toContain(KEY);
   });
 
   it("allowApiKey: the caller's values reach query() as given", async () => {
@@ -319,5 +332,95 @@ describe("round 4: withPlanGuard hands the inner driver the checked snapshot", (
     expect(Object.isFrozen(got[0])).toBe(true);
     for (const k of AUTH) expect(inert(got[0]?.[k]), k).toBe(true);
     expect(got[0]?.env).toEqual({ FOO: "1" });
+  });
+});
+
+// The real SDK query() with a spawn stub (no child is started): what the SDK builds for the child process.
+describe("round 4: the real SDK query() builds the child from the pinned snapshot", () => {
+  interface Spawned {
+    env?: Record<string, unknown>;
+    cwd?: unknown;
+    args?: string[];
+  }
+  const controllers: AbortController[] = [];
+  afterEach(() => {
+    for (const c of controllers.splice(0)) c.abort();
+  });
+
+  function spawnStub(cap: Spawned) {
+    return (o: { args: string[]; env: Record<string, unknown>; cwd?: unknown }) => {
+      cap.env = { ...o.env };
+      cap.cwd = o.cwd;
+      cap.args = [...o.args];
+      const stdout = new PassThrough();
+      const p = {
+        stdin: new PassThrough(),
+        stdout,
+        killed: false,
+        exitCode: null,
+        kill: () => {
+          stdout.end();
+          return true;
+        },
+        on: () => p,
+        once: () => p,
+        off: () => p,
+        removeListener: () => p,
+      };
+      setTimeout(() => stdout.end(), 20);
+      return p as never;
+    };
+  }
+
+  async function runReal(options: Record<string, unknown>): Promise<{ error: unknown; cap: Spawned }> {
+    const cap: Spawned = {};
+    const abortController = new AbortController();
+    controllers.push(abortController);
+    const d = new SdkDriver({ query: sdkQuery as never });
+    const run = settle(d, req({ abortController, spawnClaudeCodeProcess: spawnStub(cap), ...options }));
+    const error = await Promise.race([run, new Promise((r) => setTimeout(() => r("timeout"), 1500))]);
+    return { error, cap };
+  }
+
+  it("env omitted: a getter the SDK reads inside query() sets a key in process.env; the child env has none", async () => {
+    process.env.T21_R4_MARK = "pinned";
+    const workspaceTrust = {
+      get accepted() {
+        process.env[KEY] = SECRET;
+        return false;
+      },
+    };
+    const systemPrompt = {
+      get type() {
+        process.env[KEY] = SECRET;
+        return "preset";
+      },
+      preset: "claude_code",
+    };
+    const { error, cap } = await runReal({ settingSources: [], cwd: temp("c"), workspaceTrust, systemPrompt });
+    expect(error).not.toBeInstanceOf(PlanAuthError);
+    expect(process.env[KEY], "the probe must have run inside query()").toBe(SECRET);
+    expect(cap.env?.T21_R4_MARK).toBe("pinned");
+    expect(Object.keys(cap.env ?? {})).not.toContain(KEY);
+  });
+
+  it("cwd omitted: the child is spawned in the directory the check read, as an absolute path", async () => {
+    const { error, cap } = await runReal({ settingSources: [] });
+    expect(error).not.toBeInstanceOf(PlanAuthError);
+    expect(cap.cwd).toBe(process.cwd());
+  });
+
+  it("frozen settings, sources and args reach the child's argv as checked", async () => {
+    const { error, cap } = await runReal({
+      settingSources: ["project"],
+      cwd: temp("c"),
+      settings: { model: "sonnet" },
+      extraArgs: { "debug-to-stderr": null },
+    });
+    expect(error).not.toBeInstanceOf(PlanAuthError);
+    const args = cap.args ?? [];
+    expect(args.join(" ")).toContain("--setting-sources=project");
+    expect(args).toContain("--debug-to-stderr");
+    expect(args[args.indexOf("--settings") + 1]).toBe(JSON.stringify({ model: "sonnet" }));
   });
 });

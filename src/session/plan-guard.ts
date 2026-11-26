@@ -3,7 +3,6 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { types } from "node:util";
 import type { AgentDriver, DriverEvent, SessionRequest } from "./types.js";
 
 export class PlanAuthError extends Error {
@@ -317,7 +316,7 @@ export function setManagedPolicyProbe(probe: ManagedPolicyProbe | undefined): vo
   policyProbe = probe ?? DEFAULT_MANAGED_POLICY_PROBE;
 }
 
-// ------------------------------------------------------------------ one snapshot (decision 55 e)
+// ------------------------------------------------------------------ one snapshot (decision 55 e, round 4)
 
 /** The SDK option fields the check reads. */
 const AUTH_FIELDS = [
@@ -335,7 +334,18 @@ type AuthField = (typeof AUTH_FIELDS)[number];
 /** Marks an auth field the snapshot could not copy into plain data; the check refuses it. */
 const UNREADABLE: object = Object.freeze(Object.create(null));
 
+/** Checked-mode snapshots this module built: frozen, with inert auth fields. Only these skip the copy. */
+const SNAPSHOTS = new WeakSet<object>();
+
 const isObj = (v: unknown): v is object => (typeof v === "object" && v !== null) || typeof v === "function";
+
+/** A new record with no prototype, so it has no inherited key and never will. */
+const blank = (): Record<string, unknown> => Object.create(null) as Record<string, unknown>;
+
+/** The child's working directory as the check resolves it: a non-blank `cwd` made absolute, else this process's. */
+function checkedCwd(cwd: unknown): string {
+  return typeof cwd === "string" && cwd.trim() !== "" ? resolve(cwd) : process.cwd();
+}
 
 /** Sets `key` as a plain data property (a `__proto__` key stays a key). */
 function define(o: object, key: string, value: unknown): void {
@@ -345,69 +355,70 @@ function define(o: object, key: string, value: unknown): void {
 /** An argument as the child gets it: an object is turned into its string once (childValue), primitives kept. */
 const argValue = (v: unknown): unknown => (isObj(v) ? childValue(v) : v);
 
-/**
- * True when `v` is already plain data the child gets as is: not a Proxy, a plain prototype, and every key a
- * for...in loop sees is an own data property holding a string. Such an env is kept by identity (T19 round 4
- * hands query() the very env object it checked); SdkDriver runs nothing between the check and query().
- */
-function isPlainStringRecord(v: object): boolean {
-  if (types.isProxy(v)) return false;
-  const proto = Object.getPrototypeOf(v);
-  if (proto !== Object.prototype && proto !== null) return false;
-  for (const k in v) {
-    const d = Object.getOwnPropertyDescriptor(v, k);
-    if (d === undefined || !("value" in d) || typeof d.value !== "string") return false;
-  }
-  return true;
+/** Parsed JSON rebuilt as frozen data: arrays and null-prototype records of primitives. */
+function inertJson(v: unknown): unknown {
+  if (Array.isArray(v)) return Object.freeze(Array.from(v as unknown[], inertJson));
+  if (!isObj(v)) return v;
+  const out = blank();
+  for (const k of Object.keys(v)) define(out, k, inertJson((v as Record<string, unknown>)[k]));
+  return Object.freeze(out);
 }
 
-/** Plain-data copies of the auth fields, each value read once; a throw (caller) or an unusable shape: UNREADABLE. */
+/** A string record as the child gets it: every for...in key read once, each value turned into its string once. */
+function inertEnv(src: object): Record<string, string> {
+  const out = blank() as Record<string, string>;
+  for (const k in src) {
+    const value = childValue((src as Record<string, unknown>)[k]);
+    if (value !== undefined) define(out, k, value);
+  }
+  return Object.freeze(out);
+}
+
+/**
+ * New, frozen, plain-data copies of the auth fields, each caller value read once. Never the caller's object,
+ * however plain it looks: nothing the caller holds stays reachable from the result. A throw (a getter, trap,
+ * toJSON, a cycle, a BigInt) or a shape with no checkable form gives UNREADABLE, which the check refuses.
+ */
 const COPY: Record<AuthField, (v: unknown) => unknown> = {
-  env(v) {
-    if (!isObj(v) || isPlainStringRecord(v)) return v;
-    const out: Record<string, string> = {};
-    for (const k in v) {
-      const value = childValue((v as Record<string, unknown>)[k]);
-      if (value !== undefined) define(out, k, value);
-    }
-    return out;
-  },
+  // SDK 0.3.331: `env ? {...env} : {...process.env}`; a falsy env counts as omitted, a truthy primitive is spread.
+  env: (v) => (v ? inertEnv(Object(v) as object) : v),
   settings(v) {
-    if (!isObj(v)) return v;
+    if (!isObj(v)) return v; // a string (JSON text or a path) or a primitive the check refuses
     if (typeof v === "function") return UNREADABLE;
     const proto = Object.getPrototypeOf(v);
     if (proto !== Object.prototype && proto !== null) return UNREADABLE;
-    const sent: unknown = JSON.parse(JSON.stringify(v) ?? "null"); // as the SDK sends it: toJSON applies
-    return isJsonObject(sent) ? sent : UNREADABLE;
+    const sent: unknown = JSON.parse(JSON.stringify(v) ?? "null"); // as the SDK sends it: toJSON applies, once
+    return isJsonObject(sent) ? inertJson(sent) : UNREADABLE;
   },
   settingSources(v) {
     if (!isObj(v)) return v;
-    return Array.isArray(v) ? Array.from(v as unknown[], argValue) : UNREADABLE;
+    return Array.isArray(v) ? Object.freeze(Array.from(v as unknown[], argValue)) : UNREADABLE;
   },
   cwd: (v) => (v === undefined || typeof v === "string" ? v : UNREADABLE),
   extraArgs(v) {
     if (!isObj(v)) return v;
-    const out: Record<string, unknown> = {};
+    const out = blank();
     for (const k in v) define(out, k, argValue((v as Record<string, unknown>)[k]));
-    return out;
+    return Object.freeze(out);
   },
   executableArgs(v) {
     if (!isObj(v)) return v;
-    return Array.isArray(v) ? Array.from(v as unknown[], argValue) : UNREADABLE;
+    return Array.isArray(v) ? Object.freeze(Array.from(v as unknown[], argValue)) : UNREADABLE;
   },
-  projectConfigRoot: (v) => v, // refused when set at all
-  managedSettings: (v) => v, // refused when set at all
+  // Refused whenever they are not undefined (decisions 53, 54), so under the check they never reach query().
+  projectConfigRoot: (v) => v,
+  managedSettings: (v) => v,
 };
 
 /**
- * Decision 55 (e): the SDK options as one snapshot. Every top-level value is read exactly once (enumerable
- * keys, own and inherited, plus any auth field `in` the options). The auth fields become plain data (no Proxy,
- * getter or toJSON survives); other values (canUseTool, hooks, abortController, ...) keep their identity.
- * Check this snapshot and hand the same object to `query()`, so the child gets what was checked.
+ * The one read of a caller's options: every top-level value (enumerable keys, own and inherited, plus any auth
+ * field `in` the options) read exactly once into a new null-prototype record, values kept as they are. An auth
+ * field whose read throws becomes UNREADABLE. A snapshot this module built is returned as is.
  */
-export function snapshotOptions(options: unknown): Record<string, unknown> {
-  const out: Record<string, unknown> = {};
+export function readOptionsOnce(options: unknown): Record<string, unknown> {
+  const out = blank();
   if (!isObj(options)) return out;
+  if (SNAPSHOTS.has(options)) return options as Record<string, unknown>;
   const src = options as Record<string, unknown>;
   const keys = new Set<string>();
   for (const k in src) keys.add(k);
@@ -419,38 +430,86 @@ export function snapshotOptions(options: unknown): Record<string, unknown> {
     }
     let value: unknown;
     try {
-      const v = src[k];
-      value = v === UNREADABLE ? v : COPY[k as AuthField](v); // a snapshot of a snapshot keeps the mark
+      value = src[k];
     } catch {
-      value = UNREADABLE; // a getter, trap or toJSON that throws, a cycle, a BigInt
+      value = UNREADABLE;
     }
     define(out, k, value);
   }
   return out;
 }
 
+export interface SnapshotOptions {
+  /**
+   * For the driver that starts the child (SdkDriver): fix what the child would otherwise take from this process
+   * after the check. An omitted env becomes a frozen copy of `process.env` taken now (SDK 0.3.331 otherwise reads
+   * `process.env` inside `query()`), and `cwd` becomes the absolute path the check resolves (an omitted or
+   * relative cwd otherwise follows a later `process.chdir`).
+   */
+  pinChild?: boolean;
+  /** `allowApiKey`: the check is off, so only read once and freeze the top level; the caller's values are kept. */
+  unchecked?: boolean;
+}
+
+/**
+ * Decision 55 (e), round 4: the SDK options as one inert value, built here. The caller's options are read
+ * exactly once (readOptionsOnce). The result is a new frozen null-prototype object of own data properties. Each
+ * auth field in it is new plain data (COPY): frozen arrays and null-prototype records of primitives, with no
+ * accessor, Proxy, toJSON, inherited key or caller object inside. Other values (callbacks, hooks,
+ * abortController, ...) keep their identity: they are code or handles, and they do not build the child's env,
+ * settings or settings flags. Check this object and hand the same object to `query()`. A snapshot of a
+ * snapshot is the same object.
+ */
+export function snapshotOptions(options: unknown, how: SnapshotOptions = {}): Readonly<Record<string, unknown>> {
+  const unchecked = how.unchecked === true;
+  const pin = how.pinChild === true && !unchecked;
+  const top = readOptionsOnce(options);
+  if (SNAPSHOTS.has(top) && !unchecked && !pin) return top;
+  const out = blank();
+  for (const k of Object.keys(top)) {
+    const v = top[k];
+    if (unchecked || !(AUTH_FIELDS as readonly string[]).includes(k)) {
+      define(out, k, v);
+      continue;
+    }
+    let value: unknown;
+    try {
+      value = v === UNREADABLE ? v : COPY[k as AuthField](v); // a copy of a copy keeps the mark
+    } catch {
+      value = UNREADABLE;
+    }
+    define(out, k, value);
+  }
+  if (pin && !out.env) define(out, "env", inertEnv(process.env));
+  if (pin && out.cwd !== UNREADABLE) define(out, "cwd", checkedCwd(out.cwd));
+  if (!unchecked) SNAPSHOTS.add(out);
+  return Object.freeze(out);
+}
+
 // ------------------------------------------------------------------ the check
 
 /**
  * Every reason the session could bill per call (decisions 24, 27, 53, 54, 55), in message order, over one
- * snapshot of `raw` (snapshotOptions). `bill`: per-call auth that is set (env vars, managed settings options,
+ * snapshot (snapshotOptions; a snapshot is read as it is, never copied again). `bill`: per-call auth that is set (env vars, managed settings options,
  * files and policy keys, helper settings, settings `env` blocks). `unread`: options or settings files the check
  * cannot fully read, refused instead of mirroring the CLI (decisions 53, 55).
  * Settings sources read: `options.settings` (always), and per `settingSources` (omitted = all three) the user
  * files under each candidate config dir, the project and local files under cwd, and on POSIX the local file
  * under the git root above cwd.
  */
-function planAuthReasons(platform: NodeJS.Platform, raw: AssertPlanAuthOptions): { bill: string[]; unread: string[] } {
-  const opts = snapshotOptions(raw) as Record<AuthField, unknown>;
+function planAuthReasons(platform: NodeJS.Platform, raw: unknown): { bill: string[]; unread: string[] } {
+  const snapshot = snapshotOptions(raw);
+  const opts = {} as Record<AuthField, unknown>;
   const unread: string[] = [];
   for (const f of AUTH_FIELDS) {
+    opts[f] = snapshot[f];
     if (opts[f] !== UNREADABLE) continue;
     unread.push(`${f} (unreadable)`);
     opts[f] = undefined;
   }
   const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
   const env = effectiveChildEnv(opts.env, platform);
-  const cwd = typeof opts.cwd === "string" && opts.cwd.trim() !== "" ? resolve(opts.cwd) : process.cwd();
+  const cwd = checkedCwd(opts.cwd);
   const bill = PLAN_AUTH_VARS.filter((v) => (env.get(fold(v)) ?? []).some((x) => x.trim() !== ""));
 
   // Managed settings: set at all, a blank value too (decision 54); a managed file or policy key (decision 55 f).
@@ -520,10 +579,7 @@ function planAuthReasons(platform: NodeJS.Platform, raw: AssertPlanAuthOptions):
  * AssertPlanAuthOptions fields are read; the platform is always the host's.
  */
 export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
-  assertPlanAuthOn(process.platform, {
-    allowApiKey: opts.allowApiKey,
-    ...sdkAuthOptions(opts as Record<string, unknown>),
-  });
+  assertPlanAuthOn(process.platform, opts);
 }
 
 /** The SDK option fields the guard reads, picked by name from a request's SDK options. */
@@ -545,8 +601,22 @@ export function sdkAuthOptions(o: Record<string, unknown>): Omit<AssertPlanAuthO
  * from `src/session/index.ts`; runtime code must call `assertPlanAuth`.
  */
 export function assertPlanAuthOn(platform: NodeJS.Platform, opts: AssertPlanAuthOptions = {}): void {
-  if (opts.allowApiKey === true) return;
-  const { bill, unread } = planAuthReasons(platform, opts);
+  const top = readOptionsOnce(opts); // one read of the caller's object; allowApiKey and the fields come from it
+  if (top.allowApiKey === true) return;
+  refuse(platform, snapshotOptions(top));
+}
+
+/**
+ * The check on a snapshot the caller of this function built with snapshotOptions and will hand to `query()`
+ * (decision 55 e): the snapshot is read as it is, so the value checked is the value handed over. Whether the
+ * check is off (`allowApiKey`) is the driver's own setting, never a field of the session's options.
+ */
+export function assertSnapshotPlanAuth(snapshot: Readonly<Record<string, unknown>>): void {
+  refuse(process.platform, snapshot);
+}
+
+function refuse(platform: NodeJS.Platform, snapshot: Readonly<Record<string, unknown>>): void {
+  const { bill, unread } = planAuthReasons(platform, snapshot);
   if (bill.length === 0 && unread.length === 0) return;
   const parts: string[] = [];
   if (bill.length > 0) {
@@ -562,15 +632,18 @@ export function assertPlanAuthOn(platform: NodeJS.Platform, opts: AssertPlanAuth
 }
 
 /**
- * Wraps a driver so every run checks the guard first; a refused run never reaches `inner`. The check and
- * `inner` see one snapshot of the options (decision 55 e).
+ * Wraps a driver so every run checks the guard first; a refused run never reaches `inner`. The request is
+ * read once; the check and `inner` get one frozen snapshot of the options (decision 55 e). With `allowApiKey`
+ * the check is off and `inner` gets a frozen top-level copy holding the caller's values.
  */
 export function withPlanGuard(inner: AgentDriver, opts: PlanGuardOptions = {}): AgentDriver {
+  const allow = opts.allowApiKey === true;
   return {
     async *run(req: SessionRequest): AsyncIterable<DriverEvent> {
-      const options = snapshotOptions(req.options);
-      assertPlanAuth({ allowApiKey: opts.allowApiKey, ...sdkAuthOptions(options) });
-      yield* inner.run({ ...req, options });
+      const { key, prompt } = req;
+      const options = snapshotOptions(req.options, { unchecked: allow });
+      if (!allow) assertSnapshotPlanAuth(options);
+      yield* inner.run({ key, prompt, options });
     },
   };
 }
