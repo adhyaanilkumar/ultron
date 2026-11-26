@@ -26,7 +26,7 @@ A Vision program declares agent classes, typed data, interfaces and a `program` 
 | G11 | **The old SDLC as a Vision program** (`examples/sdlc/sdlc.vis`) running end to end on a toy repo | offline e2e test, plus one live run on the Max plan |
 
 ### 1.2 Non-goals (V0)
-- Design-pattern library (backlog, owner §6.7). Relationships (`has:`, composition) beyond plain object references.
+- Design-pattern library (backlog, owner §6.7). Relationships (`has:`) beyond plain object references. Composition (an agent owning another agent) is dropped from the language, not deferred (owner, 2026-11-26).
 - A language server or editor support (Langium can add it later; skip in wave 1).
 - Worktrees, merges, git of any kind in the runtime. (`parallel for` IS in V0, see §4.1, but without git.)
 - `trusted` classes and Bash (owner, 2026-11-24: deferred). In V0 no class may list `Bash`; the keyword `trusted` is reserved.

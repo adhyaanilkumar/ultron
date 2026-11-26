@@ -23,7 +23,7 @@ Status (2026-11-24): **restart.** All of the old pipeline-engine code is scrappe
 | Polymorphism | Calls are typed by interface; the router picks the class; overloaded constructors are named factories chosen by arg shape | runtime |
 | Encapsulation / abstraction | Callers only see the contract output, never the transcript | runtime |
 | Error handling | `try … escalate`: failed schema retries, turn and budget limits, and hook denials become an `Escalation` doc and a Jira issue | runtime |
-| Association / aggregation / composition / dependency | `has:` refs; composition = the child dir lives inside the parent's and dies with it | later (v0.1+) |
+| Association / aggregation / dependency | `has:` refs. No composition: an agent never owns another agent (owner, 2026-11-26) | later (v0.1+) |
 | Design patterns | Factory, Builder, Strategy, Chain of Responsibility, Decorator, Proxy, Composite, Template Method (skip Singleton, Flyweight, Visitor, Memento) | later (v0.1+) library |
 
 LLMs are probabilistic: never promise exact OOP semantics. Contracts and enforcement live in **runtime code**, never in prompt text. Prefer composition over deep inheritance (it hides what text the model sees). Before designing, read NVIDIA NOOA (arXiv 2607.20709), DSPy signatures, A2A Agent Cards, and Agent Behavioral Contracts (arXiv 2602.22302). Borrow; don't reinvent.
