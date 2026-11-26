@@ -1243,8 +1243,9 @@ describe("T21 round 4 verify: the developer's own risk list", () => {
         )
         [Symbol.asyncIterator](),
     );
-    expect(error).not.toBeInstanceOf(PlanAuthError);
-    for (let i = 0; i < 50 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
+    // Decision 58 (round 5) refuses --env-file; round5.test.ts asserts the refusal. Here a refusal also passes.
+    const waits = error instanceof PlanAuthError ? 4 : 50;
+    for (let i = 0; i < waits && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
     const got = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as { key: string | null }).key : "no output";
     console.info(
       `[outside] --env-file via executableArgs: child ${KEY} = ${got === SECRET ? "SET (billing key)" : String(got)}`,
@@ -1265,8 +1266,9 @@ describe("T21 round 4 verify: the developer's own risk list", () => {
         .run(req({ pathToClaudeCodeExecutable: program, executableArgs: ["--require", preload], settingSources: [] }))
         [Symbol.asyncIterator](),
     );
-    expect(error).not.toBeInstanceOf(PlanAuthError);
-    for (let i = 0; i < 50 && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
+    // Decision 58 (round 5) refuses --require; round5.test.ts asserts the refusal. Here a refusal also passes.
+    const waits = error instanceof PlanAuthError ? 4 : 50;
+    for (let i = 0; i < waits && !existsSync(out); i++) await new Promise((r) => setTimeout(r, 50));
     const got = existsSync(out) ? (JSON.parse(readFileSync(out, "utf8")) as { key: string | null }).key : "no output";
     console.info(
       `[outside] --require via executableArgs: child ${KEY} = ${got === SECRET ? "SET (billing key)" : String(got)}`,
@@ -1289,11 +1291,12 @@ describe("T21 round 4 verify: the developer's own risk list", () => {
       ["--plugin-url", "https://example.invalid/p.zip"],
       ["--bare"],
     ]) {
-      expect(errOf({ executableArgs: flags, cwd: dir("c"), settingSources: [] }), flags.join(" ")).toBeUndefined();
+      // Decision 58 (round 5): an allow list now decides; a flag off SAFE_CLI_FLAGS is refused naming the option.
+      const e = errOf({ executableArgs: flags, cwd: dir("c"), settingSources: [] });
+      if (e !== undefined) expect(String((e as Error).message), flags.join(" ")).toContain("executableArgs");
     }
-    expect(errOf({ extraArgs: { "plugin-dir": dir("plugin"), "sdk-url": "ws://127.0.0.1:1" }, cwd: dir("c") })).toBe(
-      undefined,
-    );
+    const e2 = errOf({ extraArgs: { "plugin-dir": dir("plugin"), "sdk-url": "ws://127.0.0.1:1" }, cwd: dir("c") });
+    if (e2 !== undefined) expect(String((e2 as Error).message)).toContain("extraArgs");
   });
 
   it("[outside] getHostAuthToken (a callback, 56 e) passes by identity; the SDK then sets CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH", async () => {
