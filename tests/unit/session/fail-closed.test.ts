@@ -67,7 +67,8 @@ describe("SdkDriver fail-closed hooks", () => {
     const options = { hooks: { PreToolUse: [{ matcher: "Write", hooks: [async () => ({})] }] } };
     await drain(new SdkDriver({ query: query as never }).run({ key: "A.m", prompt: "p", options }));
     const arg = (query.mock.calls[0] as unknown as [{ options: typeof options }])[0];
-    expect(arg.options).toBe(options);
+    // Decision 55 (e): query() gets a snapshot of the options; the hooks object keeps its identity.
+    expect(arg.options.hooks).toBe(options.hooks);
     expect((arg.options.hooks.PreToolUse[0] as { onFailure?: string }).onFailure).toBe("block");
   });
 

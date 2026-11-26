@@ -1,8 +1,8 @@
-// SdkDriver: wraps the Claude Agent SDK `query()`. Options pass through unchanged;
-// the Max-plan guard and the fail-closed hook check run before `query()` on every call.
+// SdkDriver: wraps the Claude Agent SDK `query()`. The options are read once into a snapshot (decision 55 e);
+// the Max-plan guard and the fail-closed hook check run on that snapshot, and `query()` gets that same snapshot.
 import type { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { prepareFailClosedHooks } from "./hooks.js";
-import { assertPlanAuth, sdkAuthOptions } from "./plan-guard.js";
+import { assertPlanAuth, sdkAuthOptions, snapshotOptions } from "./plan-guard.js";
 import {
   type AgentDriver,
   type DriverEvent,
@@ -29,12 +29,16 @@ export class SdkDriver implements AgentDriver {
   }
 
   async *run(req: SessionRequest): AsyncIterable<DriverEvent> {
-    assertPlanAuth({ allowApiKey: this.allowApiKey, ...sdkAuthOptions(req.options) });
-    prepareFailClosedHooks(req.options);
+    const options = snapshotOptions(req.options);
+    assertPlanAuth({ allowApiKey: this.allowApiKey, ...sdkAuthOptions(options) });
+    // A plain env is kept by identity (T19 round 4), so a hook getter read here could still change it: check again.
+    const env = envText(options.env);
+    prepareFailClosedHooks(options);
+    if (envText(options.env) !== env) assertPlanAuth({ allowApiKey: this.allowApiKey, ...sdkAuthOptions(options) });
     const query = this.query ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     let last: Record<string, unknown> | undefined;
     let limited = false;
-    const stream = query({ prompt: req.prompt, options: req.options as Parameters<QueryFn>[0]["options"] });
+    const stream = query({ prompt: req.prompt, options: options as Parameters<QueryFn>[0]["options"] });
     for await (const msg of stream as AsyncIterable<unknown>) {
       if (typeof msg !== "object" || msg === null) continue;
       const m = msg as Record<string, unknown>;
@@ -51,6 +55,15 @@ export class SdkDriver implements AgentDriver {
     const result = mapResult(last);
     if (limited && result.subtype !== "success") result.usageLimit = true;
     yield { type: "result", result };
+  }
+}
+
+/** The env as text, to see whether a hook getter changed it (a snapshot env is plain data or a primitive). */
+function envText(env: unknown): string {
+  try {
+    return JSON.stringify(env) ?? "";
+  } catch {
+    return "<unreadable>"; // a BigInt: a primitive, so it cannot change
   }
 }
 

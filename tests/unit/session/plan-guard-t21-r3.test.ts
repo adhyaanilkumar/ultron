@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { types } from "node:util";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   type AssertPlanAuthOptions,
   assertPlanAuth,
@@ -17,6 +17,7 @@ import {
   setManagedPolicyProbe,
   snapshotOptions,
 } from "../../../src/session/plan-guard.js";
+import { SdkDriver } from "../../../src/session/sdk-driver.js";
 
 const NEW_VARS = [
   "CLAUDE_CODE_USE_GATEWAY",
@@ -224,6 +225,37 @@ describe("decision 55 (e): snapshotOptions", () => {
     const cyclic: Record<string, unknown> = {};
     cyclic.self = cyclic;
     expect(msg({ cwd: temp("c"), settingSources: [], ...snapshotOptions({ settings: cyclic }) })).toContain("settings");
+  });
+});
+
+describe("decision 55 (e): SdkDriver", () => {
+  it("a plain env kept by identity and changed by a hook getter is checked again and refused", async () => {
+    const env: Record<string, string> = { PATH: "/bin" };
+    const matcher = {
+      hooks: [],
+      get onFailure() {
+        env.ANTHROPIC_API_KEY = SECRET;
+        return "block";
+      },
+    };
+    const query = vi.fn();
+    const run = new SdkDriver({ query: query as never }).run({
+      key: "A.m",
+      prompt: "p",
+      options: { env, settingSources: [], cwd: temp("c"), hooks: { PreToolUse: [matcher] } },
+    });
+    await expect(
+      (async () => {
+        for await (const _ of run) void _;
+      })(),
+    ).rejects.toBeInstanceOf(PlanAuthError);
+    expect(query).not.toHaveBeenCalled();
+  });
+
+  it("a settings.json that is a directory is not a file: proceeds", () => {
+    const c = temp("c");
+    mkdirSync(join(c, ".claude", "settings.json"), { recursive: true });
+    expect(msg({ cwd: c, settingSources: ["project"] })).toBeUndefined();
   });
 });
 
