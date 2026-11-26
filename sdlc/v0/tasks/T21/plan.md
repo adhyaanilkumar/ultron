@@ -705,6 +705,7 @@ Rows 1-40 stand, with these changes (new text in bold):
 | `tests/unit/session/spawn-guard-t21-r8.test.ts` (new) | TDD unit tests for decision 61 at the spawn through `SdkDriver` and the real `query()`: plugins and values planted inside `query()`, files written there, the SDK's resume copy |
 | `tests/unit/session/plan-guard-t21-r8-project.test.ts` (new) | TDD unit tests for proposed 61 (f) |
 | Older unit tests under `tests/unit/session/` | Assertions that pinned "white space is blank" state the new rule; each is named in the commit message |
+| `sdlc/v0/lessons.md` | Row T21-dev-8 |
 
 No change to `spawn-guard.ts`, `sdk-driver.ts`, `index.ts` or `SAFE_ENV_NAMES`.
 
@@ -744,6 +745,13 @@ Round 7's list stands. Newly seen or re-read this round; "after start" means aft
 
 ### Proof
 `npm run build`, `npm run lint`, and `npx vitest run --project process --project default tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26 tests/unit/session`, at the last commit of the round; the result lines are in the round's report. **`npm test` and `npm run test:stress` are not run this round** (the machine has about 2 GB of memory free; the orchestrator runs them).
+
+### Proof runs (2026-11-27, at 7e2419b, the last code commit; the commit after it changes only this file and `lessons.md`)
+- `npm run build`: exit 0, `Langium generator finished successfully in 231ms`, no tsc output.
+- `npm run lint`: exit 0, `Checked 393 files in 202ms. No fixes applied.`, `lint-chars: 455 files clean`.
+- `npx vitest run --project process --project default tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26 tests/unit/session`: `Test Files  2 failed | 49 passed (51)`, `Tests  3 failed | 1988 passed (1991)`. The three red tests are the three acceptance cases under Risks, and nothing else. By folder: `tests/acceptance/T21` 1193 of 1196 (`round8.test.ts` 161 of 163, was 26; `round7-verify2.test.ts` 26 of 26, was 12), T19 126 of 126, T06 60 of 60, T26 53 of 53, `tests/unit/session` 556 of 556.
+- **`npm test`: not run. `npm run test:stress`: not run.** The machine had 0.5 GB of memory free at the end of the round; the orchestrator runs both.
+- No process of these runs was left behind: after the last run no `claude.exe` of the worktree's SDK and no Vitest or probe `node` process existed (checked by path and command line).
 
 ### MCPs used
 None. Read `sdk.mjs` (0.3.331: `pluginDelivery`, `pluginsViaInitialize`, `workspaceTrust`) and the JavaScript text inside the bundled `claude.exe` (2.1.331: `isAnthropicOAuthToken`, the skills-folder scan and load, the hooks-file reader, the trust test, the plugin flag names), and ran the CLI offline as the table above says.
