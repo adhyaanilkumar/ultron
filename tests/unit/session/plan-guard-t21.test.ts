@@ -154,11 +154,13 @@ describe("T21 apiKeyHelper", () => {
     expect(m).toContain("apiKeyHelper");
   });
 
-  it("blank and non-string helpers and invalid JSON or missing settings FILES proceed", () => {
+  it("blank and non-string helpers and missing settings FILES proceed; an invalid JSON file is refused (decision 55)", () => {
     const cwd = temp("cwd");
-    writeJson(join(cwd, ".claude", "settings.json"), "{ not json");
     writeJson(join(cwd, ".claude", "settings.local.json"), { apiKeyHelper: 5 });
     expect(err({ cwd })).toBeUndefined();
+    writeJson(join(cwd, ".claude", "settings.json"), "{ not json");
+    expect(err({ cwd })?.message).toContain("settings.json");
+    rmSync(join(cwd, ".claude", "settings.json"));
     expect(err({ cwd, settings: { apiKeyHelper: "  " } })).toBeUndefined();
   });
 
