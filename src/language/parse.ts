@@ -39,7 +39,7 @@ const BOM = String.fromCodePoint(0xfeff);
 
 let services: UltronServices | undefined;
 
-/** Parses a `.vis` file from disk. Never throws on bad syntax: errors come back as diagnostics. */
+/** Parses a `.ult` file from disk. Never throws on bad syntax: errors come back as diagnostics. */
 export async function parse(file: string): Promise<ParseResult> {
   const path = resolve(file);
   const text = await readFile(path, "utf8");
@@ -47,7 +47,7 @@ export async function parse(file: string): Promise<ParseResult> {
 }
 
 /** Parses ultron source text; `path` only names the document. Never throws on bad input. */
-export function parseString(source: string, path = "memory.vis"): ParseResult {
+export function parseString(source: string, path = "memory.ult"): ParseResult {
   const text = source.startsWith(BOM) ? source.slice(BOM.length) : source;
   const end = endPosition(text);
   try {

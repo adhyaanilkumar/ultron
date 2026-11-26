@@ -35,7 +35,7 @@ agent Lone {
 `;
 
 function classes(): Record<string, ClassIR> {
-  const { ast, diagnostics } = parseString(SRC, "u.vis");
+  const { ast, diagnostics } = parseString(SRC, "u.ult");
   expect(diagnostics).toEqual([]);
   const r = compile(ast, { package: "unit" });
   expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);

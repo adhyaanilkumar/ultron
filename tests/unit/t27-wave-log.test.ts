@@ -1,5 +1,5 @@
 // T27 developer unit tests (spec decision 51): the escalation handler's `e` names the escalation it filed,
-// std/sdlc.vis `WaveLog` keeps one wave's record in a `WaveReport` doc, escalators `resolve` a fixed escalation
+// std/sdlc.ult `WaveLog` keeps one wave's record in a `WaveReport` doc, escalators `resolve` a fixed escalation
 // (exit 0 instead of 3), and HumanGate prints a subject doc's `notes`. Offline: fake driver, no sessions.
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -70,10 +70,10 @@ async function cli(root: string, argv: string[], input = "") {
 }
 
 async function runVis(root: string, src: string, input = "") {
-  writeFileSync(join(root, "p.vis"), src, "utf8");
+  writeFileSync(join(root, "p.ult"), src, "utf8");
   return cli(
     root,
-    ["run", "p.vis", "--driver", "fake", "--fixtures", "fx", "--bind", "Escalator=FileEscalator"],
+    ["run", "p.ult", "--driver", "fake", "--fixtures", "fx", "--bind", "Escalator=FileEscalator"],
     input,
   );
 }
@@ -145,7 +145,7 @@ describe("Escalation docs: resolve and open escalations", () => {
     expect(body(readFileSync(r.path, "utf8"))).toBe(body(before));
     expect(isResolved(r)).toBe(true);
     expect(openEscalations([r])).toEqual([]);
-    const l = await loadProject(REPO, join(REPO, "std", "sdlc.vis"));
+    const l = await loadProject(REPO, join(REPO, "std", "sdlc.ult"));
     expect(isValid(l.built?.schemas.docs.Escalation as never, fm)).toBe(true);
   });
 
@@ -157,7 +157,7 @@ describe("Escalation docs: resolve and open escalations", () => {
   });
 });
 
-const LOG_PROGRAM = (resolve: boolean) => `import "std/sdlc.vis"
+const LOG_PROGRAM = (resolve: boolean) => `import "std/sdlc.ult"
 program P() {
   bind Escalator to FileEscalator
   let esc = new Escalator()
@@ -182,7 +182,7 @@ program P() {
 }
 `;
 
-describe("WaveLog (std/sdlc.vis): one wave's record for its gate", () => {
+describe("WaveLog (std/sdlc.ult): one wave's record for its gate", () => {
   it("tracks due tasks, escalations and fixes in a valid WaveReport doc; resolve makes the run exit 0", async () => {
     const root = project();
     const r = await runVis(root, LOG_PROGRAM(true));
@@ -206,7 +206,7 @@ describe("WaveLog (std/sdlc.vis): one wave's record for its gate", () => {
     const notes = fm.notes as string[];
     expect(notes).toHaveLength(2);
     expect(notes[0]).toMatch(/^E1 +T2 +CommandFailed +fixed/);
-    const l = await loadProject(root, join(root, "p.vis"));
+    const l = await loadProject(root, join(root, "p.ult"));
     expect(isValid(l.built?.schemas.docs.WaveReport as never, fm), JSON.stringify(fm)).toBe(true);
     const runId = /^run: (\S+)/m.exec(r.out)?.[1] as string;
     for (const id of ["E1", "E2"]) {
@@ -232,7 +232,7 @@ describe("WaveLog (std/sdlc.vis): one wave's record for its gate", () => {
     const root = project();
     const r = await runVis(
       root,
-      `import "std/sdlc.vis"
+      `import "std/sdlc.ult"
 program P() {
   let log = new WaveLog(wave: ${WAVE}, tasks: "vis://Decomposer/d1/public/tasks.md")
   return log.limit(max: 3)
@@ -249,7 +249,7 @@ program P() {
     const root = project();
     const r = await runVis(
       root,
-      `import "std/sdlc.vis"
+      `import "std/sdlc.ult"
 program P() {
   let log = new WaveLog(wave: ${WAVE}, tasks: "vis://Decomposer/d1/public/tasks.md")
   return log.due(task: "T9")
@@ -264,7 +264,7 @@ program P() {
     const root = project();
     const r = await runVis(
       root,
-      `import "std/sdlc.vis"
+      `import "std/sdlc.ult"
 program P() {
   bind Escalator to FileEscalator
   let esc = new Escalator()

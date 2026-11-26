@@ -4,7 +4,7 @@
     {
       "id": "ultron",
       "grammar": "src/language/ultron.langium",
-      "fileExtensions": [".vis"]
+      "fileExtensions": [".ult"]
     }
   ],
   "out": "src/language/generated",

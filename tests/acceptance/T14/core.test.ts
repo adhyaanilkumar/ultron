@@ -1,5 +1,5 @@
-// T14 acceptance: std/core.vis parses, compiles, and its types give the expected JSON Schemas (spec 3.3, 3.5,
-// 4 Gates row, 5.1 std/). Tester-written (round 0), red first: std/core.vis does not exist yet.
+// T14 acceptance: std/core.ult parses, compiles, and its types give the expected JSON Schemas (spec 3.3, 3.5,
+// 4 Gates row, 5.1 std/). Tester-written (round 0), red first: std/core.ult does not exist yet.
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -11,8 +11,8 @@ import { CORE_PATH, cleanup, compileOk, REPO, readCore, readDoc, tempRoot, valid
 
 const core = () => compileOk(readCore());
 
-describe("T14 std/core.vis exists, parses and compiles (spec 5.1, 5.6, 6.2 Parser row)", () => {
-  it("std/core.vis exists at the repo root's std/ folder", () => {
+describe("T14 std/core.ult exists, parses and compiles (spec 5.1, 5.6, 6.2 Parser row)", () => {
+  it("std/core.ult exists at the repo root's std/ folder", () => {
     expect(existsSync(CORE_PATH), `${CORE_PATH} is missing`).toBe(true);
   });
 
@@ -31,8 +31,8 @@ describe("T14 std/core.vis exists, parses and compiles (spec 5.1, 5.6, 6.2 Parse
     expect(scanText(readFileSync(CORE_PATH, "utf8"))).toEqual([]);
   });
 
-  it("replaces the T05/T09 std stub: core.vis + examples/reviewers.vis compiles with zero errors", () => {
-    const rev = readFileSync(join(REPO, "examples", "reviewers.vis"), "utf8");
+  it("replaces the T05/T09 std stub: core.ult + examples/reviewers.ult compiles with zero errors", () => {
+    const rev = readFileSync(join(REPO, "examples", "reviewers.ult"), "utf8");
     const c = compileOk(`${readCore()}\n${rev}`);
     expect(Object.keys(c.result.contracts)).toEqual(expect.arrayContaining(["StyleCritic", "CriticGate"]));
   });
@@ -81,7 +81,7 @@ describe("T14 core types -> JSON Schema (spec 3.3, 4 Gates row)", () => {
     for (const v of values) expect([...ERROR_KINDS, "WriteConflict"]).toContain(v);
   });
 
-  it("Doc is a doc type, so `ref<Doc>` resolves (reviewers.vis and sdlc.vis use it)", () => {
+  it("Doc is a doc type, so `ref<Doc>` resolves (reviewers.ult and sdlc.ult use it)", () => {
     expect(core().schemas.docs.Doc).toBeDefined();
   });
 

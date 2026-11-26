@@ -1,5 +1,5 @@
 // expect: access-denied @o.notes
-import "../check/pkg/a/owner.vis"
+import "../check/pkg/a/owner.ult"
 
 program P() {
   let o = new Owner()

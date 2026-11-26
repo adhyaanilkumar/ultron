@@ -13,7 +13,7 @@ import { newObject, type ObjectRef } from "../../src/runtime/objects.js";
 import type { SessionRunner } from "../../src/session/index.js";
 import { EXIT_PAUSED, GatePaused, registerGates } from "../../src/std/natives.js";
 
-const CORE = readFileSync(join(import.meta.dirname, "..", "..", "std", "core.vis"), "utf8");
+const CORE = readFileSync(join(import.meta.dirname, "..", "..", "std", "core.ult"), "utf8");
 const USER = `
 doc Note {
   title?: text
@@ -48,7 +48,7 @@ function sink(): Writable & { text(): string } {
 }
 
 async function setup(input: NodeJS.ReadableStream, signal?: AbortSignal) {
-  const { ast } = parseString(`${CORE}\n${USER}`, "m.vis");
+  const { ast } = parseString(`${CORE}\n${USER}`, "m.ult");
   const result = compile(ast, { package: "app" });
   const classes: Record<string, ClassIR> = {};
   for (const c of result.classes) classes[c.name] = c;

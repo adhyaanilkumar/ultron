@@ -1,4 +1,4 @@
-// std/core.vis: the ultron standard library types and classes the runtime itself uses (spec 3.3, 4, 5.1).
+// std/core.ult: the ultron standard library types and classes the runtime itself uses (spec 3.3, 4, 5.1).
 // Implicitly imported by every module. Native methods are implemented in src/std/natives.ts.
 
 /// A gate's answer.
@@ -72,7 +72,7 @@ interface Gate {
 
 /// Asks a person on the terminal: prints the subject and question, reads the verdict and comment on stdin,
 /// and writes a Decision doc. Quitting pauses the run (exit 75); `ultron resume` asks again. When the subject
-/// doc's frontmatter has `notes` (a text list, such as std/sdlc.vis `WaveReport`), each note is printed on its
+/// doc's frontmatter has `notes` (a text list, such as std/sdlc.ult `WaveReport`), each note is printed on its
 /// own line under the question (at most 50).
 agent HumanGate implements Gate {
   constructor(name?: text)

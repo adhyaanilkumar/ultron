@@ -1,4 +1,4 @@
-// T16 round 2 developer unit tests: separate modules (std/core.vis, imports, the user's file) and the escaped
+// T16 round 2 developer unit tests: separate modules (std/core.ult, imports, the user's file) and the escaped
 // `result:` line.
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -31,8 +31,8 @@ const BS = cp(0x5c);
 
 describe("compileModules", () => {
   it("compiles several modules as one; the last module's package and file name the build", () => {
-    const lib = parseString("type T {\n  a: text\n}\n", "lib.vis").ast;
-    const main = parseString("package demo\nprogram P(t: T) {\n  return t\n}\n", "main.vis").ast;
+    const lib = parseString("type T {\n  a: text\n}\n", "lib.ult").ast;
+    const main = parseString("package demo\nprogram P(t: T) {\n  return t\n}\n", "main.ult").ast;
     const r = compileModules([lib, main]);
     expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);
     expect(r.program?.name).toBe("P");
@@ -43,7 +43,7 @@ describe("compileModules", () => {
 describe("loadProject with separate modules", () => {
   it("a `package` first line is valid, and the checker still sees only the user's module", async () => {
     const root = tmp();
-    const file = write(root, "pkg.vis", "package demo\n\nprogram E(x: text) {\n  return x\n}\n");
+    const file = write(root, "pkg.ult", "package demo\n\nprogram E(x: text) {\n  return x\n}\n");
     let names: string[] = [];
     const p = await loadProject(root, file, (ast) => {
       names = ast.decls.map((d) => d.name);
@@ -57,13 +57,13 @@ describe("loadProject with separate modules", () => {
 
   it("imports resolve relative to the importing file, recursively; a diamond loads once", async () => {
     const root = tmp();
-    write(root, "lib/base.vis", "type Base {\n  a: text\n}\n");
-    write(root, "lib/mid.vis", 'import "base.vis"\ntype Mid {\n  b: Base\n}\n');
-    write(root, "lib/other.vis", 'import "./base.vis"\nenum Colour { red, blue }\n');
+    write(root, "lib/base.ult", "type Base {\n  a: text\n}\n");
+    write(root, "lib/mid.ult", 'import "base.ult"\ntype Mid {\n  b: Base\n}\n');
+    write(root, "lib/other.ult", 'import "./base.ult"\nenum Colour { red, blue }\n');
     const file = write(
       root,
-      "app.vis",
-      'import "lib/mid.vis"\nimport "lib/other.vis"\nprogram A(m: Mid) {\n  return m\n}\n',
+      "app.ult",
+      'import "lib/mid.ult"\nimport "lib/other.ult"\nprogram A(m: Mid) {\n  return m\n}\n',
     );
     const p = await loadProject(root, file);
     expect(p.errors).toEqual([]);
@@ -73,29 +73,29 @@ describe("loadProject with separate modules", () => {
 
   it("a parse error in an imported file names that file and its own line", async () => {
     const root = tmp();
-    const lib = write(root, "lib.vis", "type T {\n  a: text;\n}\n");
-    const file = write(root, "app.vis", 'import "lib.vis"\nprogram A() {\n  return 1\n}\n');
+    const lib = write(root, "lib.ult", "type T {\n  a: text;\n}\n");
+    const file = write(root, "app.ult", 'import "lib.ult"\nprogram A() {\n  return 1\n}\n');
     const p = await loadProject(root, file);
     expect(p.errors.join("\n")).toContain(`${lib}:2:`);
   });
 
   it("refuses an import cycle, a missing import and one outside the project root", async () => {
     const root = tmp();
-    write(root, "a.vis", 'import "b.vis"\ntype A {\n  x: text\n}\n');
-    write(root, "b.vis", 'import "a.vis"\ntype B {\n  y: text\n}\n');
-    const cyc = write(root, "main.vis", 'import "a.vis"\nprogram M() {\n  return 1\n}\n');
+    write(root, "a.ult", 'import "b.ult"\ntype A {\n  x: text\n}\n');
+    write(root, "b.ult", 'import "a.ult"\ntype B {\n  y: text\n}\n');
+    const cyc = write(root, "main.ult", 'import "a.ult"\nprogram M() {\n  return 1\n}\n');
     expect((await loadProject(root, cyc)).errors.join("\n")).toContain("import-cycle");
-    const miss = write(root, "miss.vis", 'import "nope.vis"\nprogram M() {\n  return 1\n}\n');
-    expect((await loadProject(root, miss)).errors.join("\n")).toContain("nope.vis");
+    const miss = write(root, "miss.ult", 'import "nope.ult"\nprogram M() {\n  return 1\n}\n');
+    expect((await loadProject(root, miss)).errors.join("\n")).toContain("nope.ult");
     const outside = tmp();
-    write(outside, "x.vis", "type X {\n  x: text\n}\n");
+    write(outside, "x.ult", "type X {\n  x: text\n}\n");
     const out = write(
       root,
-      "out.vis",
-      `import "${join(outside, "x.vis").split(BS).join("/")}"\nprogram M() {\n  return 1\n}\n`,
+      "out.ult",
+      `import "${join(outside, "x.ult").split(BS).join("/")}"\nprogram M() {\n  return 1\n}\n`,
     );
     expect((await loadProject(root, out)).errors.join("\n")).toContain("import-outside-root");
-    const up = write(root, "up.vis", 'import "../x.vis"\nprogram M() {\n  return 1\n}\n');
+    const up = write(root, "up.ult", 'import "../x.ult"\nprogram M() {\n  return 1\n}\n');
     expect((await loadProject(root, up)).errors.join("\n")).toContain("import-outside-root");
   });
 });

@@ -12,7 +12,7 @@ type Diag = { severity: string; message: string; line: number; column: number };
 const tmp = mkdtempSync(join(tmpdir(), "ultron t02 limits "));
 let n = 0;
 async function parseText(src: string) {
-  const file = join(tmp, `case ${n++}.vis`);
+  const file = join(tmp, `case ${n++}.ult`);
   writeFileSync(file, src, "utf8");
   return (await parse(file)) as unknown as { diagnostics: Diag[] };
 }

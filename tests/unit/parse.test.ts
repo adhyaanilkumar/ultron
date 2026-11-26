@@ -10,7 +10,7 @@ type Node = { $type?: string; [k: string]: unknown };
 const dir = mkdtempSync(join(tmpdir(), "ultron unit "));
 let n = 0;
 async function parseText(src: string) {
-  const file = join(dir, `u${n++}.vis`);
+  const file = join(dir, `u${n++}.ult`);
   writeFileSync(file, src, "utf8");
   return parse(file);
 }

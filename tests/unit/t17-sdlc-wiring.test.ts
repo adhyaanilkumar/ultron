@@ -93,7 +93,7 @@ const WRITE: Record<string, FakeStep[][]> = {
 
 function project(): string {
   const root = tmp();
-  writeFileSync(join(root, "gated.vis"), GATED, "utf8");
+  writeFileSync(join(root, "gated.ult"), GATED, "utf8");
   const fx = join(root, "fx");
   mkdirSync(fx);
   for (const [k, v] of Object.entries(WRITE)) writeFileSync(join(fx, `${k}.json`), JSON.stringify(v), "utf8");
@@ -125,7 +125,7 @@ const runIdOf = (s: string) => /^run: (\S+)/m.exec(s)?.[1];
 describe("startRun prepare hook", () => {
   it("is called once with the new run dir before the program runs; resumeRun never calls it", async () => {
     const root = project();
-    const l = await loadProject(root, join(root, "gated.vis"));
+    const l = await loadProject(root, join(root, "gated.ult"));
     const b = l.built;
     if (!b?.program) throw new Error(l.errors.join("\n"));
     const seen: string[] = [];
@@ -168,11 +168,11 @@ describe("startRun prepare hook", () => {
 describe("CLI run and resume through the T12 journal", () => {
   it("`ultron run` writes journal.jsonl and cli.json in .ultron/runs/<runId>/ and exits 0", async () => {
     const root = project();
-    const r = await cli(root, ["run", "gated.vis", "--driver", "fake", "--fixtures", "fx", "--bind", "Gate=AutoGate"]);
+    const r = await cli(root, ["run", "gated.ult", "--driver", "fake", "--fixtures", "fx", "--bind", "Gate=AutoGate"]);
     expect(r.code, r.out + r.err).toBe(0);
     const id = runIdOf(r.out) as string;
     const runDir = join(root, ".ultron", "runs", id);
-    expect(JSON.parse(readFileSync(join(runDir, "cli.json"), "utf8")).file).toBe(join(root, "gated.vis"));
+    expect(JSON.parse(readFileSync(join(runDir, "cli.json"), "utf8")).file).toBe(join(root, "gated.ult"));
     const es = readJournal(runDir);
     expect(es.map((e) => e.kind)).toEqual(["new", "new", "call", "native"]);
     expect(es[3]?.question).toMatch(/@\[\]$/);
@@ -181,7 +181,7 @@ describe("CLI run and resume through the T12 journal", () => {
 
   it("a HumanGate quit pauses (75); `ultron resume` replays the journal, asks again and exits 0", async () => {
     const root = project();
-    const first = await cli(root, ["run", "gated.vis", "--driver", "fake", "--fixtures", "fx"], "quit\n");
+    const first = await cli(root, ["run", "gated.ult", "--driver", "fake", "--fixtures", "fx"], "quit\n");
     expect(first.code, first.out + first.err).toBe(75);
     const id = runIdOf(first.out) as string;
     expect(first.out).toContain(`ultron resume ${id}`);
@@ -204,7 +204,7 @@ describe("CLI run and resume through the T12 journal", () => {
     mkdirSync(join(root, "none"));
     const r = await cli(root, [
       "run",
-      "gated.vis",
+      "gated.ult",
       "--driver",
       "fake",
       "--fixtures",
@@ -220,20 +220,20 @@ describe("CLI run and resume through the T12 journal", () => {
 });
 
 describe("imports fall back to the project root (decision 49)", () => {
-  it('`import "std/x.vis"` from a sub folder finds <root>/std/x.vis; a file next to the importer wins', async () => {
+  it('`import "std/x.ult"` from a sub folder finds <root>/std/x.ult; a file next to the importer wins', async () => {
     const root = tmp();
     mkdirSync(join(root, "std"));
     mkdirSync(join(root, "app", "std"), { recursive: true });
-    writeFileSync(join(root, "std", "x.vis"), "type FromRoot {\n  a: text\n}\n", "utf8");
-    writeFileSync(join(root, "app", "main.vis"), 'import "std/x.vis"\nprogram M() {\n  return 1\n}\n', "utf8");
-    const a = await loadProject(root, join(root, "app", "main.vis"));
+    writeFileSync(join(root, "std", "x.ult"), "type FromRoot {\n  a: text\n}\n", "utf8");
+    writeFileSync(join(root, "app", "main.ult"), 'import "std/x.ult"\nprogram M() {\n  return 1\n}\n', "utf8");
+    const a = await loadProject(root, join(root, "app", "main.ult"));
     expect(a.errors).toEqual([]);
     expect(a.built?.schemas.types.FromRoot).toBeDefined();
-    writeFileSync(join(root, "app", "std", "x.vis"), "type FromApp {\n  a: text\n}\n", "utf8");
-    const b = await loadProject(root, join(root, "app", "main.vis"));
+    writeFileSync(join(root, "app", "std", "x.ult"), "type FromApp {\n  a: text\n}\n", "utf8");
+    const b = await loadProject(root, join(root, "app", "main.ult"));
     expect(b.built?.schemas.types.FromApp).toBeDefined();
     expect(b.built?.schemas.types.FromRoot).toBeUndefined();
-    writeFileSync(join(root, "app", "main.vis"), 'import "std/none.vis"\nprogram M() {\n  return 1\n}\n', "utf8");
-    expect((await loadProject(root, join(root, "app", "main.vis"))).errors.join("\n")).toMatch(/import-missing/);
+    writeFileSync(join(root, "app", "main.ult"), 'import "std/none.ult"\nprogram M() {\n  return 1\n}\n', "utf8");
+    expect((await loadProject(root, join(root, "app", "main.ult"))).errors.join("\n")).toMatch(/import-missing/);
   });
 });

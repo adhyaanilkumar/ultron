@@ -116,7 +116,7 @@ describe("T16 main: the driver choice", () => {
     "without --driver, the SDK-driver factory builds the driver (allowApiKey false) and every session goes to it",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const d = helloDriver();
       const r = await main(["run", file, "--arg", "file=file:///doc.md"], { deps: { sdkDriver: () => d } });
       expect(r.code, show(r)).toBe(0);
@@ -131,7 +131,7 @@ describe("T16 main: the driver choice", () => {
     "with --driver fake --fixtures, the SDK-driver factory is never called",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const fx = proj.fixtures("fx", HELLO_FIXTURES);
       const r = await main(["run", file, "--arg", "file=file:///doc.md", "--driver", "fake", "--fixtures", fx]);
       expect(r.code, show(r)).toBe(0);
@@ -145,7 +145,7 @@ describe("T16 main: the driver choice", () => {
     "check and build never build a driver",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       expect((await main(["check", file])).sdkCalls).toEqual([]);
       expect((await main(["build", file])).sdkCalls).toEqual([]);
     },
@@ -159,7 +159,7 @@ describe("T16 main: --allow-api-key reaches the plan check", () => {
     async () => {
       const proj = project();
       vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-t16-not-real");
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const d = helloDriver();
       const r = await main(["run", file, "--arg", "file=file:///doc.md"], { deps: { sdkDriver: () => d } });
       expect(r.code, show(r)).toBe(1);
@@ -174,7 +174,7 @@ describe("T16 main: --allow-api-key reaches the plan check", () => {
     async () => {
       const proj = project();
       vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-t16-not-real");
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const d = helloDriver();
       const r = await main(["run", file, "--arg", "file=file:///doc.md", "--allow-api-key"], {
         deps: { sdkDriver: () => d },
@@ -193,7 +193,7 @@ describe("T16 main: --bind reaches the interpreter", () => {
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
-      const file = proj.write("reviewers.vis", reviewersSource(LENIENT));
+      const file = proj.write("reviewers.ult", reviewersSource(LENIENT));
       const d = new RecordingDriver({
         "LenientCritic.init": [finish()],
         "LenientCritic.review": [finish({ verdict: "approve", comment: "fine" })],
@@ -216,7 +216,7 @@ describe("T16 main: agent commands: run through T23's runCommand (integration-w6
     async () => {
       const proj = project();
       proj.write("mark.cjs", MARK_SCRIPT);
-      const file = proj.write("cmd.vis", COMMANDS);
+      const file = proj.write("cmd.ult", COMMANDS);
       const seen: string[] = [];
       const d = new RecordingDriver({ "Runner.go": [runsCommand("mark", seen)] });
       const r = await main(["run", file], { deps: { sdkDriver: () => d } });
@@ -234,7 +234,7 @@ describe("T16 main: --max-steps / --max-depth reach T11's limits (decision 40)",
     "--max-steps 5 stops a 30-step loop with exit 1 and LimitExceeded; no flag lets it finish",
     async () => {
       const proj = project();
-      const file = proj.write("thirty.vis", LOOP_30);
+      const file = proj.write("thirty.ult", LOOP_30);
       expect((await main(["run", file])).code).toBe(0);
       const r = await main(["run", file, "--max-steps", "5"]);
       expect(r.code, show(r)).toBe(1);
@@ -247,7 +247,7 @@ describe("T16 main: --max-steps / --max-depth reach T11's limits (decision 40)",
     "--max-depth 3 stops six nested calls; --max-depth 50 lets them finish",
     async () => {
       const proj = project();
-      const file = proj.write("deep.vis", DEPTH_6);
+      const file = proj.write("deep.ult", DEPTH_6);
       const r = await main(["run", file, "--max-depth", "3"]);
       expect(r.code, show(r)).toBe(1);
       expect(r.err).toContain("LimitExceeded");
@@ -260,7 +260,7 @@ describe("T16 main: --max-steps / --max-depth reach T11's limits (decision 40)",
     "zero, negative and non-numeric values exit 2 before anything runs",
     async () => {
       const proj = project();
-      const file = proj.write("thirty.vis", LOOP_30);
+      const file = proj.write("thirty.ult", LOOP_30);
       for (const v of ["0", "-3", "x", "2.5"]) {
         expect((await main(["run", file, "--max-steps", v])).code, v).toBe(2);
         expect((await main(["run", file, "--max-depth", v])).code, v).toBe(2);
@@ -285,9 +285,9 @@ describe("T16 main: the checker hook for T03", () => {
     "check calls deps.check with the parsed module and the absolute file; its error exits 2 and is printed",
     async () => {
       const proj = project();
-      const file = proj.write("sub dir/hello.vis", helloSource());
+      const file = proj.write("sub dir/hello.ult", helloSource());
       const calls: { ast: unknown; file: string }[] = [];
-      const r = await main(["check", "sub dir/hello.vis"], {
+      const r = await main(["check", "sub dir/hello.ult"], {
         deps: {
           check: (ast, f) => {
             calls.push({ ast, file: f });
@@ -304,7 +304,7 @@ describe("T16 main: the checker hook for T03", () => {
       const all = `${r.out}${r.err}`;
       expect(all).toContain("unknown-name");
       expect(all).toContain("No such name Foo.");
-      expect(all).toMatch(/hello\.vis:3:7: error: /);
+      expect(all).toMatch(/hello\.ult:3:7: error: /);
     },
     T,
   );
@@ -313,7 +313,7 @@ describe("T16 main: the checker hook for T03", () => {
     "a warning is printed but check exits 0",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const r = await main(["check", file], { deps: { check: () => [WARN] } });
       expect(r.code, show(r)).toBe(0);
       expect(`${r.out}${r.err}`).toContain("Consider a shorter name.");
@@ -325,7 +325,7 @@ describe("T16 main: the checker hook for T03", () => {
     "a checker error also stops build (no program.json) and run (no driver, no run dir)",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const b = await main(["build", file], { deps: { check: () => [ERR] } });
       expect(b.code, show(b)).toBe(2);
       expect(existsSync(join(proj.root, ".ultron", "build", "program.json"))).toBe(false);
@@ -345,8 +345,8 @@ describe("T16 main: the checker hook for T03", () => {
     async () => {
       const proj = project();
       const semi = proj.write(
-        "semi.vis",
-        readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.vis"), "utf8"),
+        "semi.ult",
+        readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.ult"), "utf8"),
       );
       let called = 0;
       const r = await main(["check", semi], {
@@ -359,7 +359,7 @@ describe("T16 main: the checker hook for T03", () => {
       });
       expect(r.code).toBe(2);
       expect(called).toBe(0);
-      const two = proj.write("two.vis", TWO_PROGRAMS);
+      const two = proj.write("two.ult", TWO_PROGRAMS);
       expect((await main(["check", two])).code).toBe(2);
     },
     T,
@@ -370,7 +370,7 @@ describe("T16 main: ultron resume calls the injected T12 resume", () => {
   /** A real paused run (HumanGate at EOF) so the run dir is whatever `ultron run` writes. */
   async function pausedRun(proj: Project): Promise<string> {
     writeDoc(proj.root, DOC_REF);
-    const file = proj.write("gated.vis", GATED);
+    const file = proj.write("gated.ult", GATED);
     const r = await main(["run", file, "--arg", `doc=${DOC_REF}`]);
     expect(r.code, show(r)).toBe(75);
     const id = runIdOf(r.out);
@@ -467,10 +467,10 @@ describe("T16 main: plain text even on a TTY", () => {
     "isTTY streams and FORCE_COLOR still get no ANSI or control characters",
     async () => {
       const proj = project();
-      const file = proj.write("hello.vis", helloSource());
+      const file = proj.write("hello.ult", helloSource());
       const semi = proj.write(
-        "semi.vis",
-        readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.vis"), "utf8"),
+        "semi.ult",
+        readFileSync(join(REPO, "tests", "fixtures", "bad", "syntax-semicolon.ult"), "utf8"),
       );
       const env = { FORCE_COLOR: "3", TERM: "xterm-256color" };
       const d = helloDriver();

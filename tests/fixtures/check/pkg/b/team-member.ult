@@ -1,6 +1,6 @@
-// Explicit package `team` in another directory: same package as c/team-owner.vis, so protected is readable.
+// Explicit package `team` in another directory: same package as c/team-owner.ult, so protected is readable.
 package team
-import "../c/team-owner.vis"
+import "../c/team-owner.ult"
 
 program P() {
   let o = new TeamOwner()

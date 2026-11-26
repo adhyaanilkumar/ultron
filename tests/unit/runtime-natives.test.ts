@@ -15,7 +15,7 @@ agent N {
 }
 agent M extends N { }
 `,
-  "n.vis",
+  "n.ult",
 );
 const classes = Object.fromEntries(compile(ast, { package: "unit" }).classes.map((c) => [c.name, c]));
 const N = classes.N as ClassIR;

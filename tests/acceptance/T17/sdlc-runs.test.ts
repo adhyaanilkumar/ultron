@@ -86,7 +86,7 @@ function taskPaths(root: string, es: readonly JournalEntry[]): Map<string, Set<s
 
 // ------------------------------------------------------------------ the pass run
 
-describe("T17 pass run: `ultron run examples/sdlc/sdlc.vis ... --fixtures examples/sdlc/fixtures/pass` (6.2 SDLC e2e)", () => {
+describe("T17 pass run: `ultron run examples/sdlc/sdlc.ult ... --fixtures examples/sdlc/fixtures/pass` (6.2 SDLC e2e)", () => {
   let run: Ran | undefined;
   beforeAll(async () => {
     run = await runWith(FIXTURES.pass);

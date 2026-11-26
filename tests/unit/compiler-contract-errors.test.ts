@@ -17,7 +17,7 @@ agent A {
 `;
 
 function errors(workspace: string, tools: string) {
-  const { ast } = parseString(src(workspace, tools), "a.vis");
+  const { ast } = parseString(src(workspace, tools), "a.ult");
   const r = compile(ast, { package: "unit" });
   const m = r.contracts.A?.methods;
   return { go: m?.go?.errors ?? [], n: m?.n?.errors ?? [] };

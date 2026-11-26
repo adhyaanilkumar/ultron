@@ -16,7 +16,7 @@ const byPosition = (a: Diagnostic, b: Diagnostic) =>
   (a.file ?? "").localeCompare(b.file ?? "") || a.line - b.line || a.column - b.column;
 
 /**
- * Checks a parsed module. Synchronous; reads the files it imports (and the prelude `<stdDir>/core.vis`).
+ * Checks a parsed module. Synchronous; reads the files it imports (and the prelude `<stdDir>/core.ult`).
  * Never throws: an internal failure comes back as one `internal` diagnostic.
  */
 export function check(ast: unknown, options: CheckOptions = {}): Diagnostic[] {

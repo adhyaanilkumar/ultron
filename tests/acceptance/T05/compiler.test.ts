@@ -87,7 +87,7 @@ agent GrandChild extends Child {
 }
 `;
 
-describe("T05 reviewers.vis compiles", () => {
+describe("T05 reviewers.ult compiles", () => {
   it("compiles with no error diagnostics and one ClassIR per agent", () => {
     expect(errorsOf(reviewers), JSON.stringify(reviewers.diagnostics)).toEqual([]);
     expect(reviewers.classes.map((c) => c.name)).toEqual(["Critic", "StyleCritic", "CriticGate"]);
@@ -101,8 +101,8 @@ describe("T05 reviewers.vis compiles", () => {
     expect(reviewers.cards).toMatchSnapshot("cards");
   });
 
-  it("hello.vis compiles too (no std needed)", () => {
-    const hello = api.compile(parseOk(readFileSync(join(REPO, "examples", "hello.vis"), "utf8")));
+  it("hello.ult compiles too (no std needed)", () => {
+    const hello = api.compile(parseOk(readFileSync(join(REPO, "examples", "hello.ult"), "utf8")));
     expect(errorsOf(hello), JSON.stringify(hello.diagnostics)).toEqual([]);
     const s = cls(hello, "Summarizer");
     expect(s.tools).toEqual(["Read"]);
@@ -382,8 +382,8 @@ describe("T05 writeBuild", () => {
     const a = tempDir("run a");
     const b = tempDir("run b with spaces");
     const source = reviewersSource();
-    await api.writeBuild(a, api.compile(parseOk(source, join(a, "reviewers.vis"))));
-    await api.writeBuild(b, api.compile(parseOk(source, join(b, "other name.vis"))));
+    await api.writeBuild(a, api.compile(parseOk(source, join(a, "reviewers.ult"))));
+    await api.writeBuild(b, api.compile(parseOk(source, join(b, "other name.ult"))));
     const filesA = listFiles(join(a, ".ultron", "build"));
     const filesB = listFiles(join(b, ".ultron", "build"));
     expect(filesA.map((f) => relative(a, f))).toEqual(filesB.map((f) => relative(b, f)));

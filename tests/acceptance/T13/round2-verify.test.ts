@@ -24,7 +24,7 @@ const h = new Harness();
 afterEach(() => h.cleanup());
 
 function errorsOf(source: string, cls: string, method = "m"): string[] {
-  const { ast, diagnostics } = parseString(`${CORE}\n${source}`, "r2.vis");
+  const { ast, diagnostics } = parseString(`${CORE}\n${source}`, "r2.ult");
   expect(diagnostics).toEqual([]);
   const r = compile(ast, { package: "r2" });
   expect(r.diagnostics.filter((d) => d.severity === "error")).toEqual([]);

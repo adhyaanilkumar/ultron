@@ -19,7 +19,7 @@ import { LOCK_GRACE_MS, lockIsStale, newObject, ObjectError, type ObjectRef } fr
 import type { SessionCall, SessionRunner } from "../../src/session/index.js";
 
 function one(source: string): ClassIR {
-  const { ast, diagnostics } = parseString(source, "locks.vis");
+  const { ast, diagnostics } = parseString(source, "locks.ult");
   expect(diagnostics).toEqual([]);
   const c = compile(ast, { package: "unit" }).classes[0];
   if (!c) throw new Error("no class");

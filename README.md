@@ -1,6 +1,6 @@
 # ultron
 
-**ultron** is a programming language for agents. Source files end in `.vis`, and `ultron run app.vis` runs a program. ultron applies object-oriented ideas to LLM agents: an agent is a class, a running agent is an object, and a call to it is a typed method call. A pipeline (plan, design, build, test) is not hard-coded in the tool. It is a program you write, so stages can be composed and swapped. ultron is a thin layer on Claude Code and the Claude Agent SDK. It is not a new model runtime.
+**ultron** is a programming language for agents. Source files end in `.ult`, and `ultron run app.ult` runs a program. ultron applies object-oriented ideas to LLM agents: an agent is a class, a running agent is an object, and a call to it is a typed method call. A pipeline (plan, design, build, test) is not hard-coded in the tool. It is a program you write, so stages can be composed and swapped. ultron is a thin layer on Claude Code and the Claude Agent SDK. It is not a new model runtime.
 
 ## Status
 
@@ -15,7 +15,7 @@ The language was called Vision until 2026-11-27; the name is now ultron (owner d
 
 ## A first example
 
-This is `examples/hello.vis`, whole:
+This is `examples/hello.ult`, whole:
 
 ```text
 enum Tone { plain, formal }
@@ -65,21 +65,21 @@ You need:
 ```sh
 npm install
 npm run build
-node dist/cli/bin.js check examples/hello.vis
+node dist/cli/bin.js check examples/hello.ult
 ```
 
-`check` starts no session. It prints `ok: <path>` and exits 0. The package also declares an `ultron` bin, so after `npm link` the same command is `ultron check examples/hello.vis`. The rest of this file writes `ultron`.
+`check` starts no session. It prints `ok: <path>` and exits 0. The package also declares an `ultron` bin, so after `npm link` the same command is `ultron check examples/hello.ult`. The rest of this file writes `ultron`.
 
 A live run starts real Claude sessions and uses your plan's limits:
 
 ```sh
-ultron run examples/hello.vis --arg file=file:///path/to/notes.md
+ultron run examples/hello.ult --arg file=file:///path/to/notes.md
 ```
 
 An offline run uses the **fake agent**: a driver that replays recorded steps from fixture files instead of calling a model. The tool calls in a fixture still go through the real guards. The repo ships fixtures for the SDLC example only:
 
 ```sh
-ultron run examples/sdlc/sdlc.vis --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator
+ultron run examples/sdlc/sdlc.ult --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator
 ```
 
 It prints a `run: <runId>` line, then `result: "vis://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (both gitignored), and this example also writes new files into `examples/sdlc/toy-repo`, so run it in a copy or clean up afterwards.
@@ -88,9 +88,9 @@ It prints a `run: <runId>` line, then `result: "vis://Decomposer/<id>/public/tas
 
 | Command | Does |
 |---|---|
-| `ultron check <file.vis>` | Parse and compile, print diagnostics |
-| `ultron build <file.vis>` | The same, then write `.ultron/build/` |
-| `ultron run <file.vis> [flags]` | Build and run the file's `program` |
+| `ultron check <file.ult>` | Parse and compile, print diagnostics |
+| `ultron build <file.ult>` | The same, then write `.ultron/build/` |
+| `ultron run <file.ult> [flags]` | Build and run the file's `program` |
 | `ultron resume <runId> [flags]` | Replay a run's journal and continue it. Takes the run flags except `--arg` |
 | `ultron objects` | List objects as `<Class> <id> <sessionId>` |
 
@@ -160,7 +160,7 @@ type Decision {
 }
 ```
 
-`Decision`, `Verdict`, `Doc`, `Escalation` and the gate and escalator classes are in `std/core.vis`, which every file imports implicitly. The SDLC docs (`Intent`, `Spec`, `TaskList`, `Plan`) are library code in `std/sdlc.vis`: `import "std/sdlc.vis"`.
+`Decision`, `Verdict`, `Doc`, `Escalation` and the gate and escalator classes are in `std/core.ult`, which every file imports implicitly. The SDLC docs (`Intent`, `Spec`, `TaskList`, `Plan`) are library code in `std/sdlc.ult`: `import "std/sdlc.ult"`.
 
 ### Access modifiers
 
@@ -258,7 +258,7 @@ fn gated(stage: Revisable, out: ref<Doc>, by: Gate) -> ref<Doc> {
 
 - `HumanGate` asks on the terminal and reads the verdict and a comment. Typing `quit` pauses the run with exit 75, and `ultron resume <runId>` asks again.
 - `AutoGate` approves when the document fits its type, and answers `changes` with the errors otherwise.
-- Any agent that implements `Gate` is a gate, so a model can review too (`CriticGate` in `examples/reviewers.vis`).
+- Any agent that implements `Gate` is a gate, so a model can review too (`CriticGate` in `examples/reviewers.ult`).
 
 ### Error handling
 
@@ -274,14 +274,14 @@ try (rounds: 3) {
 ```
 
 - `FileEscalator` only writes the doc. `JiraEscalator` also files a Jira issue, logging in with `JIRA_EMAIL` and `JIRA_API_TOKEN` from the environment.
-- Error kinds are the `ErrorKind` enum in `std/core.vis`: `ContractViolation`, `MaxTurns`, `Budget`, `ApiError`, `UsageLimit`, `Stalled`, `GuardViolation`, `Rejected`, `CommandFailed`, `Raised`, `WriteConflict`.
+- Error kinds are the `ErrorKind` enum in `std/core.ult`: `ContractViolation`, `MaxTurns`, `Budget`, `ApiError`, `UsageLimit`, `Stalled`, `GuardViolation`, `Rejected`, `CommandFailed`, `Raised`, `WriteConflict`.
 - A program can `raise Rejected(...)`, `raise CommandFailed(...)` or `raise Raised(...)`.
 
 ## OOP to agents
 
 | OOP | ultron | Enforced by |
 |---|---|---|
-| Class | `agent` in a `.vis` file, compiled to `.ultron/build/` | compiler, tool allowlist |
+| Class | `agent` in a `.ult` file, compiled to `.ultron/build/` | compiler, tool allowlist |
 | Object | Folder `.agents/<Class>/<id>/` plus one SDK session. A method call resumes it | runtime |
 | Constructor | Arguments checked against a schema, then folders and state files created, then the constructor prompt | runtime |
 | State | Files, including docs with typed frontmatter | hook checks each write |
@@ -300,7 +300,7 @@ Not in V0:
 
 - A design-pattern library (Factory, Strategy, Decorator and others).
 - Relationships between objects (`has:` references). An agent never owns another agent; composition was dropped from the language.
-- Methods written as code in a `.vis` file.
+- Methods written as code in a `.ult` file.
 - Wiring of `skills`, `mcps` and `hooks` to sessions.
 - Bash for agents (`trusted` classes).
 - A gate UI, an eval harness, deploy and maintain stages, a marketplace, editor support.
@@ -346,8 +346,8 @@ Repo layout:
 | `src/guard/` | Tool allowlist, path guard, doc validator, write claims |
 | `src/escalation/`, `src/std/` | Escalation docs and Jira; native code for the standard library |
 | `src/cli/` | The `ultron` command |
-| `std/` | The standard library in ultron: `core.vis`, `sdlc.vis` |
-| `examples/` | `hello.vis`, `reviewers.vis`, and `sdlc/` (program, toy repo, fixtures) |
+| `std/` | The standard library in ultron: `core.ult`, `sdlc.ult` |
+| `examples/` | `hello.ult`, `reviewers.ult`, and `sdlc/` (program, toy repo, fixtures) |
 | `tests/` | `unit/`, and `acceptance/T<nn>/` written by a separate tester per task |
 | `reference/` | `facts.yaml`: dated facts (model ids, INR rate, Jira project) the runtime injects |
 | `scripts/` | `lint-chars.mjs` and a fixture generator |

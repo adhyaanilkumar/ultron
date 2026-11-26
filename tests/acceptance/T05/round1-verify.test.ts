@@ -88,8 +88,8 @@ describe("T05 verify: package default (spec 3.1, 4 protected)", () => {
     temps.push(root);
     mkdirSync(join(root, "team", "alpha"), { recursive: true });
     const src = `agent P {\n  tools: ["Read"]\n}\n`;
-    const a = compileWith(parseOk(src, join(root, "team", "alpha", "x.vis")), { root });
-    const b = compileWith(parseOk(src, join(root, "team", "beta", "y.vis")), { root });
+    const a = compileWith(parseOk(src, join(root, "team", "alpha", "x.ult")), { root });
+    const b = compileWith(parseOk(src, join(root, "team", "beta", "y.ult")), { root });
     expect(["team/alpha", "team.alpha"]).toContain(cls(a, "P").package);
     expect(cls(a, "P").package).not.toBe(cls(b, "P").package);
   });
@@ -98,7 +98,7 @@ describe("T05 verify: package default (spec 3.1, 4 protected)", () => {
     const root = mkdtempSync(join(tmpdir(), "ultron T05 pkg "));
     temps.push(root);
     const result = compileWith(
-      parseOk(`package acme.review\nagent P {\n  tools: ["Read"]\n}\n`, join(root, "d", "x.vis")),
+      parseOk(`package acme.review\nagent P {\n  tools: ["Read"]\n}\n`, join(root, "d", "x.ult")),
       {
         root,
       },

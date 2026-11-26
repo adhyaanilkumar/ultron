@@ -18,7 +18,7 @@ The helpers reuse `tests/acceptance/T11/helpers.ts`.
      - `log` is a file in `<runDir>/exec/` holding stdout and stderr. T23 returns the text; T11 writes the file.
      - The timeout format is `"30s"`, `"20m"` and so on. A bad one is refused before spawning.
      - No `exec` inside agents.
-2. **`doc Escalation` in `std/core.vis` has `object?: text`** (`escalation-doc.test.ts`). The doc that T15
+2. **`doc Escalation` in `std/core.ult` has `object?: text`** (`escalation-doc.test.ts`). The doc that T15
    writes for a bare program `raise` (no `objectId`) validates against the compiled schema. A non-text `object`
    is still refused.
 3. **`parseRef` refuses Windows aliases** (`doc-refs.test.ts`). Each path segment follows T05's

@@ -23,8 +23,8 @@ let n = 0;
 async function checkSource(src: string): Promise<Diag[]> {
   const dir = join(tmpRoot, `case ${n++}`);
   mkdirSync(dir, { recursive: true });
-  writeFileSync(join(dir, "main.vis"), src);
-  return (await checker()).checkFile(join(dir, "main.vis"), { stdDir });
+  writeFileSync(join(dir, "main.ult"), src);
+  return (await checker()).checkFile(join(dir, "main.ult"), { stdDir });
 }
 
 describe("T03 verify 3: a `tools:` setting written twice", () => {

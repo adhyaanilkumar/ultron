@@ -45,7 +45,7 @@ async function setup(src: string, fixtures: (f: string) => FakeStep[][], hold = 
 }
 
 describe("T13 WriteConflict is an error kind", () => {
-  it("ERROR_KINDS and std/core.vis enum ErrorKind both list WriteConflict", () => {
+  it("ERROR_KINDS and std/core.ult enum ErrorKind both list WriteConflict", () => {
     expect(ERROR_KINDS as readonly string[]).toContain("WriteConflict");
     expect(CORE).toMatch(/enum ErrorKind \{[^}]*\bWriteConflict\b[^}]*\}/);
   });

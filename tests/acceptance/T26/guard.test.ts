@@ -10,7 +10,7 @@ import { BASE_COMMIT, guardCompare, guardRepo, REPO, REVIEWED_GROWTH, textsAt, t
 
 /**
  * Assertion changes reviewed by the acceptance-test owner, each with its reason. Anything else still fails.
- * - T02's sdlc.vis count of `while` loops goes from 1 to 2: decision 51 (T27, owner 2026-11-25) adds the
+ * - T02's sdlc.ult count of `while` loops goes from 1 to 2: decision 51 (T27, owner 2026-11-25) adds the
  *   end-of-wave `changes` loop next to gated()'s revise loop (T27 tester, round 1).
  */
 const REVIEWED_ASSERTION_CHANGES = ['tests/acceptance/T02/parse.test.ts: expect(ofType(ast, "While")).toHaveLength(1)'];

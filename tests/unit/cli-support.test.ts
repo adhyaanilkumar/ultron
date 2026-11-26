@@ -78,12 +78,12 @@ describe("resolveSource", () => {
   it("resolves relative and absolute paths, refuses a missing file and a directory", () => {
     const root = tmp();
     mkdirSync(join(root, "sub dir"));
-    writeFileSync(join(root, "sub dir", "a b.vis"), "program P() { return 1 }\n");
-    expect(resolveSource(root, "sub dir/a b.vis")).toBe(join(root, "sub dir", "a b.vis"));
-    expect(resolveSource(root, join(root, "sub dir", "a b.vis").split("\\").join("/"))).toBe(
-      join(root, "sub dir", "a b.vis"),
+    writeFileSync(join(root, "sub dir", "a b.ult"), "program P() { return 1 }\n");
+    expect(resolveSource(root, "sub dir/a b.ult")).toBe(join(root, "sub dir", "a b.ult"));
+    expect(resolveSource(root, join(root, "sub dir", "a b.ult").split("\\").join("/"))).toBe(
+      join(root, "sub dir", "a b.ult"),
     );
-    expect(() => resolveSource(root, "nope.vis")).toThrow(/nope\.vis/);
+    expect(() => resolveSource(root, "nope.ult")).toThrow(/nope\.ult/);
     expect(() => resolveSource(root, "sub dir")).toThrow(/sub dir/);
     expect(() => resolveSource(root, "")).toThrow(UsageError);
     expect(() => resolveSource(root, "a\0b")).toThrow(UsageError);
@@ -91,10 +91,10 @@ describe("resolveSource", () => {
 });
 
 describe("loadProject", () => {
-  it("compiles std/core.vis + the file, with enums, classes and schemas", async () => {
+  it("compiles std/core.ult + the file, with enums, classes and schemas", async () => {
     const root = tmp();
-    writeFileSync(join(root, "g.vis"), "program G() {\n  let g = new HumanGate()\n  return 1\n}\n");
-    const p = await loadProject(root, join(root, "g.vis"));
+    writeFileSync(join(root, "g.ult"), "program G() {\n  let g = new HumanGate()\n  return 1\n}\n");
+    const p = await loadProject(root, join(root, "g.ult"));
     expect(p.errors).toEqual([]);
     expect(p.built?.program?.name).toBe("G");
     expect(Object.keys(p.built?.classes ?? {})).toContain("HumanGate");
@@ -104,22 +104,22 @@ describe("loadProject", () => {
 
   it("parse errors carry the line of the user's own file", async () => {
     const root = tmp();
-    const file = join(root, "bad.vis");
+    const file = join(root, "bad.ult");
     writeFileSync(file, "program P(x: text) {\n  let y = x;\n  return y\n}\n");
     const p = await loadProject(root, file);
     expect(p.built).toBeUndefined();
     expect(p.errors.length).toBeGreaterThan(0);
-    expect(p.errors[0]).toMatch(/bad\.vis:2:\d+: error: /);
+    expect(p.errors[0]).toMatch(/bad\.ult:2:\d+: error: /);
     expect(coreLineCount()).toBeGreaterThan(10);
   });
 
   it("compile errors name their code; the checker gets the user's module and its lines", async () => {
     const root = tmp();
-    const two = join(root, "two.vis");
+    const two = join(root, "two.ult");
     writeFileSync(two, "program A() {\n  return 1\n}\nprogram B() {\n  return 2\n}\n");
     const p = await loadProject(root, two);
     expect(p.errors.join("\n")).toContain("multiple-programs");
-    const ok = join(root, "ok.vis");
+    const ok = join(root, "ok.ult");
     writeFileSync(ok, "program A() {\n  return 1\n}\n");
     let seen = "";
     let decls: string[] = [];

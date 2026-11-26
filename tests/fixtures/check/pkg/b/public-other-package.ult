@@ -1,5 +1,5 @@
 // Another package may read public state.
-import "../a/owner.vis"
+import "../a/owner.ult"
 
 program P() {
   let o = new Owner()

@@ -118,9 +118,9 @@ export async function loadRunProgram(): Promise<(o: RunOptions & { runDir: strin
 
 // ------------------------------------------------------------------ ultron sources
 
-export const CORE = readFileSync(join(REPO, "std", "core.vis"), "utf8");
+export const CORE = readFileSync(join(REPO, "std", "core.ult"), "utf8");
 
-/** Declarations every T12 program uses, appended to std/core.vis (Verdict, Decision, Doc, Gate, HumanGate). */
+/** Declarations every T12 program uses, appended to std/core.ult (Verdict, Decision, Doc, Gate, HumanGate). */
 export const DECLS = `
 enum Tone { plain, formal }
 doc Note {
@@ -259,9 +259,9 @@ export interface Built {
   schemas: { docs: Record<string, JsonSchema>; types: Record<string, JsonSchema> };
 }
 
-/** Parses and compiles std/core.vis + DECLS + one program with the real T02/T04/T05 code. */
+/** Parses and compiles std/core.ult + DECLS + one program with the real T02/T04/T05 code. */
 export function build(program: string): Built {
-  const { ast, diagnostics } = parseString(`${CORE}\n${DECLS}\n${program}`, "t12.vis");
+  const { ast, diagnostics } = parseString(`${CORE}\n${DECLS}\n${program}`, "t12.ult");
   expect(diagnostics, `test source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   const result = compile(ast, { package: "t12" });
   const errors = result.diagnostics.filter((d) => d.severity === "error");

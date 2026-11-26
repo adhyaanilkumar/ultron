@@ -21,7 +21,7 @@ agent Esc implements Escalator { }
 `;
 
 function build(program: string): { program: ProgramIR; classes: Record<string, ClassIR> } {
-  const { ast, diagnostics } = parseString(`${DECLS}\n${program}`, "u.vis");
+  const { ast, diagnostics } = parseString(`${DECLS}\n${program}`, "u.ult");
   expect(diagnostics).toEqual([]);
   const r = compile(ast, { package: "unit" });
   return {

@@ -302,7 +302,7 @@ describe("T19 round 4: the CLI `ultron run` (SessionManager, then SdkDriver)", (
   async function run(argv: string[], sdkDriver: (x: { allowApiKey: boolean }) => AgentDriver) {
     const api = await loadCli();
     proj = makeProject();
-    const file = proj.write("hello.vis", helloSource());
+    const file = proj.write("hello.ult", helloSource());
     const out = sink();
     const err = sink();
     const calls: { allowApiKey: boolean }[] = [];

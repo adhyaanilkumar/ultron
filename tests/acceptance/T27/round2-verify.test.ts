@@ -182,7 +182,7 @@ describe("T27 r2: `ultron resume` after the cap stopped the run (finding for the
   );
 
   it(
-    "after a source fix (cap removed in sdlc.vis): no resume either; it is not refused up front (observed, see below)",
+    "after a source fix (cap removed in sdlc.ult): no resume either; it is not refused up front (observed, see below)",
     async () => {
       const vis = join(p.root, ...SDLC_VIS.split("/"));
       const src = readFileSync(vis, "utf8");

@@ -43,7 +43,7 @@ agent Nums {
   native pt(p: Pt) -> Pt
   native list(n: number) -> number[]
 }`,
-    "n.vis",
+    "n.ult",
   );
   expect(diagnostics).toEqual([]);
   const n = compile(ast, { package: "p" }).classes[0];

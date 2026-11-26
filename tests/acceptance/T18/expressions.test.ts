@@ -32,7 +32,7 @@ type Diag = { severity: string; message: string; line: number; column: number };
 const tmp = mkdtempSync(join(tmpdir(), "ultron t18 "));
 let counter = 0;
 async function parseText(src: string) {
-  const file = join(tmp, `case ${counter++}.vis`);
+  const file = join(tmp, `case ${counter++}.ult`);
   writeFileSync(file, src, "utf8");
   return (await parse(file)) as unknown as { ast: Node; diagnostics: Diag[] };
 }
@@ -296,7 +296,7 @@ describe("T18 malformed expressions give diagnostics and never throw", () => {
 });
 
 describe("T18 regressions: examples still parse", () => {
-  for (const ex of ["examples/hello.vis", "examples/reviewers.vis", "examples/sdlc/sdlc.vis"]) {
+  for (const ex of ["examples/hello.ult", "examples/reviewers.ult", "examples/sdlc/sdlc.ult"]) {
     it(`${ex} parses with no diagnostics`, async () => {
       const res = (await parse(join(root, ex))) as unknown as { diagnostics: Diag[] };
       expect(res.diagnostics, fmt(res.diagnostics)).toEqual([]);

@@ -32,7 +32,7 @@ describe(`T26 round 2: since ${START_COMMIT}, only T17's reviewed test changes`,
       "tests/acceptance/T16/round1-verify.test.ts: it the default resume exits 1 with a message, after a real paused run",
     ]);
     expect(r.removedAssertions).toEqual([
-      // Reviewed in T27 round 1: decision 51 adds a second `while` to sdlc.vis (see guard.test.ts).
+      // Reviewed in T27 round 1: decision 51 adds a second `while` to sdlc.ult (see guard.test.ts).
       'tests/acceptance/T02/parse.test.ts: expect(ofType(ast, "While")).toHaveLength(1)',
       "tests/acceptance/T16/round1-verify.test.ts: expect(r.code, shown(r)).toBe(1)",
       "tests/acceptance/T16/round1-verify.test.ts: expect(r.err).toMatch(/resum/i)",

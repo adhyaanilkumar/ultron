@@ -2,7 +2,7 @@
   "name": "toy-repo",
   "version": "0.1.0",
   "private": true,
-  "description": "A tiny plain-JavaScript repo that the SDLC sample program (examples/sdlc/sdlc.vis) works on.",
+  "description": "A tiny plain-JavaScript repo that the SDLC sample program (examples/sdlc/sdlc.ult) works on.",
   "license": "MIT",
   "scripts": {
     "test": "node --test"

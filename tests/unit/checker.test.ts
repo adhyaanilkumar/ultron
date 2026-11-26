@@ -23,8 +23,8 @@ function write(files: Record<string, string>): string {
 
 const codes = (ds: Diagnostic[]) => ds.map((d) => d.code);
 async function run(src: string): Promise<Diagnostic[]> {
-  const dir = write({ "main.vis": src });
-  return checkFile(join(dir, "main.vis"), { stdDir });
+  const dir = write({ "main.ult": src });
+  return checkFile(join(dir, "main.ult"), { stdDir });
 }
 
 describe("checker unit", () => {
@@ -139,14 +139,14 @@ agent B extends A {
   });
 
   it("a diagnostic from an imported file with syntax errors carries that file", async () => {
-    const dir = write({ "main.vis": `import "bad.vis"\n`, "bad.vis": "agent {\n" });
-    const ds = await checkFile(join(dir, "main.vis"), { stdDir });
+    const dir = write({ "main.ult": `import "bad.ult"\n`, "bad.ult": "agent {\n" });
+    const ds = await checkFile(join(dir, "main.ult"), { stdDir });
     expect(ds.length).toBeGreaterThan(0);
-    expect(ds.every((d) => d.code === "syntax" && d.file === join(dir, "bad.vis"))).toBe(true);
+    expect(ds.every((d) => d.code === "syntax" && d.file === join(dir, "bad.ult"))).toBe(true);
   });
 
   it("checkFile on a missing file gives one diagnostic, not a throw", async () => {
-    const ds = await checkFile(join(tmpRoot, "nope.vis"), { stdDir });
+    const ds = await checkFile(join(tmpRoot, "nope.ult"), { stdDir });
     expect(ds.length).toBe(1);
   });
 

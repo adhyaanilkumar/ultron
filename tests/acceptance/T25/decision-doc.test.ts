@@ -1,5 +1,5 @@
 // T25 item 4 (spec decision 35): `Decision` stays a plain `type`; the decision `.md` files gates write get
-// their own `doc` schema in std/core.vis (`doc DecisionDoc`), so the T08 write hook can check them.
+// their own `doc` schema in std/core.ult (`doc DecisionDoc`), so the T08 write hook can check them.
 // Tester-written (round 0), red first. Developers never edit this folder.
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
@@ -26,7 +26,7 @@ afterEach(() => {
 function decisionDoc(): JsonSchema {
   const s = compileOk(readCore()).schemas;
   const d = s.docs.DecisionDoc;
-  expect(d, "std/core.vis must declare `doc DecisionDoc`").toBeDefined();
+  expect(d, "std/core.ult must declare `doc DecisionDoc`").toBeDefined();
   return d as JsonSchema;
 }
 
@@ -43,7 +43,7 @@ async function gateFile(answers: string): Promise<{ path: string; text: string; 
   return { path, text: readFileSync(path, "utf8"), dir: gate.dir, decision };
 }
 
-describe("T25 doc DecisionDoc in std/core.vis (decision 35)", () => {
+describe("T25 doc DecisionDoc in std/core.ult (decision 35)", () => {
   it("is a closed doc schema: verdict (Verdict), optional to (text), comment (text)", () => {
     const d = decisionDoc();
     expect(d.type).toBe("object");

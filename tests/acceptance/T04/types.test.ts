@@ -341,8 +341,8 @@ describe("T04 defaults", () => {
 });
 
 describe("T04 typeRefSchema (method params, results, state)", () => {
-  it("maps hello.vis's summarize(path: uri) -> Summary", () => {
-    const source = readFileSync(join(REPO, "examples", "hello.vis"), "utf8");
+  it("maps hello.ult's summarize(path: uri) -> Summary", () => {
+    const source = readFileSync(join(REPO, "examples", "hello.ult"), "utf8");
     const ast = parseOk(source);
     const agent = (ast.decls as unknown as Json[]).find((d) => d.$type === "Agent" && d.name === "Summarizer");
     expect(agent).toBeDefined();
@@ -360,15 +360,15 @@ describe("T04 typeRefSchema (method params, results, state)", () => {
 });
 
 describe("T04 examples: every emitted schema compiles in Ajv", () => {
-  it.each(["hello.vis", "reviewers.vis"])("%s", (file) => {
+  it.each(["hello.ult", "reviewers.ult"])("%s", (file) => {
     const ast = parseOk(readFileSync(join(REPO, "examples", file), "utf8"));
     const set = compileSchemas(ast);
     expect(set.diagnostics).toEqual([]);
     for (const schema of [...Object.values(set.types), ...Object.values(set.docs)]) validator(schema);
   });
 
-  it("hello.vis emits Tone and Summary", () => {
-    const set = compileSchemas(parseOk(readFileSync(join(REPO, "examples", "hello.vis"), "utf8")));
+  it("hello.ult emits Tone and Summary", () => {
+    const set = compileSchemas(parseOk(readFileSync(join(REPO, "examples", "hello.ult"), "utf8")));
     expect(Object.keys(set.types).sort()).toEqual(["Summary", "Tone"]);
     expect(prop(set, "Summary", "title").description).toBe("One-line headline");
   });

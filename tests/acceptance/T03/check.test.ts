@@ -15,7 +15,7 @@
 //   export interface CheckOptions {
 //     path?: string;    // path of the module being checked: its directory resolves relative imports and is
 //                       // the default `package` (spec 3.1)
-//     stdDir?: string;  // directory that `import "std/<x>.vis"` resolves against; `<stdDir>/core.vis` is the
+//     stdDir?: string;  // directory that `import "std/<x>.ult"` resolves against; `<stdDir>/core.ult` is the
 //                       // implicit prelude (spec 3.1). Default: the repo's `std/`.
 //   }
 //   export function check(ast: Module, options?: CheckOptions): Diagnostic[];   // synchronous, pure over the
@@ -30,7 +30,7 @@
 //   unknown-type              a type reference, `new X`, `extends X`, `implements X`, `bind X to Y` naming nothing
 //                             -> the unknown name
 //   unknown-name              a variable / value name that resolves to nothing -> the name
-//   unresolved-import         `import "x.vis"` whose file does not exist -> the `import` keyword
+//   unresolved-import         `import "x.ult"` whose file does not exist -> the `import` keyword
 //   abstract-new              `new C(...)` where C is abstract -> the `new` keyword
 //   tools-widened             child `tools:` not a subset of the parent's -> the child's `tools` key
 //   state-retyped             child redeclares a parent state field with another type -> the child's state name
@@ -49,10 +49,10 @@
 //   access-denied             reading `x.f` where f is protected state of a class in another package, or private
 //                             state -> the receiver's start (the `o` in `o.notes`)
 //
-// Fixtures: tests/fixtures/bad/check-*.vis and tests/fixtures/check/pkg/**. A first line
+// Fixtures: tests/fixtures/bad/check-*.ult and tests/fixtures/check/pkg/**. A first line
 // `// expect: <code> @<token>[#k]` names the code and the k-th occurrence (default 1, whole word for
 // identifiers) of <token> after that line, where the diagnostic must point. Every error a fixture produces
-// must carry that code (no cascades). tests/fixtures/check/std/ holds stubs of std/core.vis and std/sdlc.vis
+// must carry that code (no cascades). tests/fixtures/check/std/ holds stubs of std/core.ult and std/sdlc.ult
 // (the real ones land with T14 and T17).
 // ---------------------------------------------------------------------------------------------
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -67,7 +67,7 @@ const badDir = join(root, "tests", "fixtures", "bad");
 const checkDir = join(root, "tests", "fixtures", "check");
 const stdDir = join(checkDir, "std");
 const pkgDir = join(checkDir, "pkg");
-const examples = ["hello.vis", "reviewers.vis", join("sdlc", "sdlc.vis")].map((f) => join(root, "examples", f));
+const examples = ["hello.ult", "reviewers.ult", join("sdlc", "sdlc.ult")].map((f) => join(root, "examples", f));
 
 type Diag = { code: string; message: string; line: number; column: number; severity: string; file?: string };
 type CheckerModule = {
@@ -87,7 +87,7 @@ function visFiles(dir: string): string[] {
   for (const e of readdirSync(dir, { withFileTypes: true })) {
     const p = join(dir, e.name);
     if (e.isDirectory()) out.push(...visFiles(p));
-    else if (e.name.endsWith(".vis")) out.push(p);
+    else if (e.name.endsWith(".ult")) out.push(p);
   }
   return out;
 }
@@ -119,7 +119,7 @@ function expectation(file: string): Expectation | undefined {
 }
 
 const badFixtures = readdirSync(badDir)
-  .filter((f) => /^check-.*\.vis$/.test(f))
+  .filter((f) => /^check-.*\.ult$/.test(f))
   .map((f) => join(badDir, f));
 const pkgFixtures = visFiles(pkgDir);
 const expected = [...badFixtures, ...pkgFixtures].map(expectation).filter((e): e is Expectation => !!e);
@@ -137,8 +137,8 @@ function tmpFiles(files: Record<string, string>): string {
   return dir;
 }
 async function checkSource(src: string): Promise<Diag[]> {
-  const dir = tmpFiles({ "main.vis": src });
-  return (await checker()).checkFile(join(dir, "main.vis"), { stdDir });
+  const dir = tmpFiles({ "main.ult": src });
+  return (await checker()).checkFile(join(dir, "main.ult"), { stdDir });
 }
 
 describe("T03 fixtures are well-formed (sanity for this file's own helpers)", () => {
@@ -167,7 +167,7 @@ describe("T03 fixtures are well-formed (sanity for this file's own helpers)", ()
     }
     expect(
       badFixtures.every((f) => expectation(f)),
-      "every bad/check-*.vis has an expect header",
+      "every bad/check-*.ult has an expect header",
     ).toBe(true);
   });
 
@@ -201,7 +201,7 @@ describe("T03 criterion 2: the three examples check clean", () => {
     expect(ds, show(ds)).toEqual([]);
   });
 
-  it("check(ast, {path, stdDir}) is synchronous and agrees with checkFile on reviewers.vis", async () => {
+  it("check(ast, {path, stdDir}) is synchronous and agrees with checkFile on reviewers.ult", async () => {
     const f = examples[1] as string;
     const { check } = await checker();
     const res = check((await parse(f)).ast, { path: f, stdDir });
@@ -220,13 +220,13 @@ describe("T03 packages and access (spec 3.1, 4; decision 19)", () => {
     const names = pkgFixtures.map((f) => relative(pkgDir, f).replaceAll("\\", "/")).sort();
     expect(names).toEqual(
       expect.arrayContaining([
-        "a/owner.vis",
-        "a/same-package.vis",
-        "a/private-same-package.vis",
-        "a/explicit-other.vis",
-        "b/public-other-package.vis",
-        "b/team-member.vis",
-        "c/team-owner.vis",
+        "a/owner.ult",
+        "a/same-package.ult",
+        "a/private-same-package.ult",
+        "a/explicit-other.ult",
+        "b/public-other-package.ult",
+        "b/team-member.ult",
+        "c/team-owner.ult",
       ]),
     );
   });
@@ -394,7 +394,7 @@ program P() {
   });
 
   it("the implicit prelude is used without an import; an explicit std import resolves against stdDir", async () => {
-    const ds = await checkSource(`import "std/sdlc.vis"
+    const ds = await checkSource(`import "std/sdlc.ult"
 program P(d: Decision, t: TaskList) {
   return d
 }
@@ -404,7 +404,7 @@ program P(d: Decision, t: TaskList) {
 });
 
 describe("T03 robustness: the checker never throws", () => {
-  const all = [...examples, ...visFiles(join(root, "tests", "fixtures")).filter((f) => f.endsWith(".vis"))];
+  const all = [...examples, ...visFiles(join(root, "tests", "fixtures")).filter((f) => f.endsWith(".ult"))];
 
   it.each(all.map((f) => [relative(root, f), f]))("check() on %s returns diagnostics", async (_name, f) => {
     const { check } = await checker();
@@ -438,21 +438,21 @@ describe("T03 robustness: the checker never throws", () => {
 
   it("an import cycle terminates without throwing", async () => {
     const dir = tmpFiles({
-      "a.vis": `import "b.vis"\ntype A { b: B }\n`,
-      "b.vis": `import "a.vis"\ntype B { a: text }\n`,
+      "a.ult": `import "b.ult"\ntype A { b: B }\n`,
+      "b.ult": `import "a.ult"\ntype B { a: text }\n`,
     });
-    const ds = await (await checker()).checkFile(join(dir, "a.vis"), { stdDir });
+    const ds = await (await checker()).checkFile(join(dir, "a.ult"), { stdDir });
     expect(errors(ds), show(ds)).toEqual([]);
   });
 
   it("an import of a file with syntax errors gives a diagnostic, not a throw", async () => {
-    const dir = tmpFiles({ "main.vis": `import "broken.vis"\nenum E { a }\n`, "broken.vis": "agent {{{\n" });
-    const ds = await (await checker()).checkFile(join(dir, "main.vis"), { stdDir });
+    const dir = tmpFiles({ "main.ult": `import "broken.ult"\nenum E { a }\n`, "broken.ult": "agent {{{\n" });
+    const ds = await (await checker()).checkFile(join(dir, "main.ult"), { stdDir });
     expect(errors(ds).length).toBeGreaterThan(0);
   });
 
   it("checkFile on a file with syntax errors returns code `syntax` diagnostics", async () => {
-    const ds = await (await checker()).checkFile(join(badDir, "syntax-missing-brace.vis"), { stdDir });
+    const ds = await (await checker()).checkFile(join(badDir, "syntax-missing-brace.ult"), { stdDir });
     expect(ds.some((d) => d.code === "syntax")).toBe(true);
   });
 });

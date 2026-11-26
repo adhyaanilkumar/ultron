@@ -122,7 +122,7 @@ describe("T12 helpers: journal text tools on a hand-written fixture", () => {
 });
 
 describe("T12 helpers: every program compiles and each fixture creates its condition (T11 runProgram)", () => {
-  it("all programs build with std/core.vis", () => {
+  it("all programs build with std/core.ult", () => {
     for (const src of Object.values(P)) expect(build(src).program.body.length).toBeGreaterThan(0);
   });
 

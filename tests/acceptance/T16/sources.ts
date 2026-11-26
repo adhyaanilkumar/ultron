@@ -7,9 +7,9 @@ import { REPO } from "./helpers.js";
 
 export type Fixtures = Record<string, FakeStep[][]>;
 
-/** examples/hello.vis, unchanged. */
+/** examples/hello.ult, unchanged. */
 export function helloSource(): string {
-  return readFileSync(join(REPO, "examples", "hello.vis"), "utf8");
+  return readFileSync(join(REPO, "examples", "hello.ult"), "utf8");
 }
 
 export const SUMMARY = { title: "A short doc", bullets: ["one", "two"], tone: "plain" };
@@ -25,9 +25,9 @@ export const HELLO_USAGE_LIMIT: Fixtures = {
   "Summarizer.summarize": [[{ usageLimit: true }]],
 };
 
-/** examples/reviewers.vis, unchanged, plus `extra`. No std stub: std/core.vis is implicit (spec 3.1). */
+/** examples/reviewers.ult, unchanged, plus `extra`. No std stub: std/core.ult is implicit (spec 3.1). */
 export function reviewersSource(extra = ""): string {
-  return `${readFileSync(join(REPO, "examples", "reviewers.vis"), "utf8")}\n${extra}`;
+  return `${readFileSync(join(REPO, "examples", "reviewers.ult"), "utf8")}\n${extra}`;
 }
 
 /** A second Reviewer for the `--bind Reviewer=LenientCritic` override. */
@@ -39,7 +39,7 @@ agent LenientCritic extends Critic {
 }
 `;
 
-/** reviewers.vis fixtures; `verdict` is what CriticGate.approve returns; `critic` is the bound Reviewer. */
+/** reviewers.ult fixtures; `verdict` is what CriticGate.approve returns; `critic` is the bound Reviewer. */
 export function reviewFixtures(verdict: string, critic = "StyleCritic"): Fixtures {
   return {
     [`${critic}.init`]: [[]],
@@ -53,7 +53,7 @@ export function reviewFixtures(verdict: string, critic = "StyleCritic"): Fixture
   };
 }
 
-/** The doc that reviewers.vis and GATED review: `--arg doc=<DOC_REF>`, written by `writeDoc`. */
+/** The doc that reviewers.ult and GATED review: `--arg doc=<DOC_REF>`, written by `writeDoc`. */
 export const DOC_REF = "vis://Author/a1/public/draft.md";
 
 /** No agents: returns its one text arg, so `--arg` values can be read back from the `result:` line. */
@@ -83,20 +83,20 @@ program B() {
 }
 `;
 
-/** True when std/core.vis declares `agent <name>` (T16 or a later task may add the escalator classes there). */
+/** True when std/core.ult declares `agent <name>` (T16 or a later task may add the escalator classes there). */
 export function coreDeclares(name: string): boolean {
-  const core = readFileSync(join(REPO, "std", "core.vis"), "utf8");
+  const core = readFileSync(join(REPO, "std", "core.ult"), "utf8");
   return new RegExp(`^\\s*agent\\s+${name}\\b`, "m").test(core);
 }
 
 /**
  * `try (rounds: 2)` that always fails, escalated to a FileEscalator: the run finishes with one escalation
- * (exit 3). Spec 5.1 puts `Escalator` and `FileEscalator` in std/core.vis; until they are there, this source
+ * (exit 3). Spec 5.1 puts `Escalator` and `FileEscalator` in std/core.ult; until they are there, this source
  * declares them itself (T15's FileEscalator is the native behind the class name).
  */
 export function escalatingSource(): string {
   const decls: string[] = [];
-  if (!/^\s*interface\s+Escalator\b/m.test(readFileSync(join(REPO, "std", "core.vis"), "utf8"))) {
+  if (!/^\s*interface\s+Escalator\b/m.test(readFileSync(join(REPO, "std", "core.ult"), "utf8"))) {
     decls.push("interface Escalator { }");
   }
   if (!coreDeclares("FileEscalator")) decls.push("agent FileEscalator implements Escalator { }");
@@ -111,7 +111,7 @@ program Esc() {
 `;
 }
 
-/** A HumanGate from std/core.vis asks on stdin: quit or EOF pauses (exit 75); an answer finishes (exit 0). */
+/** A HumanGate from std/core.ult asks on stdin: quit or EOF pauses (exit 75); an answer finishes (exit 0). */
 export const GATED = `program Gated(doc: ref<Doc>) {
   let g = new HumanGate()
   let d = await approval(doc, by: g, ask: "Ship it?")

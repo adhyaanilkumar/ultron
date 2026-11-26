@@ -29,7 +29,7 @@ import {
   ZWSP,
 } from "./helpers.js";
 
-/** Hand-built stand-in for std/core.vis: just enough for the helpers. */
+/** Hand-built stand-in for std/core.ult: just enough for the helpers. */
 const FIXTURE_CORE = `enum Verdict { approve, changes, reject, sendBack }
 doc Doc { }
 type Decision {

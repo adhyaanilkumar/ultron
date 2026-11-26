@@ -86,7 +86,7 @@ describe("IR compiler unit", () => {
   });
 
   it("every ClassIR of the sdlc example validates, and compile never throws", () => {
-    const source = readFileSync(join(import.meta.dirname, "..", "..", "examples", "sdlc", "sdlc.vis"), "utf8");
+    const source = readFileSync(join(import.meta.dirname, "..", "..", "examples", "sdlc", "sdlc.ult"), "utf8");
     const { ast } = parseString(source);
     const r = compile(ast);
     for (const c of r.classes) expect(ClassIRSchema.safeParse(c).success, String(c.name)).toBe(true);
@@ -103,7 +103,7 @@ describe("IR compiler unit", () => {
   it("StyleCritic.review output equals T04's schema of the declared result (AST looked up without cycles)", () => {
     const std = readFileSync(join(import.meta.dirname, "..", "acceptance", "T05", "helpers.ts"), "utf8");
     const stub = /STD_STUB = `([\s\S]*?)`;/.exec(std)?.[1] ?? "";
-    const src = `${stub}\n${readFileSync(join(import.meta.dirname, "..", "..", "examples", "reviewers.vis"), "utf8")}`;
+    const src = `${stub}\n${readFileSync(join(import.meta.dirname, "..", "..", "examples", "reviewers.ult"), "utf8")}`;
     const { ast } = parseString(src);
     const r = compile(ast, { package: "test" });
     expect(r.diagnostics).toEqual([]);
@@ -181,11 +181,11 @@ describe("IR compiler unit", () => {
   it("package defaults to the file directory relative to root, with / separators", () => {
     const base = join(tmpdir(), "ultron T05 pkg unit");
     const parse = (rel: string) => parseString(`agent P {\n}\n`, join(base, rel)).ast;
-    expect(cls(compile(parse("a/b/x.vis"), { root: base }), "P").package).toBe("a/b");
-    expect(cls(compile(parse("x.vis"), { root: base }), "P").package).toBe(".");
-    const outside = compile(parse("../elsewhere/x.vis"), { root: base });
+    expect(cls(compile(parse("a/b/x.ult"), { root: base }), "P").package).toBe("a/b");
+    expect(cls(compile(parse("x.ult"), { root: base }), "P").package).toBe(".");
+    const outside = compile(parse("../elsewhere/x.ult"), { root: base });
     expect(outside.diagnostics.map((d) => d.code)).toContain("package-outside-root");
-    const none = compile(parse("x.vis"));
+    const none = compile(parse("x.ult"));
     expect(none.diagnostics).toEqual([expect.objectContaining({ code: "no-package", severity: "warning" })]);
   });
 

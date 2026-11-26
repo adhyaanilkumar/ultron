@@ -1,4 +1,4 @@
-// T11 acceptance: `examples/hello.vis` and `examples/reviewers.vis` run end to end on FakeDriver fixtures
+// T11 acceptance: `examples/hello.ult` and `examples/reviewers.ult` run end to end on FakeDriver fixtures
 // through the real T09 objects and T10 SessionManager (spec 3.4, 3.5, 6.2 Inheritance / dispatch row).
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -36,7 +36,7 @@ function appendOf(options: Record<string, unknown> | undefined): string {
   return typeof sp?.append === "string" ? sp.append : "";
 }
 
-describe("T11 examples/hello.vis end to end", () => {
+describe("T11 examples/hello.ult end to end", () => {
   it("constructs Summarizer(tone: plain), calls summarize, returns the Summary", async () => {
     const api = await loadInterpreter();
     world = makeWorld();
@@ -66,7 +66,7 @@ describe("T11 examples/hello.vis end to end", () => {
   });
 });
 
-describe("T11 examples/reviewers.vis end to end", () => {
+describe("T11 examples/reviewers.ult end to end", () => {
   async function runReview(verdict: string, extra = "", binds?: Record<string, string>, critic = "StyleCritic") {
     const api = await loadInterpreter();
     world = makeWorld();

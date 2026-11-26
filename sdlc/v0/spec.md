@@ -6,7 +6,7 @@ Reads: `sdlc/v0/intent.md` (§6 answers are final), `docs/design-requirements.md
 
 ## 1. Overview
 
-**ultron** is a programming language for agents. `ultron run app.vis` runs a program; the same name covers the language and its runtime and CLI.
+**ultron** is a programming language for agents. `ultron run app.ult` runs a program; the same name covers the language and its runtime and CLI.
 
 > The language was called Vision until 2026-11-27; the name is now ultron (owner decision). Older records say Vision.
 
@@ -15,7 +15,7 @@ An ultron program declares agent classes, typed data, interfaces and a `program`
 ### 1.1 Goals (V0)
 | # | Goal | Proof |
 |---|---|---|
-| G1 | A Langium grammar and parser for `.vis` files | parser tests on all examples |
+| G1 | A Langium grammar and parser for `.ult` files | parser tests on all examples |
 | G2 | A checker: names, types, inheritance, abstract, access, overloads | one failing-program test per rule |
 | G3 | A compiler: class IR, JSON Schema contracts, A2A-style `card.json` | snapshot tests |
 | G4 | Objects: instance dirs, constructors, one SDK session per object, resume per method call | runtime tests on the fake agent |
@@ -25,7 +25,7 @@ An ultron program declares agent classes, typed data, interfaces and a `program`
 | G8 | `try … escalate` to an `Escalation` doc plus a Jira issue under ESC-1 | fake Jira HTTP test; one live dry run with owner approval |
 | G9 | Gates: `await approval(...)` over `Gate` (`HumanGate`, `AutoGate`) | scripted gate tests |
 | G10 | An offline fake agent driver, so the whole suite runs with no model calls | the full suite runs offline |
-| G11 | **The old SDLC as an ultron program** (`examples/sdlc/sdlc.vis`) running end to end on a toy repo | offline e2e test, plus one live run on the Max plan |
+| G11 | **The old SDLC as an ultron program** (`examples/sdlc/sdlc.ult`) running end to end on a toy repo | offline e2e test, plus one live run on the Max plan |
 
 ### 1.2 Non-goals (V0)
 - Design-pattern library (backlog, owner §6.7). Relationships (`has:`) beyond plain object references. Composition (an agent owning another agent) is dropped from the language, not deferred (owner, 2026-11-26).
@@ -56,7 +56,7 @@ An ultron program declares agent classes, typed data, interfaces and a `program`
 ### 3.1 Top-level declarations
 | Keyword | Meaning |
 |---|---|
-| `import "path.vis"` | Bring in another file's declarations (`std/core.vis` is implicit) |
+| `import "path.ult"` | Bring in another file's declarations (`std/core.ult` is implicit) |
 | `enum` | Closed set of literals → JSON Schema `enum` |
 | `type` | Struct / DTO → JSON Schema object (closed: `additionalProperties: false`) |
 | `doc` | Agentic document: a markdown file with typed YAML frontmatter plus a body |
@@ -272,9 +272,9 @@ Notes:
 
 `number` and `bool` are plain scalars for counts, exit codes and flags (owner, 2026-11-24: keep them).
 
-**Docs** (`doc Spec {…}`) are files: YAML frontmatter typed by the declared fields, then a markdown body. A method whose result is a doc type returns `ref<Doc>`; the runtime then validates the file. The six SDLC datatypes (`Intent`, `Spec`, `TaskList`, `Plan`, `Review`, `Decision`) and `Escalation` are **library code** in `std/`, not built-ins. Only `Decision`, `Escalation`, `Verdict` and `ErrorKind` are in `std/core.vis` because the runtime uses them (with the `Gate` and `Escalator` interfaces and their classes). In `std/sdlc.vis` (T17), `Intent`, `Spec`, `TaskList` and `Plan` are docs; `Task`, `Wave` and `Review` are plain types.
+**Docs** (`doc Spec {…}`) are files: YAML frontmatter typed by the declared fields, then a markdown body. A method whose result is a doc type returns `ref<Doc>`; the runtime then validates the file. The six SDLC datatypes (`Intent`, `Spec`, `TaskList`, `Plan`, `Review`, `Decision`) and `Escalation` are **library code** in `std/`, not built-ins. Only `Decision`, `Escalation`, `Verdict` and `ErrorKind` are in `std/core.ult` because the runtime uses them (with the `Gate` and `Escalator` interfaces and their classes). In `std/sdlc.ult` (T17), `Intent`, `Spec`, `TaskList` and `Plan` are docs; `Task`, `Wave` and `Review` are plain types.
 
-### 3.4 Example 1: `examples/hello.vis`
+### 3.4 Example 1: `examples/hello.ult`
 ```vis
 enum Tone { plain, formal }
 
@@ -305,7 +305,7 @@ program Hello(file: uri) {
 }
 ```
 
-### 3.5 Example 2: `examples/reviewers.vis` (interfaces, inheritance, overloads, gates)
+### 3.5 Example 2: `examples/reviewers.ult` (interfaces, inheritance, overloads, gates)
 ```vis
 interface Reviewer {
   review(subject: ref<Doc>) -> Decision
@@ -328,7 +328,7 @@ agent StyleCritic extends Critic {
     """Check {{subject}} against the rules. Write findings, then decide."""
 }
 
-// A gate is just a class implementing Gate (std/core.vis), so an LLM reviewer can be one.
+// A gate is just a class implementing Gate (std/core.ult), so an LLM reviewer can be one.
 agent CriticGate implements Gate {
   model: "haiku"
   tools: ["Read"]
@@ -348,10 +348,10 @@ program Review(doc: ref<Doc>) {
 }
 ```
 
-### 3.6 Example 3 (the V0 proof): `examples/sdlc/sdlc.vis`
+### 3.6 Example 3 (the V0 proof): `examples/sdlc/sdlc.ult`
 The old hard-coded pipeline as an ordinary program. Stages are classes; the pipeline is the program; gates and escalation are language features.
 ```vis
-import "std/sdlc.vis"     // doc Intent, Spec, TaskList (waves of Task), Plan; type Review; interface Revisable
+import "std/sdlc.ult"     // doc Intent, Spec, TaskList (waves of Task), Plan; type Review; interface Revisable
 
 abstract agent Stage implements Revisable {
   model: "sonnet"
@@ -478,11 +478,11 @@ program Sdlc(idea: text, repo: text) {
   return tasks
 }
 ```
-Run it: `ultron run examples/sdlc/sdlc.vis --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo`.
+Run it: `ultron run examples/sdlc/sdlc.ult --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo`.
 Offline: `ultron run … --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator` (fixture sets `pass`, `fail`, `two-waves`, `fail-then-fix`).
-Loose ends of the first sketch, fixed in T17 (decisions 46-50; a test pass also needs a real TAP summary, decision 50): `lastError` is the one the `try` declares in each round; the wave gate's subject is a doc ref (since T27, the wave's `WaveReport`, below); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); the test command is the program's own `node --test`, and a task only narrows it to its own test files, which `exec` refuses outside the repo's `tests/` folder (`under`); an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.vis"` finds `<root>/std/sdlc.vis`. `ultron run` and `ultron resume` go through the T12 journal and one T13 write-claim table, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
+Loose ends of the first sketch, fixed in T17 (decisions 46-50; a test pass also needs a real TAP summary, decision 50): `lastError` is the one the `try` declares in each round; the wave gate's subject is a doc ref (since T27, the wave's `WaveReport`, below); `repo` is `text` (a path relative to the project root, which `--arg` gives as text); the test command is the program's own `node --test`, and a task only narrows it to its own test files, which `exec` refuses outside the repo's `tests/` folder (`under`); an import resolves relative to the importing file, else relative to the project root, so `import "std/sdlc.ult"` finds `<root>/std/sdlc.ult`. `ultron run` and `ultron resume` go through the T12 journal and one T13 write-claim table, so a run paused at a `HumanGate` continues with `ultron resume <runId>`.
 
-The end-of-wave gate (decision 51, T27). ultron has no list append, so the program cannot collect what a `parallel for` did; the std native class `WaveLog` (`std/sdlc.vis`, natives in `src/std/wavelog.ts`) keeps one wave's record in its own `public/report.md`, a `WaveReport` doc: the TaskList ref and a copy of its waves, the wave's task ids, which tasks passed and which are still escalated, and every escalation of the wave (`id`, `task`, `kind`, `status`: `open`, `retried` or `fixed`, and its doc path). The escalation handler's `e` names the escalation the try filed (`e.id`, `e.path`, and `e.issue` once filed), so the try's handler records it. The gate asks about `log.report()`; HumanGate prints the report's `notes`, one line per escalation, under the question. `approve` goes on to the next wave; `changes` loops the wave again and runs only the tasks `log.due` names (never tried, or latest try escalated), each in a fresh `try (rounds: 3)` with new objects, at most 3 times per wave (decision 52: a 4th `changes` raises `Rejected` with `log.limit(max: 3)`, which names the wave and says the re-run limit of 3 was reached; the count is three flags, since ultron has no arithmetic); `reject` and `sendBack` raise `Rejected` (exit 1). A task that passes after escalating makes its escalations `fixed`; the program resolves them (`jira.resolve(ids: log.fixed(), note: ..)`, a native on `FileEscalator` and `JiraEscalator` that writes `resolved:` into the Escalation doc), and a run whose escalations are all resolved exits 0, not 3. `JiraEscalator.resolve` leaves the Jira issue open in V0. All wave gates share the question id `owner@[]` (the sequential `for` adds no path entry); the journal replays in order, so resume still re-asks the right one (T27 unit test, two waves).
+The end-of-wave gate (decision 51, T27). ultron has no list append, so the program cannot collect what a `parallel for` did; the std native class `WaveLog` (`std/sdlc.ult`, natives in `src/std/wavelog.ts`) keeps one wave's record in its own `public/report.md`, a `WaveReport` doc: the TaskList ref and a copy of its waves, the wave's task ids, which tasks passed and which are still escalated, and every escalation of the wave (`id`, `task`, `kind`, `status`: `open`, `retried` or `fixed`, and its doc path). The escalation handler's `e` names the escalation the try filed (`e.id`, `e.path`, and `e.issue` once filed), so the try's handler records it. The gate asks about `log.report()`; HumanGate prints the report's `notes`, one line per escalation, under the question. `approve` goes on to the next wave; `changes` loops the wave again and runs only the tasks `log.due` names (never tried, or latest try escalated), each in a fresh `try (rounds: 3)` with new objects, at most 3 times per wave (decision 52: a 4th `changes` raises `Rejected` with `log.limit(max: 3)`, which names the wave and says the re-run limit of 3 was reached; the count is three flags, since ultron has no arithmetic); `reject` and `sendBack` raise `Rejected` (exit 1). A task that passes after escalating makes its escalations `fixed`; the program resolves them (`jira.resolve(ids: log.fixed(), note: ..)`, a native on `FileEscalator` and `JiraEscalator` that writes `resolved:` into the Escalation doc), and a run whose escalations are all resolved exits 0, not 3. `JiraEscalator.resolve` leaves the Jira issue open in V0. All wave gates share the question id `owner@[]` (the sequential `for` adds no path entry); the journal replays in order, so resume still re-asks the right one (T27 unit test, two waves).
 
 ---
 
@@ -518,7 +518,7 @@ Rule: every row's "Enforced by" is code. Prompt text may *explain* a rule to the
 | Errors (`ErrorKind`) | `ContractViolation`, `MaxTurns` (`error_max_turns`), `Budget` (`error_max_budget_usd`), `ApiError` (`error_during_execution`, `StopFailure` hook), `UsageLimit`, `Stalled`, `GuardViolation` (more than 5 hook denials in one call), `Rejected` (gate), `CommandFailed` (exec), `Raised` (program `raise`) | session manager maps SDK results; hooks count denials |
 | Escalation | `Escalation` doc in `.ultron/runs/<run>/escalations/E<n>.md` (class, object, method, kind, rounds with what each did, last errors, links). `JiraEscalator` creates a Bug (errors) or Story (`Rejected`) under the epic via Jira REST, logging in with `JIRA_EMAIL` + `JIRA_API_TOKEN` from env (never stored in the repo). If the epic is closed, it reopens it first (owner, 2026-11-24); `FileEscalator` only writes the doc. Issue key goes back into the doc. Both have a native `resolve(ids, note)` (T27, decision 51) that writes `resolved: <note>` into the doc when a later try passed; the Jira issue stays open in V0 | runtime + std native classes |
 | Gates | `await approval(s, by: g, ask: q)` compiles to `g.approve(subject: s, ask: q)` on interface `Gate` → `Decision {verdict: approve | changes | reject | sendBack, to?: text, comment: text}`. `HumanGate` (native): prints the subject path and question, reads the verdict and comment on stdin, writes a `Decision` doc. If the owner quits, the run pauses (exit 75) and `ultron resume <run>` asks again (owner, 2026-11-24). `AutoGate` (native): approves when the subject validates as its type, else `changes` with the errors. Any class implementing `Gate` is a gate | compiler (desugar) + runtime |
-| Native methods | `native` methods are implemented in TypeScript and registered by name (`std/core.vis` classes). They have contracts like any method | runtime registry |
+| Native methods | `native` methods are implemented in TypeScript and registered by name (`std/core.ult` classes). They have contracts like any method | runtime registry |
 | Facts | Model aliases (`sonnet` → id), prices, Jira site/project come from `reference/facts.yaml` (dated). Injected into system prompts and used by the runtime; agents never guess them (L7) | runtime |
 
 ### 4.1 `parallel for` (owner, 2026-11-24: in V0, without git)
@@ -551,12 +551,12 @@ Rule: every row's "Enforced by" is code. Prompt text may *explain* a rule to the
 | `session/` | `AgentDriver` interface; `SdkDriver` (real `query()`); `FakeDriver`; `SessionManager` (build options, resume, repair loop, heartbeat, stall watchdog, error mapping, cost) | `SessionRequest`, `SessionResult` |
 | `guard/` | Hook callbacks: tool allowlist, path guard, doc validator, Bash logger, denial counter | `HookCallbackMatcher[]` |
 | `escalation/` | `Escalation` doc writer; Jira REST client; file escalator | `EscalationDoc` |
-| `std/` | `core.vis` (`Gate`, `HumanGate`, `AutoGate`, `Escalator`, `JiraEscalator`, `FileEscalator`, `Decision`, `Escalation`, `Verdict`, `ErrorKind`) and `sdlc.vis` | ultron source + native impls |
+| `std/` | `core.ult` (`Gate`, `HumanGate`, `AutoGate`, `Escalator`, `JiraEscalator`, `FileEscalator`, `Decision`, `Escalation`, `Verdict`, `ErrorKind`) and `sdlc.ult` | ultron source + native impls |
 | `cli/` | `ultron check | build | run | resume | objects` | — |
 
 ### 5.2 Data flow
 ```
-app.vis ──parse──▶ AST ──check──▶ diagnostics (exit 2 on error)
+app.ult ──parse──▶ AST ──check──▶ diagnostics (exit 2 on error)
                       └─compile─▶ .ultron/build/{Class.json, contract.json, card.json, program.json}
 ultron run ──▶ interpreter ──new/call──▶ objects ──▶ SessionManager ──▶ AgentDriver (Sdk | Fake)
                     │                                   │  options: cwd=instance dir, outputFormat,
@@ -581,9 +581,9 @@ ultron run ──▶ interpreter ──new/call──▶ objects ──▶ Sessi
 ### 5.5 CLI
 | Command | Does | Exit codes |
 |---|---|---|
-| `ultron check app.vis` | parse + check | 0 ok, 2 errors |
-| `ultron build app.vis` | + compile to `.ultron/build/` | 0, 2 |
-| `ultron run app.vis --arg k=v … [--driver fake --fixtures dir] [--bind I=C] [--allow-api-key]` | build + run | 0 ok, 1 runtime error, 3 finished with escalations (not counting resolved ones, T27; a missing doc counts as open), 75 paused |
+| `ultron check app.ult` | parse + check | 0 ok, 2 errors |
+| `ultron build app.ult` | + compile to `.ultron/build/` | 0, 2 |
+| `ultron run app.ult --arg k=v … [--driver fake --fixtures dir] [--bind I=C] [--allow-api-key]` | build + run | 0 ok, 1 runtime error, 3 finished with escalations (not counting resolved ones, T27; a missing doc counts as open), 75 paused |
 | `ultron resume <runId>` | replay the journal, continue | as `run` |
 | `ultron objects` | list instances and session ids | 0 |
 Output is plain text, no colour or ANSI in V0 (avoids L1). `NO_COLOR` is honoured anyway.
@@ -596,10 +596,10 @@ src/language/ultron.langium       grammar (generated/ is produced by `npm run bu
 src/language/parse.ts
 src/checker/  src/compiler/  src/runtime/  src/session/  src/guard/  src/escalation/  src/cli/
 src/std/natives.ts                HumanGate, AutoGate, JiraEscalator, FileEscalator
-std/core.vis  std/sdlc.vis
-examples/hello.vis  examples/reviewers.vis
-examples/sdlc/sdlc.vis  examples/sdlc/toy-repo/  examples/sdlc/fixtures/
-tests/unit/**  tests/e2e/**  tests/fixtures/bad/*.vis
+std/core.ult  std/sdlc.ult
+examples/hello.ult  examples/reviewers.ult
+examples/sdlc/sdlc.ult  examples/sdlc/toy-repo/  examples/sdlc/fixtures/
+tests/unit/**  tests/e2e/**  tests/fixtures/bad/*.ult
 scripts/lint-chars.mjs            BOM / invisible / control-character check (L14, L15)
 ```
 Package manager: **npm** (pnpm uses junctions on Windows; avoid). ESM, Node 20+. Commands: `npm run build` (langium generate + tsc), `npm run lint` (biome + tsc --noEmit + lint-chars), `npm test` (vitest, offline). No git calls anywhere in `src/`.
@@ -616,9 +616,9 @@ TDD per task: commit failing tests first, then code. For a bug, a failing test f
 ### 6.2 Which tests prove each feature
 | Feature | Test (Vitest) |
 |---|---|
-| Parser | every `examples/*.vis` and `std/*.vis` parses with no diagnostics; each `tests/fixtures/bad/*.vis` gives its expected error code |
+| Parser | every `examples/*.ult` and `std/*.ult` parses with no diagnostics; each `tests/fixtures/bad/*.ult` gives its expected error code |
 | Checker | one bad program per rule: unknown name, `new` on abstract, tools widened in child, state retyped, missing interface method, ambiguous overloads, Bash outside `trusted`, non-exhaustive `match` |
-| Compiler | snapshot of `ClassIR`, JSON Schemas, `contract.json`, `card.json` for `reviewers.vis`; every emitted schema compiles in Ajv |
+| Compiler | snapshot of `ClassIR`, JSON Schemas, `contract.json`, `card.json` for `reviewers.ult`; every emitted schema compiles in Ajv |
 | Objects / constructors | `new` creates the dir tree and `object.json`; overload picked by shape; zero/two matches raise |
 | Sessions | second call passes `resume` with the saved id (asserted on the fake's recorded requests) |
 | **Max plan guard** | with `ANTHROPIC_API_KEY` set in the test env, `run` fails before any driver call with the "unset it" error and the driver records zero requests; with `--allow-api-key` it proceeds; with the variable unset it proceeds |
@@ -633,10 +633,10 @@ TDD per task: commit failing tests first, then code. For a bug, a failing test f
 | Journal / resume | kill after effect 3 (simulated), `resume` replays 1–3 without driver calls and continues live |
 | Exec | timeout kills; log file written; exit code returned |
 | Lint | `lint-chars` fails on a BOM and on U+2028 in a fixture |
-| **SDLC e2e (G11)** | `sdlc.vis` with `--driver fake --bind Gate=AutoGate --bind Escalator=FileEscalator` runs plan → spec → tasks → tests → build → `exec` on `toy-repo`, ends with exit 0; a second fixture set fails one task three times and ends with exit 3 and one escalation |
+| **SDLC e2e (G11)** | `sdlc.ult` with `--driver fake --bind Gate=AutoGate --bind Escalator=FileEscalator` runs plan → spec → tasks → tests → build → `exec` on `toy-repo`, ends with exit 0; a second fixture set fails one task three times and ends with exit 3 and one escalation |
 
 ### 6.3 Live checks (owner approval first)
-- One live `hello.vis` run, then one live `sdlc.vis` run on the toy repo with `HumanGate`, on the Max plan. Before it, state the expected usage (number of sessions and turns) and get approval.
+- One live `hello.ult` run, then one live `sdlc.ult` run on the toy repo with `HumanGate`, on the Max plan. Before it, state the expected usage (number of sessions and turns) and get approval.
 - One live `JiraEscalator` call creating a test issue under ESC-1 only after the owner says yes.
 
 ### 6.4 verify_with
@@ -677,7 +677,7 @@ Owner permission (2026-11-24): spec and SDLC agents may use any available MCP se
 | Accidental per-call API billing | Session manager refuses when `ANTHROPIC_API_KEY` is set unless `--allow-api-key` |
 | Live runs cost plan usage | Offline fake driver for all tests; live runs only with a stated estimate and owner approval |
 | Scope creep | Non-goals list; 17 tasks in tasks.md; patterns, relationships, Bash/trusted and LSP deferred |
-| Self-hosting slips | Target: from wave 3–4, run `sdlc.vis` with real Planner/SpecWriter on the next small task; if the runtime is not ready, keep running the SDLC by hand |
+| Self-hosting slips | Target: from wave 3–4, run `sdlc.ult` with real Planner/SpecWriter on the next small task; if the runtime is not ready, keep running the SDLC by hand |
 
 ---
 
@@ -695,7 +695,7 @@ Owner permission (2026-11-24): spec and SDLC agents may use any available MCP se
 | 9 | Gates: `HumanGate`, `AutoGate`, desugar | 1 |
 | 10 | Escalation: doc, `FileEscalator`, `JiraEscalator` | 1 |
 | 11 | CLI | 1 |
-| 12 | `std/sdlc.vis`, `sdlc.vis`, toy repo, fixtures, offline e2e, live demo | 2 |
+| 12 | `std/sdlc.ult`, `sdlc.ult`, toy repo, fixtures, offline e2e, live demo | 2 |
 Total ≈ 22 h.
 
 ---
@@ -712,7 +712,7 @@ Total ≈ 22 h.
 7. Design patterns: backlog, not V0.
 8. Gates: `await approval(...)` sugar over a `Gate` interface with `HumanGate` and `AutoGate`.
 9. Bash: most agents get none; only a few trusted classes.
-10. Names: language and runtime are both **ultron** (`.vis` source files, extension undecided); CLI first (`ultron run app.vis`), plugin later.
+10. Names: language and runtime are both **ultron** (source files end in `.ult`); CLI first (`ultron run app.ult`), plugin later.
 11. MCP use: spec and SDLC agents may use any available MCP without asking per call; recorded in §7.
 12. Build in waves: `tasks.md` groups tasks into dependency waves; one wave at a time, parallel subagents, review after each wave.
 13. Max plan only: ultron runs via `claude login` on the owner's Max plan, never per-call API billing; the runtime refuses to start a session when `ANTHROPIC_API_KEY` is set unless `--allow-api-key` is passed (§5.3, test in §6.2).
@@ -761,7 +761,7 @@ Total ≈ 22 h.
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.
 - `doc` types are files with typed frontmatter; a method returning a doc returns a `ref` that the runtime validates.
-- The SDLC datatypes live in `std/sdlc.vis` as library code, not built-ins.
+- The SDLC datatypes live in `std/sdlc.ult` as library code, not built-ins.
 - Agents run commands through `commands:` and an in-process MCP tool, so the SDLC sample needs no Bash.
 - A run journal gives `ultron resume` after stalls, usage limits and human-gate waits.
 - `settingSources: []`: user and project Claude Code settings never leak into object sessions.

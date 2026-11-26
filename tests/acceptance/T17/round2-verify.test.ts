@@ -105,7 +105,7 @@ describe("T17 r2: exec `under:`/`files:` keeps agent-named files inside <repo>/t
     expect(() => req(r, ["tests/../**/*.js"])).toThrow(/exec:/);
   });
 
-  it("in sdlc.vis the exec command and `under` are literals: no agent output reaches them", async () => {
+  it("in sdlc.ult the exec command and `under` are literals: no agent output reaches them", async () => {
     p = makeSdlcProject();
     const l = await loadProject(p.root, join(p.root, ...SDLC_VIS.split("/")));
     const execs: { args: { name: string; value: { kind: string; value?: unknown } }[] }[] = [];
@@ -194,11 +194,11 @@ program P(doc: ref<Doc>) {
     async () => {
       p = makeProject();
       writeDoc(p.root, DOC);
-      p.write("c.vis", SRC);
+      p.write("c.ult", SRC);
       const fx = p.fixtures("fx", { "W.work": [step, step] });
       const r = await ultron(
         p,
-        ["run", "c.vis", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
+        ["run", "c.ult", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
         "approve\nok\n",
       );
       expect(r.code, show(r)).toBe(3);
@@ -212,11 +212,11 @@ program P(doc: ref<Doc>) {
     async () => {
       p = makeProject();
       writeDoc(p.root, DOC);
-      p.write("c.vis", SRC);
+      p.write("c.ult", SRC);
       const fx = p.fixtures("fx", { "W.work": [step, step] });
       const first = await ultron(
         p,
-        ["run", "c.vis", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
+        ["run", "c.ult", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx],
         "quit\n",
       );
       expect(first.code, show(first)).toBe(75);

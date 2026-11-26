@@ -108,7 +108,7 @@ describe("T11 bind and interface dispatch", () => {
   });
 
   it("member access on a doc ref reads the doc's frontmatter field", async () => {
-    // A method whose result is a doc returns ref<Doc> (spec 3.3); sdlc.vis reads `tasks.waves` from one.
+    // A method whose result is a doc returns ref<Doc> (spec 3.3); sdlc.ult reads `tasks.waves` from one.
     const api = await loadInterpreter();
     world = makeWorld();
     const built = buildProgram(P.docAccess);

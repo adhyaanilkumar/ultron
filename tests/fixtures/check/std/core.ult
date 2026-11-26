@@ -1,4 +1,4 @@
-// Test stub of std/core.vis (T03 tester). The real file lands with T14; this stub carries only what the
+// Test stub of std/core.ult (T03 tester). The real file lands with T14; this stub carries only what the
 // three examples use, with the shapes from spec 4 (Gates, Escalation, ErrorKind). `escalate` became a soft
 // keyword in T03, so the Escalator method has the spec's name.
 enum Verdict { approve, changes, reject, sendBack }

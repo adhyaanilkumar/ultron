@@ -141,7 +141,7 @@ export function wire(o: WiringOptions): Wiring {
   return { runner, claims, natives, escalators, log };
 }
 
-/** `project`/`epic` from the escalator object's constructor args (std/core.vis); facts fill what is missing. */
+/** `project`/`epic` from the escalator object's constructor args (std/core.ult); facts fill what is missing. */
 export function escalatorArgs(target: ObjectRef): { project?: string; epic?: string } {
   try {
     const o = JSON.parse(readFileSync(join(target.dir, "object.json"), "utf8")) as { args?: Record<string, unknown> };

@@ -10,9 +10,9 @@ decisions 16, 20, 21, 22, 34, 37, 43; tasks.md T17 incl. "Also (wave 7 review)".
 
 | Path | What the tests need |
 |---|---|
-| `std/sdlc.vis` | Parses with no diagnostics, passes lint-chars, compiles with `std/core.vis`. Declares `doc Intent`, `doc Spec`, `doc TaskList`, `doc Plan`, `Review` (doc or type), `type Task`, and `interface Revisable { revise(comment: text) -> ref<Doc> }`. TaskList frontmatter is `waves: [{ tasks: Task[] }]` (the names `sdlc.vis` uses), and every `Task` has a required text `id`. |
-| `std/core.vis` | Adds `interface Escalator`, and `agent FileEscalator` / `agent JiraEscalator` implementing it (package `std`, constructible with `project`/`epic` args, as `new Escalator(project: "ESC", epic: "ESC-1")` in 3.6). `--bind Escalator=FileEscalator` must beat the program's own `bind Escalator to JiraEscalator`. |
-| `examples/sdlc/sdlc.vis` | Compiles (with its import of `std/sdlc.vis`) to program `Sdlc(idea, repo)` and instantiable `Planner`, `SpecWriter`, `Decomposer`, `Tester`, `Developer`; the four gated stages have `revise`. No class lists Bash. `Developer` has `commands:`. The program has a `try`, a `parallel for` and its own `exec`. `ultron check examples/sdlc/sdlc.vis` exits 0. |
+| `std/sdlc.ult` | Parses with no diagnostics, passes lint-chars, compiles with `std/core.ult`. Declares `doc Intent`, `doc Spec`, `doc TaskList`, `doc Plan`, `Review` (doc or type), `type Task`, and `interface Revisable { revise(comment: text) -> ref<Doc> }`. TaskList frontmatter is `waves: [{ tasks: Task[] }]` (the names `sdlc.ult` uses), and every `Task` has a required text `id`. |
+| `std/core.ult` | Adds `interface Escalator`, and `agent FileEscalator` / `agent JiraEscalator` implementing it (package `std`, constructible with `project`/`epic` args, as `new Escalator(project: "ESC", epic: "ESC-1")` in 3.6). `--bind Escalator=FileEscalator` must beat the program's own `bind Escalator to JiraEscalator`. |
+| `examples/sdlc/sdlc.ult` | Compiles (with its import of `std/sdlc.ult`) to program `Sdlc(idea, repo)` and instantiable `Planner`, `SpecWriter`, `Decomposer`, `Tester`, `Developer`; the four gated stages have `revise`. No class lists Bash. `Developer` has `commands:`. The program has a `try`, a `parallel for` and its own `exec`. `ultron check examples/sdlc/sdlc.ult` exits 0. |
 | `examples/sdlc/toy-repo/` | Plain JavaScript, `package.json` with no dependencies, no `node_modules`, no TypeScript, lint-chars clean. The code as committed must **fail** the Tester's tests (see below); the Developer's fixture writes make them pass. |
 | `examples/sdlc/fixtures/pass/` | One wave with at least 2 tasks. AutoGate approves everything. Exit 0. |
 | `examples/sdlc/fixtures/fail/` | Exactly one task fails `node --test` in all 3 rounds; exit 3 with exactly one escalation, kind `CommandFailed`, rounds 1, 2, 3. |
@@ -29,7 +29,7 @@ decisions 16, 20, 21, 22, 34, 37, 43; tasks.md T17 incl. "Also (wave 7 review)".
 ### Runs (child processes, project = a temp copy of `std/` + `examples/sdlc/`, path with spaces)
 
 ```
-ultron run examples/sdlc/sdlc.vis --arg "idea=Add a slugify() helper" --arg repo=examples/sdlc/toy-repo \
+ultron run examples/sdlc/sdlc.ult --arg "idea=Add a slugify() helper" --arg repo=examples/sdlc/toy-repo \
   --driver fake --fixtures examples/sdlc/fixtures/<set> --bind Gate=AutoGate --bind Escalator=FileEscalator
 ```
 
@@ -38,7 +38,7 @@ ultron run examples/sdlc/sdlc.vis --arg "idea=Add a slugify() helper" --arg repo
 - `ultron run` and `ultron resume` go through T12's journal: `<cwd>/.ultron/runs/<runId>/journal.jsonl`, read with T12's `readJournal`. In a pass run it holds `new`, `call`, `native` and `exec` entries only. Gate questions are `<gate object id>@[i,..]` (decision 37) and name an `AutoGate` object. There are at least 3 `@[]` questions (intent, spec, tasks) and a `@[i]` question for each task index `i`.
 - Each task's Tester and Developer objects (matched by `object.json` `args.task.id`) are journaled under iteration `[i]`, where `i` is the task's index in its wave. The entries of two tasks in one wave overlap in journal order (they run concurrently). Every wave-1 entry comes before any wave-2 entry.
 - Every journaled `exec` of a pass run has `exitCode` 0, and afterwards `node --test` passes in the copied toy repo.
-- The fail run's single `.ultron/runs/<runId>/escalations/E<n>.md` validates against `std/core.vis`'s `Escalation` doc schema and has no `issue`. The journal holds at least 3 failing `exec` runs, and the failing task got 3 Developer objects.
+- The fail run's single `.ultron/runs/<runId>/escalations/E<n>.md` validates against `std/core.ult`'s `Escalation` doc schema and has no `issue`. The journal holds at least 3 failing `exec` runs, and the failing task got 3 Developer objects.
 - Resume: the run without `--bind Gate=AutoGate` (the program's own `HumanGate`), stdin `quit`, exits 75 and prints `ultron resume <runId>`. Then `ultron resume <runId> --driver fake --fixtures <pass minus every key of classes that already exist> --bind Escalator=FileEscalator`, with piped `approve` and comment lines, exits 0 with the same `run:` id and creates no second Planner, SpecWriter or Decomposer.
 
 ### Adversarial cases (fixtures derived from the pass set by helpers proven in `helpers-proof.test.ts`)
@@ -57,7 +57,7 @@ ultron run examples/sdlc/sdlc.vis --arg "idea=Add a slugify() helper" --arg repo
 
 | File | Covers |
 |---|---|
-| `sdlc-sources.test.ts` | std/sdlc.vis, the core escalators, sdlc.vis compiles, toy repo, fixture sets |
+| `sdlc-sources.test.ts` | std/sdlc.ult, the core escalators, sdlc.ult compiles, toy repo, fixture sets |
 | `sdlc-runs.test.ts` | pass, fail, two-waves and resume runs; journal, gate ids, concurrency |
 | `sdlc-adversarial.test.ts` | missing fixtures, no code, test edits, Bash |
 | `helpers.ts` / `helpers-proof.test.ts` | helpers, proven on hand-built data and real T12 runs (pass before T17 exists) |

@@ -318,7 +318,7 @@ export function owner(waveAnswers: Answer[]): Answerer {
   };
 }
 
-/** `ultron run examples/sdlc/sdlc.vis ...` with the program's own HumanGate (no `--bind Gate=...`). */
+/** `ultron run examples/sdlc/sdlc.ult ...` with the program's own HumanGate (no `--bind Gate=...`). */
 export function humanRunArgs(fixtures: string): string[] {
   return [
     "run",

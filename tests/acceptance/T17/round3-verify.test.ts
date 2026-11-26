@@ -163,9 +163,9 @@ program P(doc: ref<Doc>) {
     async () => {
       p = makeProject();
       writeDoc(p.root, DOC);
-      p.write("n.vis", SRC);
+      p.write("n.ult", SRC);
       const fx = p.fixtures("fx", { "W.work": [step, step] });
-      const args = ["n.vis", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx];
+      const args = ["n.ult", "--arg", `doc=${DOC}`, "--driver", "fake", "--fixtures", fx];
       const base = await ultron(p, ["run", ...args], "approve\nok\n");
       expect(base.code, show(base)).toBe(3);
       expect(kinds(p.root, base.stdout)).toEqual(["WriteConflict"]);

@@ -1,7 +1,7 @@
 # T09 acceptance tests: objects, constructors, overloads
 
 Written by the independent tester before any implementation exists. Developers never edit files in
-this folder. Spec refs: 3.3, 3.5 (`reviewers.vis`), 4 (Object, Constructor, Abstract agent,
+this folder. Spec refs: 3.3, 3.5 (`reviewers.ult`), 4 (Object, Constructor, Abstract agent,
 Polymorphism: constructors, Native methods rows), 5.1-5.3, 6.2 (Objects / constructors row).
 
 ## API contract (implement to this)

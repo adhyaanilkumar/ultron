@@ -29,10 +29,10 @@ const errors = (r: { diagnostics: { severity: string; code: string; message: str
 describe("compileModules: each module keeps its own package", () => {
   it("package lines, folder defaults and an override for a library module", () => {
     const root = tmp();
-    const lib = parseString("package lib\nagent L {\n  native a() -> text\n}\n", join(root, "lib.vis")).ast;
-    const tools = parseString("agent T {\n  native b() -> text\n}\n", join(root, "tools", "t.vis")).ast;
-    const std = parseString("agent S {\n  native c() -> text\n}\n", join(root, "..", "std", "core.vis")).ast;
-    const main = parseString("package app\nagent M {\n  native d() -> text\n}\n", join(root, "main.vis")).ast;
+    const lib = parseString("package lib\nagent L {\n  native a() -> text\n}\n", join(root, "lib.ult")).ast;
+    const tools = parseString("agent T {\n  native b() -> text\n}\n", join(root, "tools", "t.ult")).ast;
+    const std = parseString("agent S {\n  native c() -> text\n}\n", join(root, "..", "std", "core.ult")).ast;
+    const main = parseString("package app\nagent M {\n  native d() -> text\n}\n", join(root, "main.ult")).ast;
     const r = compileModules([std, lib, tools, main], { root, modulePackage: (m) => (m === std ? "std" : undefined) });
     expect(errors(r)).toEqual([]);
     const pkg = Object.fromEntries(r.classes.map((c) => [c.name, c.package]));
@@ -40,7 +40,7 @@ describe("compileModules: each module keeps its own package", () => {
   });
 
   it("a single module is unchanged", () => {
-    const r = compile(parseString("package p\nagent A {\n  native a() -> text\n}\n", "a.vis").ast);
+    const r = compile(parseString("package p\nagent A {\n  native a() -> text\n}\n", "a.ult").ast);
     expect(r.classes[0]?.package).toBe("p");
   });
 });
@@ -55,34 +55,34 @@ describe("duplicate declarations are compile errors naming both places", () => {
   ];
   for (const [kind, a, b] of cases) {
     it(`duplicate-${kind} across two modules`, () => {
-      const ma = parseString(a, "/p/a.vis").ast;
-      const mb = parseString(`\n${b}`, "/p/b.vis").ast;
+      const ma = parseString(a, "/p/a.ult").ast;
+      const mb = parseString(`\n${b}`, "/p/b.ult").ast;
       const found = errors(compileModules([ma, mb], { package: "p" })).filter((d) => d.code === `duplicate-${kind}`);
       expect(found, kind).toHaveLength(1);
-      expect(found[0]?.message).toMatch(/a\.vis:1/);
-      expect(found[0]?.message).toMatch(/b\.vis:2/);
+      expect(found[0]?.message).toMatch(/a\.ult:1/);
+      expect(found[0]?.message).toMatch(/b\.ult:2/);
     });
   }
 
   it("two kinds with one name clash too; within one module as well", () => {
-    const r = compile(parseString("enum D { a }\ntype D {\n  x: text\n}\n", "/p/one.vis").ast, { package: "p" });
+    const r = compile(parseString("enum D { a }\ntype D {\n  x: text\n}\n", "/p/one.ult").ast, { package: "p" });
     expect(errors(r).map((d) => d.code)).toContain("duplicate-type");
     const again = compile(parseString('agent A {\n  tools: ["Read"]\n}\nagent A {\n  tools: ["Write"]\n}\n').ast);
     expect(errors(again).filter((d) => d.code === "duplicate-class")).toHaveLength(1);
   });
 
-  it("the CLI refuses a user type that clashes with std/core.vis", async () => {
+  it("the CLI refuses a user type that clashes with std/core.ult", async () => {
     const root = tmp();
-    const file = write(root, "m.vis", "type Decision {\n  ok: bool\n}\nprogram P() {\n  return 1\n}\n");
+    const file = write(root, "m.ult", "type Decision {\n  ok: bool\n}\nprogram P() {\n  return 1\n}\n");
     const p = await loadProject(root, file);
     expect(p.errors.join("\n")).toContain("duplicate-type");
-    expect(p.errors.join("\n")).toContain("core.vis");
+    expect(p.errors.join("\n")).toContain("core.ult");
   });
 
-  it("the CLI keeps std/core.vis classes in package std and an import in its own folder", async () => {
+  it("the CLI keeps std/core.ult classes in package std and an import in its own folder", async () => {
     const root = tmp();
-    write(root, "tools/lib.vis", "agent ToolAgent {\n  native ping() -> text\n}\n");
-    const file = write(root, "main.vis", 'import "tools/lib.vis"\nprogram P() {\n  return 1\n}\n');
+    write(root, "tools/lib.ult", "agent ToolAgent {\n  native ping() -> text\n}\n");
+    const file = write(root, "main.ult", 'import "tools/lib.ult"\nprogram P() {\n  return 1\n}\n');
     const p = await loadProject(root, file);
     expect(p.errors).toEqual([]);
     expect(p.built?.classes.ToolAgent?.package).toBe("tools");

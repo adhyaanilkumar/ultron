@@ -7,7 +7,7 @@ Spec refs: 3.6, 5.5, decisions 34, 37, 42, 46-51 (51 supersedes 47); tasks.md T2
 
 ### Subject shape
 
-The end-of-wave gate (in `examples/sdlc/sdlc.vis`) asks about **one doc** (a gate's subject is always a doc ref).
+The end-of-wave gate (in `examples/sdlc/sdlc.ult`) asks about **one doc** (a gate's subject is always a doc ref).
 Its frontmatter carries:
 
 - the TaskList: either the TaskList doc's own `vis://Decomposer/...` ref as a string value, or its `waves` list;
@@ -15,7 +15,7 @@ Its frontmatter carries:
   the id of the task it escalated (`T<n>`, the escalated object's `object.json` `args.task.id`), as string values.
 
 Suggested (not required) names: `doc WaveReport { wave: number, tasks: ref<TaskList>, escalations: WaveEscalation[], body }`
-with `type WaveEscalation { id: text, task: text, kind: ErrorKind }` in `std/sdlc.vis`. The tests only search the
+with `type WaveEscalation { id: text, task: text, kind: ErrorKind }` in `std/sdlc.ult`. The tests only search the
 frontmatter's string values (whole words), so any field names work.
 
 ### What the owner sees (stdout, HumanGate's T14 block)
@@ -68,7 +68,7 @@ The tests derive the other sets in the project copy (helpers proven in `helpers-
 
 ### Runs
 
-`ultron run examples/sdlc/sdlc.vis --arg "idea=Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures <set> --bind Escalator=FileEscalator`
+`ultron run examples/sdlc/sdlc.ult --arg "idea=Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures <set> --bind Escalator=FileEscalator`
 (no `--bind Gate=...`: the program's own HumanGate), in a temp copy of `std/` + `examples/sdlc/` (path with spaces).
 `drive()` answers each question only after its `Verdict:` line is printed: `approve` to every non-wave gate, and a
 scripted list to the wave gates. Resume: `ultron resume <runId> --driver fake --fixtures <set> --bind Escalator=FileEscalator`.

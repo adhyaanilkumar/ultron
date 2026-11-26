@@ -105,7 +105,7 @@ agent Twin {
 }
 `;
 
-/** Stand-in for std/core.vis (T14), as in T05's helpers. */
+/** Stand-in for std/core.ult (T14), as in T05's helpers. */
 export const STD_STUB = `enum Verdict { approve, changes, reject, sendBack }
 type Decision {
   verdict: Verdict
@@ -118,7 +118,7 @@ interface Gate {
 `;
 
 export function compileClasses(source: string): Record<string, ClassIR> {
-  const { ast, diagnostics } = parseString(source, "memory.vis");
+  const { ast, diagnostics } = parseString(source, "memory.ult");
   expect(diagnostics, `test source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   const result = compile(ast, { package: "team" });
   const errors = result.diagnostics.filter((d) => d.severity === "error");
@@ -129,7 +129,7 @@ export function compileClasses(source: string): Record<string, ClassIR> {
 }
 
 export function reviewersClasses(): Record<string, ClassIR> {
-  return compileClasses(`${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.vis"), "utf8")}`);
+  return compileClasses(`${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.ult"), "utf8")}`);
 }
 
 /** Deep copy, so tests can tamper with an IR without touching the shared one. */

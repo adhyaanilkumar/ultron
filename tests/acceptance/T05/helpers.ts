@@ -53,7 +53,7 @@
 //   skills: one per vtable method: { id: <method>, name, description, tags: string[],
 //   inputSchema, outputSchema }  (A2A has no standard schema field; these two keys are the ultron extension).
 //
-// std/core.vis does not exist yet (T14), so tests prepend STD_STUB below to the source text.
+// std/core.ult does not exist yet (T14), so tests prepend STD_STUB below to the source text.
 // ---------------------------------------------------------------------------------------------
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -64,7 +64,7 @@ import { parseString, type UltronAst } from "../../../src/language/parse.js";
 export type Json = Record<string, unknown>;
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 
-/** Stand-in for the parts of std/core.vis that reviewers.vis uses (Doc, Decision, Verdict, Gate). */
+/** Stand-in for the parts of std/core.ult that reviewers.ult uses (Doc, Decision, Verdict, Gate). */
 export const STD_STUB = `enum Verdict { approve, changes, reject, sendBack }
 type Decision {
   verdict: Verdict
@@ -101,14 +101,14 @@ export async function loadCompiler(): Promise<CompilerApi> {
   return (await import(/* @vite-ignore */ url)) as CompilerApi;
 }
 
-export function parseOk(source: string, path = "memory.vis"): UltronAst {
+export function parseOk(source: string, path = "memory.ult"): UltronAst {
   const { ast, diagnostics } = parseString(source, path);
   expect(diagnostics, `test source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   return ast;
 }
 
 export function reviewersSource(): string {
-  return `${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.vis"), "utf8")}`;
+  return `${STD_STUB}\n${readFileSync(join(REPO, "examples", "reviewers.ult"), "utf8")}`;
 }
 
 export function cls(result: CompileResult, name: string): Json {

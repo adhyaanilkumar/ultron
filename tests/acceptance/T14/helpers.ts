@@ -17,7 +17,7 @@ import { newObject, type ObjectRef } from "../../../src/runtime/objects.js";
 import type { SessionRunner } from "../../../src/session/index.js";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
-export const CORE_PATH = join(REPO, "std", "core.vis");
+export const CORE_PATH = join(REPO, "std", "core.ult");
 
 // ------------------------------------------------------------------ the API under test (loaded by URL)
 
@@ -59,7 +59,7 @@ export function readCore(): string {
   return readFileSync(CORE_PATH, "utf8");
 }
 
-export function parseOk(source: string, path = "memory.vis"): UltronAst {
+export function parseOk(source: string, path = "memory.ult"): UltronAst {
   const { ast, diagnostics } = parseString(source, path);
   expect(diagnostics, `source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   return ast;
@@ -239,7 +239,7 @@ export interface World {
 }
 
 /**
- * Compiles core.vis + `extra`, builds a registry with `registerGates`, and returns helpers. `input` is the
+ * Compiles core.ult + `extra`, builds a registry with `registerGates`, and returns helpers. `input` is the
  * HumanGate stdin; output is captured in `out`.
  */
 export async function world(

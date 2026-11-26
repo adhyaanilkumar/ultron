@@ -67,13 +67,13 @@ const tmp = mkdtempSync(join(tmpdir(), "ultron t02 "));
 let counter = 0;
 /** Write `src` to a fresh temp file (the temp dir name has spaces) and parse it. */
 async function parseText(src: string, dir = tmp) {
-  const file = join(dir, `case ${counter++}.vis`);
+  const file = join(dir, `case ${counter++}.ult`);
   writeFileSync(file, src, "utf8");
   return (await parse(file)) as { ast: Node; diagnostics: Diag[] };
 }
 
 describe("T02 criterion 1: the spec examples parse with zero diagnostics", () => {
-  const examples = ["examples/hello.vis", "examples/reviewers.vis", "examples/sdlc/sdlc.vis"];
+  const examples = ["examples/hello.ult", "examples/reviewers.ult", "examples/sdlc/sdlc.ult"];
   for (const ex of examples) {
     it(`${ex} parses with no diagnostics`, async () => {
       const res = (await parse(join(root, ex))) as { ast: Node; diagnostics: Diag[] };
@@ -82,8 +82,8 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     });
   }
 
-  it("hello.vis has the declarations in order, with the prompt body and {{path}} kept", async () => {
-    const { ast } = (await parse(join(root, "examples/hello.vis"))) as { ast: Node };
+  it("hello.ult has the declarations in order, with the prompt body and {{path}} kept", async () => {
+    const { ast } = (await parse(join(root, "examples/hello.ult"))) as { ast: Node };
     expect((ast.decls as Node[]).map((d) => d.$type)).toEqual(["Enum", "TypeDecl", "Agent", "Program"]);
     expect(named(ast, "Enum", "Tone").values).toEqual(["plain", "formal"]);
     const m = named(ast, "Method", "summarize");
@@ -96,8 +96,8 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     expect(state?.name).toBe("notes");
   });
 
-  it("reviewers.vis: abstract agent, extends, implements, named constructor, override, ensures", async () => {
-    const { ast } = (await parse(join(root, "examples/reviewers.vis"))) as { ast: Node };
+  it("reviewers.ult: abstract agent, extends, implements, named constructor, override, ensures", async () => {
+    const { ast } = (await parse(join(root, "examples/reviewers.ult"))) as { ast: Node };
     expect(named(ast, "Agent", "Critic").abstract).toBe(true);
     expect(named(ast, "Agent", "StyleCritic").abstract).toBeFalsy();
     expect((named(ast, "Agent", "StyleCritic").parent as Node).$refText).toBe("Critic");
@@ -118,9 +118,9 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     expect(ofType(ast, "Raise")).toHaveLength(1);
   });
 
-  it("sdlc.vis: import, binds, fn, parallel for with max, try/escalate, exec", async () => {
-    const { ast } = (await parse(join(root, "examples/sdlc/sdlc.vis"))) as { ast: Node };
-    expect((ast.imports as Node[]).map((i) => i.path)).toEqual(["std/sdlc.vis"]);
+  it("sdlc.ult: import, binds, fn, parallel for with max, try/escalate, exec", async () => {
+    const { ast } = (await parse(join(root, "examples/sdlc/sdlc.ult"))) as { ast: Node };
+    expect((ast.imports as Node[]).map((i) => i.path)).toEqual(["std/sdlc.ult"]);
     const prog = named(ast, "Program", "Sdlc");
     expect(prog.binds as Node[]).toHaveLength(2);
     expect((prog.fns as Node[]).map((f) => f.name)).toEqual(["gated"]);
@@ -143,10 +143,10 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     expect(ofType(ast, "Agent")).toHaveLength(6);
   });
 
-  it("every std/*.vis that exists parses with no diagnostics (spec 6.2)", async () => {
+  it("every std/*.ult that exists parses with no diagnostics (spec 6.2)", async () => {
     let files: string[] = [];
     try {
-      files = readdirSync(join(root, "std")).filter((f) => f.endsWith(".vis"));
+      files = readdirSync(join(root, "std")).filter((f) => f.endsWith(".ult"));
     } catch {
       files = [];
     }
@@ -157,8 +157,8 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
   });
 });
 
-describe("T02 criterion 2: each tests/fixtures/bad/syntax-*.vis gives its expected diagnostic and line", () => {
-  const bad = readdirSync(badDir).filter((f) => /^syntax-.*\.vis$/.test(f));
+describe("T02 criterion 2: each tests/fixtures/bad/syntax-*.ult gives its expected diagnostic and line", () => {
+  const bad = readdirSync(badDir).filter((f) => /^syntax-.*\.ult$/.test(f));
 
   it("there are at least 8 syntax fixtures", () => {
     expect(bad.length).toBeGreaterThanOrEqual(8);
@@ -191,7 +191,7 @@ describe("T02 criterion 2: each tests/fixtures/bad/syntax-*.vis gives its expect
 
 describe("T02 adversarial cases", () => {
   it("`package a.b` as the first line sets ast.pkg", async () => {
-    const { ast, diagnostics } = await parseText('package ultron.sdlc\nimport "std/sdlc.vis"\nenum E { a }\n');
+    const { ast, diagnostics } = await parseText('package ultron.sdlc\nimport "std/sdlc.ult"\nenum E { a }\n');
     expect(diagnostics, fmt(diagnostics)).toEqual([]);
     expect(ast.pkg).toBe("ultron.sdlc");
     expect(ast.imports as Node[]).toHaveLength(1);
@@ -296,7 +296,7 @@ describe("T02 adversarial cases", () => {
 
   it("string paths with spaces parse (state `at`, import)", async () => {
     const src = [
-      'import "lib/my types.vis"',
+      'import "lib/my types.ult"',
       "agent A {",
       '  private state notes: markdown at "my notes/today file.md"',
       "}",
@@ -304,18 +304,18 @@ describe("T02 adversarial cases", () => {
     ].join("\n");
     const { ast, diagnostics } = await parseText(src);
     expect(diagnostics, fmt(diagnostics)).toEqual([]);
-    expect((ast.imports as Node[])[0]?.path).toBe("lib/my types.vis");
+    expect((ast.imports as Node[])[0]?.path).toBe("lib/my types.ult");
     expect(ofType(ast, "StateDecl")[0]?.path).toBe("my notes/today file.md");
   });
 
   it("a file in a directory whose path has spaces parses (examples copied there)", async () => {
     const dir = mkdtempSync(join(tmpdir(), "dir with spaces "));
-    const res = await parseText(readFileSync(join(root, "examples/reviewers.vis"), "utf8"), dir);
+    const res = await parseText(readFileSync(join(root, "examples/reviewers.ult"), "utf8"), dir);
     expect(res.diagnostics, fmt(res.diagnostics)).toEqual([]);
   });
 
   it("CRLF versions of all three examples parse with zero diagnostics", async () => {
-    for (const ex of ["examples/hello.vis", "examples/reviewers.vis", "examples/sdlc/sdlc.vis"]) {
+    for (const ex of ["examples/hello.ult", "examples/reviewers.ult", "examples/sdlc/sdlc.ult"]) {
       const crlf = readFileSync(join(root, ex), "utf8").replace(/\r?\n/g, "\r\n");
       const res = await parseText(crlf);
       expect(res.diagnostics, `${ex}\n${fmt(res.diagnostics)}`).toEqual([]);

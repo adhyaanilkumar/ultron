@@ -39,7 +39,7 @@ const LINK = IS_WIN ? "junction" : "dir";
 
 /** Compiles one agent with an explicit package; returns its ClassIR (diagnostics ignored on purpose). */
 function one(source: string, pkg = "p"): ClassIR {
-  const { ast, diagnostics } = parseString(source, "m.vis");
+  const { ast, diagnostics } = parseString(source, "m.ult");
   expect(diagnostics).toEqual([]);
   const c = compile(ast, { package: pkg }).classes[0];
   if (!c) throw new Error("no class");

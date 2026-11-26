@@ -35,7 +35,7 @@ agent Peer {
 `;
 
 const MAIN = `package app
-import "lib/lib.vis"
+import "lib/lib.ult"
 agent Outsider {
   model: "haiku"
   tools: ["Read"]
@@ -77,8 +77,8 @@ describe("r3: protected access per package, end to end through ultron run", () =
     async () => {
       p = makeProject();
       const proj = p;
-      proj.write("lib/lib.vis", LIB);
-      const file = proj.write("main.vis", MAIN);
+      proj.write("lib/lib.ult", LIB);
+      const file = proj.write("main.ult", MAIN);
       const seen: Record<string, string> = {};
       const step = readsKeeperNotes(proj.root, seen);
       const driver = new RecordingDriver({ "Outsider.peek": [step], "Peer.peek": [step], "AppHeir.peek": [step] });

@@ -77,7 +77,7 @@ describe("T25 raisedAs in the Escalation doc (decision 39)", () => {
     expect(fm.raisedAs).toBe("UsageLimit");
   });
 
-  it("writeEscalationDoc writes raisedAs only when given; core.vis's Escalation schema accepts both", async () => {
+  it("writeEscalationDoc writes raisedAs only when given; core.ult's Escalation schema accepts both", async () => {
     const schema = compileOk(readCore()).schemas.docs.Escalation;
     expect(schema).toBeDefined();
     const ok = validator(schema ?? {});

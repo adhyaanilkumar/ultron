@@ -6,13 +6,13 @@ import { compileSchemas, type JsonSchema } from "../../../src/compiler/schema.js
 import { parseString } from "../../../src/language/parse.js";
 import { REPO } from "../T11/helpers.js";
 
-/** The compiled `doc Escalation` schema from the real std/core.vis (T14). */
+/** The compiled `doc Escalation` schema from the real std/core.ult (T14). */
 export function escalationSchema(): JsonSchema {
-  const text = readFileSync(join(REPO, "std", "core.vis"), "utf8");
-  const { ast, diagnostics } = parseString(text, join(REPO, "std", "core.vis"));
-  if (diagnostics.length > 0) throw new Error(`std/core.vis must parse: ${JSON.stringify(diagnostics)}`);
+  const text = readFileSync(join(REPO, "std", "core.ult"), "utf8");
+  const { ast, diagnostics } = parseString(text, join(REPO, "std", "core.ult"));
+  if (diagnostics.length > 0) throw new Error(`std/core.ult must parse: ${JSON.stringify(diagnostics)}`);
   const schema = compileSchemas(ast).docs.Escalation;
-  if (!schema) throw new Error("std/core.vis has no doc Escalation");
+  if (!schema) throw new Error("std/core.ult has no doc Escalation");
   return schema;
 }
 

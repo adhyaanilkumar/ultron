@@ -1,5 +1,5 @@
-// std/sdlc.vis: the AI-native SDLC datatypes as library code (spec 3.3, 3.6, 5.6). Not built-ins: a program
-// that runs the SDLC imports this file (`import "std/sdlc.vis"`). Each stage's output is a doc (a markdown file
+// std/sdlc.ult: the AI-native SDLC datatypes as library code (spec 3.3, 3.6, 5.6). Not built-ins: a program
+// that runs the SDLC imports this file (`import "std/sdlc.ult"`). Each stage's output is a doc (a markdown file
 // with typed frontmatter) that the next stage reads and a gate approves.
 
 /// Stage 1 (Plan): the problem and the proposed outcome.

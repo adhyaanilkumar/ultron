@@ -4,7 +4,7 @@ import { parseString } from "../language/parse.js";
 import { arr, type Node, nodePos, str } from "./pos.js";
 import type { Diagnostic } from "./types.js";
 
-/** One loaded `.vis` file. */
+/** One loaded `.ult` file. */
 export interface ModuleInfo {
   /** Absolute path, or undefined for an in-memory module. */
   path: string | undefined;
@@ -79,12 +79,12 @@ export interface Graph {
 }
 
 /**
- * Loads the import closure of `main`. Imports are transitive; `<stdDir>/core.vis` is the implicit prelude of
+ * Loads the import closure of `main`. Imports are transitive; `<stdDir>/core.ult` is the implicit prelude of
  * every module (skipped silently when absent). Cycles terminate (visited set). The main module's own
  * unresolved imports point at their `import` keyword; problems inside imported files carry `file`.
  */
 export function loadGraph(main: ModuleInfo, stdDir: string): Graph {
-  const prelude = resolve(stdDir, "core.vis");
+  const prelude = resolve(stdDir, "core.ult");
   const seen = new Set<string>();
   if (main.path) seen.add(pathKey(main.path));
   const imported: ModuleInfo[] = [];
