@@ -34,6 +34,10 @@ describe(`T26 round 2: since ${START_COMMIT}, only T17's reviewed test changes`,
     expect(r.removedAssertions).toEqual([
       // Reviewed in T27 round 1: decision 51 adds a second `while` to sdlc.vis (see guard.test.ts).
       'tests/acceptance/T02/parse.test.ts: expect(ofType(ast, "While")).toHaveLength(1)',
+      // Reviewed by the owner 2026-11-26: decision 56 (b) pins env and cwd (see guard.test.ts).
+      "tests/acceptance/T06/drivers.test.ts: expect(arg.options).toEqual(options)",
+      "tests/acceptance/T06/drivers.test.ts: expect(Object.keys(arg.options).sort()).toEqual(Object.keys(options).sort())",
+      "tests/acceptance/T06/round1.test.ts: expect(query.mock.calls[0]?.[0].options).toEqual(options)",
       "tests/acceptance/T16/round1-verify.test.ts: expect(r.code, shown(r)).toBe(1)",
       "tests/acceptance/T16/round1-verify.test.ts: expect(r.err).toMatch(/resum/i)",
     ]);

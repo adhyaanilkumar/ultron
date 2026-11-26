@@ -12,8 +12,16 @@ import { BASE_COMMIT, guardCompare, guardRepo, REPO, REVIEWED_GROWTH, textsAt, t
  * Assertion changes reviewed by the acceptance-test owner, each with its reason. Anything else still fails.
  * - T02's sdlc.vis count of `while` loops goes from 1 to 2: decision 51 (T27, owner 2026-11-25) adds the
  *   end-of-wave `changes` loop next to gated()'s revise loop (T27 tester, round 1).
+ * - T06's "query() gets the caller's options with the same keys" (three assertions): decision 56 (b) makes
+ *   SdkDriver pin an explicit env and an absolute cwd, so the options are the caller's plus those two
+ *   (T21 tester round 4, 97c85d2; approved by the owner 2026-11-26).
  */
-const REVIEWED_ASSERTION_CHANGES = ['tests/acceptance/T02/parse.test.ts: expect(ofType(ast, "While")).toHaveLength(1)'];
+const REVIEWED_ASSERTION_CHANGES = [
+  'tests/acceptance/T02/parse.test.ts: expect(ofType(ast, "While")).toHaveLength(1)',
+  "tests/acceptance/T06/drivers.test.ts: expect(arg.options).toEqual(options)",
+  "tests/acceptance/T06/drivers.test.ts: expect(Object.keys(arg.options).sort()).toEqual(Object.keys(options).sort())",
+  "tests/acceptance/T06/round1.test.ts: expect(query.mock.calls[0]?.[0].options).toEqual(options)",
+];
 
 describe(`T26 criterion 2: acceptance assertions kept since ${BASE_COMMIT}`, () => {
   it("the guard has teeth on a real file: T11's 2.9 s budget loosened to 5 s is flagged", () => {
