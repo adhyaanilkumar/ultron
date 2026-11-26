@@ -574,5 +574,15 @@ Round 6's list stands, minus its first entry (settings `env` blocks as a deny li
 ### Proof
 `npm run build`, `npm run lint`, `npx vitest run tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26`, `npm test`, `npm run test:stress`, at the last commit of the round; the result lines are in the round's report.
 
+### Proof runs (2026-11-26, at d2fa678; the commit after it changes only this file and `lessons.md`)
+- `npm run build`: exit 0, `Langium generator finished successfully`, no tsc output.
+- `npm run lint`: exit 0, `Checked 387 files in 145ms. No fixes applied.`, `lint-chars: 449 files clean`.
+- `npx vitest run tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26`: `Test Files 26 passed (26)`, `Tests 1217 passed (1217)`. T21 alone: 12 files, 979 passed (the 58 and the 6 target tests among them).
+- `npx vitest run tests/unit/session` (at e71f762, the last code commit): `Test Files 20 passed (20)`, `Tests 432 passed (432)`.
+- **`npm test`: no valid result.** One run was started (22:07). About three minutes in, the Claude Code harness stopped it because the machine was critically low on memory (1.9 GB of 15.6 GB free while the run's processes were still alive), and told the session not to start it again unasked. By then the log held 7 files with 16 failed tests, all of them tests that copy the working tree and start build or lint child processes: `tests/unit/build-copy.test.ts` (1), `tests/acceptance/T02/build.test.ts` (1), `tests/acceptance/T01/scaffold.test.ts` (3), and `tests/acceptance/T24/` `round1-verify` (1), `isolation` (2), `helpers-proof` (2), `round2-verify` (6). The run was stopped before Vitest printed any error text, so their cause is not known from the log. None of these files runs session code, and what T01 and T02 check there (`npm run build` and `npm run lint` exit 0 on this tree) had passed minutes before, run directly. Round 6 recorded the same kind of failure in `T24/isolation` when memory ran out at the start of the parallel part. It was not run again.
+- **`npm run test:stress`: not run**, for the same reason (three child runs under CPU load on a machine that had just run out of memory).
+- The harness stopped only the shell of the `npm test` job: npm, Vitest and its workers kept running. They were checked by pid, command line and start time and then stopped by hand; `node_modules`, `dist` and the working tree were checked after (intact, `git status` clean, `.t24-build/` empty).
+- **Still to do by whoever has the memory for it:** `npm test` and `npm run test:stress` at the last commit.
+
 ### MCPs used
 None. Read the JavaScript text inside the bundled `claude.exe` (2.1.331: the `env` value schema, the legacy env map, the order of env sources) and ran the CLI offline against a local server and with `auth status --json` in an isolated home.
