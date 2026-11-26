@@ -1,6 +1,6 @@
 // T16 source loading (spec 3.1, 5.2): `std/core.ult` is implicit. It, every imported file and the user's file are
 // parsed as separate modules (own Langium documents, own lines), then T05 compiles the set (root = the cwd) and
-// T03's checker, when given, runs on the user's module when nothing failed to parse.
+// T03's checker, when given, runs on every loaded module (T28) when nothing failed to parse.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,11 +16,15 @@ export interface CheckDiagnostic {
   message: string;
   line?: number;
   column?: number;
+  /** The file the line and column are in, when it is not the checked module's own file. */
+  file?: string;
 }
 
 /**
- * T03's checker: a pure function over the user's parsed module (its own lines, without std/core.ult) and the
- * absolute file path. Diagnostic lines are lines of that file. T03 resolves core names itself.
+ * T03's checker: a pure function over one parsed module (its own lines, without std/core.ult) and its absolute
+ * file path. loadProject calls it once for every loaded module (the user's file and each imported file, never the
+ * implicit std/core.ult), with each `import` path replaced by the absolute path the loader resolved. Diagnostic
+ * lines are lines of that file (or of `file`, when set). T03 resolves core names itself.
  */
 export type CheckFn = (ast: Module, file: string) => CheckDiagnostic[];
 
@@ -76,6 +80,8 @@ function put<T>(rec: Record<string, T>, key: string, value: T): void {
 interface Source {
   file: string;
   ast: Module;
+  /** The absolute path each of `ast.imports` resolved to, in order (T28: what the checker is told). */
+  imports: string[];
 }
 
 /**
@@ -94,6 +100,7 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
     const parsed = parseString(text, abs);
     for (const d of parsed.diagnostics) add(d.severity, `${abs}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
     if (parsed.diagnostics.some((d) => d.severity === "error")) failed = true;
+    const resolved: string[] = [];
     for (const imp of parsed.ast.imports ?? []) {
       // Relative to the importing file; when no such file exists, relative to the project root (T17, decision 49:
       // `import "std/sdlc.ult"` from examples/sdlc/sdlc.ult finds <root>/std/sdlc.ult).
@@ -102,6 +109,7 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
         const fromRoot = canonical(root, imp.path);
         if (fromRoot.ok && isFile(fromRoot.abs)) c = fromRoot;
       }
+      resolved.push(c.ok ? c.abs : imp.path);
       const where = `${abs}: error: import ${JSON.stringify(imp.path)}`;
       if (!c.ok) {
         add("error", `${where}: ${c.reason} [import-path]`);
@@ -131,7 +139,7 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
       visit(c.abs, next, c.key);
     }
     stack.pop();
-    const src = { file: abs, ast: parsed.ast as Module };
+    const src = { file: abs, ast: parsed.ast as Module, imports: resolved };
     done.set(key, src);
     order.push(src);
     return src;
@@ -147,6 +155,16 @@ function isFile(p: string): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * The module as the checker sees it: each `import` path is the absolute path the loader resolved (relative to the
+ * importing file, else to the project root), so T03 reads the same files. Shallow copies; `src.ast` is unchanged.
+ */
+function withResolvedImports(src: Source): Module {
+  const imports = src.ast.imports ?? [];
+  if (imports.length === 0) return src.ast;
+  return { ...src.ast, imports: imports.map((imp, i) => ({ ...imp, path: src.imports[i] ?? imp.path })) };
 }
 
 function readText(file: string): string {
@@ -168,7 +186,6 @@ export async function loadProject(root: string, file: string, check?: CheckFn): 
   }
   const sources = loadSources(root, file, add);
   if (!sources || errors.length > 0) return { errors, warnings };
-  const own = sources[sources.length - 1] as Source;
 
   const modules = [coreAst.ast as Module, ...sources.map((s) => s.ast)];
   // std/core.ult lives outside the project; its classes keep their own package, "std".
@@ -178,9 +195,18 @@ export async function loadProject(root: string, file: string, check?: CheckFn): 
     add(d.severity, `${file}: ${d.severity}: ${d.message}${about} [${d.code}]`);
   }
   if (check) {
-    for (const d of check(own.ast, file)) {
-      const at = d.line === undefined ? file : `${file}:${d.line}:${d.column ?? 1}`;
-      add(d.severity, `${at}: ${d.severity}: ${d.message} [${d.code}]`);
+    // T28: every loaded module once (dependencies first, the user's file last); T03 checks only the module it is
+    // given. The implicit std/core.ult is not a loaded module. A line printed twice (same file, place, rule) once.
+    const printed = new Set<string>();
+    for (const src of sources) {
+      for (const d of check(withResolvedImports(src), src.file)) {
+        const where = d.file ?? src.file;
+        const at = d.line === undefined ? where : `${where}:${d.line}:${d.column ?? 1}`;
+        const line = `${at}: ${d.severity}: ${d.message} [${d.code}]`;
+        if (printed.has(line)) continue;
+        printed.add(line);
+        add(d.severity, line);
+      }
     }
   }
   if (errors.length > 0) return { errors, warnings };

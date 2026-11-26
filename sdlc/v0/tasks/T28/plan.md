@@ -25,6 +25,7 @@ Reads: `CLAUDE.md`; `sdlc/v0/tasks.md` T28 (and T29, which also touches `src/cli
 
 ## Examples
 Probed before the change with `checkFile`: `examples/hello.ult`, `examples/reviewers.ult`, `examples/sdlc/sdlc.ult`, `std/sdlc.ult`, `std/core.ult` all give no T03 diagnostics. No example change is expected; any change found will be listed here.
+After the fix (round 1): the real `node dist/cli/bin.js check` prints `ok` for all three examples and for `std/sdlc.ult`; no example was changed. `check std/core.ult` still exits 2 with the same 13 compile-time `duplicate-*` lines as before the change (T29's bug, not fixed here); T28 adds no checker line to it.
 
 ## Order
 1. Commit this plan.
