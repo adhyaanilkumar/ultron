@@ -133,10 +133,10 @@ program Par() {
     let w = new Worker(i: x)
     let o = w.work()
     let r = exec(cmd: "node sleep.cjs", cwd: ".", timeout: "1m")
-    let d = await approval("vis://Worker/none/public/a.md", by: g)
+    let d = await approval("ult://Worker/none/public/a.md", by: g)
     let o2 = w.work()
   }
-  let d2 = await approval("vis://Worker/none/public/a.md", by: g)
+  let d2 = await approval("ult://Worker/none/public/a.md", by: g)
   return "done"
 }
 `;

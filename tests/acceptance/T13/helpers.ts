@@ -478,12 +478,12 @@ export function stubEscalators(): {
   };
 }
 
-/** Writes a doc with an empty frontmatter under an object dir and returns its vis:// ref. */
+/** Writes a doc with an empty frontmatter under an object dir and returns its ult:// ref. */
 export function writeDoc(root: string, cls: string, id: string, access: string, path: string): string {
   const abs = join(root, ".agents", cls, id, access, ...path.split("/"));
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, "---\n---\nbody\n", "utf8");
-  return `vis://${cls}/${id}/${access}/${path}`;
+  return `ult://${cls}/${id}/${access}/${path}`;
 }
 
 /** Forward-slash form of a path (FakeDriver and the guard accept both). */

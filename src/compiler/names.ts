@@ -5,7 +5,7 @@
 /**
  * One path segment: ASCII letters, digits, `_` and `-`, in dot-separated runs. An allowlist, so no
  * whitespace, `%`, `\`, `:`, control characters, leading or trailing dots (Windows strips those), `.` or `..`.
- * Every match also matches a segment of T04's REF_PATTERN, so a vis:// ref can always name the file.
+ * Every match also matches a segment of T04's REF_PATTERN, so a ult:// ref can always name the file.
  */
 const SAFE_SEGMENT = /^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+)*$/;
 

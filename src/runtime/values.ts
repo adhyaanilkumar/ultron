@@ -59,10 +59,10 @@ export function setKey(o: Record<string, unknown>, k: string, v: unknown): void 
 }
 
 export function objectString(ref: ObjectRef): string {
-  return `vis://${ref.class}/${ref.id}`;
+  return `ult://${ref.class}/${ref.id}`;
 }
 
-/** Call data: handles become `vis://<Class>/<id>` strings (handle params are typed as strings). Iterative copy. */
+/** Call data: handles become `ult://<Class>/<id>` strings (handle params are typed as strings). Iterative copy. */
 export function toData(v: unknown): unknown {
   return convert(v, (h) => objectString(h.ref));
 }

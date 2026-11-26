@@ -54,7 +54,7 @@ export function reviewFixtures(verdict: string, critic = "StyleCritic"): Fixture
 }
 
 /** The doc that reviewers.ult and GATED review: `--arg doc=<DOC_REF>`, written by `writeDoc`. */
-export const DOC_REF = "vis://Author/a1/public/draft.md";
+export const DOC_REF = "ult://Author/a1/public/draft.md";
 
 /** No agents: returns its one text arg, so `--arg` values can be read back from the `result:` line. */
 export const ECHO = `program Echo(x: text) {

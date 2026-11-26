@@ -223,9 +223,9 @@ export function make(
   return newObject({ root, classIr, args, runner: noSession, ...(id !== undefined ? { id } : {}) });
 }
 
-/** `vis://<Class>/<id>/<access>/<path>` for an object. */
+/** `ult://<Class>/<id>/<access>/<path>` for an object. */
 export function refOf(o: ObjectRef, access: string, path: string): string {
-  return `vis://${o.class}/${o.id}/${access}/${path}`;
+  return `ult://${o.class}/${o.id}/${access}/${path}`;
 }
 
 export interface World {

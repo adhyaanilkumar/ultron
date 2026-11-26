@@ -1,7 +1,7 @@
 // T05 round-2 verification: state `at` paths that are unsafe on Windows or collide (tester, 2026-11-25).
 // Written by the independent tester. Developers never edit this file.
 // Rule tested: every state file must be its own file on Windows (case-insensitive; trailing dots and spaces
-// are stripped; device names like NUL/CON are not files) and addressable by a vis:// ref (T04 REF_PATTERN
+// are stripped; device names like NUL/CON are not files) and addressable by a ult:// ref (T04 REF_PATTERN
 // segments: no whitespace, `%`, `\`). A bad path or a collision gives an error diagnostic.
 import { beforeAll, describe, expect, it } from "vitest";
 import { type CompileResult, type CompilerApi, loadCompiler, parseOk } from "./helpers.js";

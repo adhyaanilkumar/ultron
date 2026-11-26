@@ -31,48 +31,48 @@ function setup(): { root: string; schemas: { docs: Record<string, unknown>; type
 
 describe("wave 6: parseRef refuses Windows aliases", () => {
   it.each(BAD_SEGMENTS)("refuses the path segment %j", (seg) => {
-    expect(parseRef(`vis://Doer/d1/public/${seg}`)).toBeUndefined();
-    expect(parseRef(`vis://Doer/d1/public/dir/${seg}/x.md`)).toBeUndefined();
+    expect(parseRef(`ult://Doer/d1/public/${seg}`)).toBeUndefined();
+    expect(parseRef(`ult://Doer/d1/public/dir/${seg}/x.md`)).toBeUndefined();
   });
 
   it.each(BAD_IDS)("refuses the object id %j", (id) => {
-    expect(parseRef(`vis://Doer/${id}/public/note.md`)).toBeUndefined();
+    expect(parseRef(`ult://Doer/${id}/public/note.md`)).toBeUndefined();
   });
 
   it.each(["con", "Nul", "com1"])("refuses a device name as the class %j", (cls) => {
-    expect(parseRef(`vis://${cls}/d1/public/note.md`)).toBeUndefined();
+    expect(parseRef(`ult://${cls}/d1/public/note.md`)).toBeUndefined();
   });
 
   it("still accepts plain and qualified refs", () => {
-    expect(parseRef("vis://Doer/d1/public/note.md")?.segments).toEqual(["note.md"]);
-    expect(parseRef("vis://a.b.Doer/d-1_x/private/dir/v1.2.json")?.className).toBe("Doer");
+    expect(parseRef("ult://Doer/d1/public/note.md")?.segments).toEqual(["note.md"]);
+    expect(parseRef("ult://a.b.Doer/d-1_x/private/dir/v1.2.json")?.className).toBe("Doer");
   });
 });
 
 describe("wave 6: T10 checkDocRef refuses alias refs even when the file exists", () => {
   it("the plain ref passes", () => {
     const { root, schemas } = setup();
-    expect(checkDocRef(OUTPUT, "vis://Doer/d1/public/note.md", root, schemas as never, new Validator())).toEqual([]);
+    expect(checkDocRef(OUTPUT, "ult://Doer/d1/public/note.md", root, schemas as never, new Validator())).toEqual([]);
   });
 
   it.each(["note.md.", "note.md..", "note.md:zone", "note.md::$DATA"])(
     "refuses vis://Doer/d1/public/%s (Windows opens note.md or a stream of it)",
     (seg) => {
       const { root, schemas } = setup();
-      const errors = checkDocRef(OUTPUT, `vis://Doer/d1/public/${seg}`, root, schemas as never, new Validator());
+      const errors = checkDocRef(OUTPUT, `ult://Doer/d1/public/${seg}`, root, schemas as never, new Validator());
       expect(errors.length).toBeGreaterThan(0);
     },
   );
 
   it.each(["nul", "con", "com1", "nul.md"])("refuses the device-name segment %s", (seg) => {
     const { root, schemas } = setup();
-    const errors = checkDocRef(OUTPUT, `vis://Doer/d1/public/${seg}`, root, schemas as never, new Validator());
+    const errors = checkDocRef(OUTPUT, `ult://Doer/d1/public/${seg}`, root, schemas as never, new Validator());
     expect(errors.length).toBeGreaterThan(0);
   });
 
   it("refuses the alias id d1. (Windows opens d1)", () => {
     const { root, schemas } = setup();
-    const errors = checkDocRef(OUTPUT, "vis://Doer/d1./public/note.md", root, schemas as never, new Validator());
+    const errors = checkDocRef(OUTPUT, "ult://Doer/d1./public/note.md", root, schemas as never, new Validator());
     expect(errors.length).toBeGreaterThan(0);
   });
 });
@@ -84,7 +84,7 @@ describe("wave 6: the interpreter never reads a doc field through an alias ref",
     const built = buildProgram(P.docAccess);
     const steps: FakeStep[] = [
       { tool: "Write", input: { file_path: "public/note.md", content: NOTE } },
-      { structured: "vis://Doer/d1/public/note.md." },
+      { structured: "ult://Doer/d1/public/note.md." },
     ];
     const f = fake(world, built, { "Doer.write": [steps, steps, steps] });
     await rejection(api.runProgram(options(world, built, f.manager)));

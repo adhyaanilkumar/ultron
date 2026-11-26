@@ -194,7 +194,7 @@ describe("T11 helpers proof: FakeDriver fixtures pass the real T09/T10 code", ()
       "Doer.write": [
         [
           { tool: "Write", input: { file_path: "public/note.md", content: "---\nstatus: formal\n---\nbody\n" } },
-          { structured: "vis://Doer/d1/public/note.md" },
+          { structured: "ult://Doer/d1/public/note.md" },
         ],
       ],
     });
@@ -212,7 +212,7 @@ describe("T11 helpers proof: FakeDriver fixtures pass the real T09/T10 code", ()
       args: {},
       allowApiKey: true,
     });
-    expect(r.structured).toBe("vis://Doer/d1/public/note.md");
+    expect(r.structured).toBe("ult://Doer/d1/public/note.md");
   });
 });
 

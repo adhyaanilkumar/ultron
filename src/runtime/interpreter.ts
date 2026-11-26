@@ -627,16 +627,16 @@ class Interpreter {
       if (!Object.hasOwn(recv, name)) throw programError(`${describe(recv)} has no field '${name}'.`);
       return recv[name];
     }
-    if (typeof recv === "string" && recv.startsWith("vis://")) return this.docField(recv, name);
+    if (typeof recv === "string" && recv.startsWith("ult://")) return this.docField(recv, name);
     throw programError(`Cannot read '${name}' of ${typeName(recv)} ${describe(recv)}.`);
   }
 
-  /** `vis://<Class>/<id>/<access>/<path>`: a field of the doc's YAML frontmatter (spec 3.3). */
+  /** `ult://<Class>/<id>/<access>/<path>`: a field of the doc's YAML frontmatter (spec 3.3). */
   private docField(ref: string, name: string): unknown {
     const r = parseRef(ref);
     if (!r || classNameProblem(r.className) || idProblem(r.id)) {
       throw programError(
-        `Cannot read '${name}': ${JSON.stringify(ref)} is not a safe vis://<Class>/<id>/<access>/<path> ref.`,
+        `Cannot read '${name}': ${JSON.stringify(ref)} is not a safe ult://<Class>/<id>/<access>/<path> ref.`,
       );
     }
     const agents = join(resolve(this.o.root), ".agents");

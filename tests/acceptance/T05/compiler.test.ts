@@ -285,7 +285,7 @@ describe("T05 contract.json (T04 schemas)", () => {
     expect(subject.pattern).toBe(REF_PATTERN);
     expect(subject["x-ultron-ref"]).toBe("Doc");
     const checkIn = validator(input);
-    expect(checkIn({ subject: "vis://Writer/w1/public/spec.md" })).toBe(true);
+    expect(checkIn({ subject: "ult://Writer/w1/public/spec.md" })).toBe(true);
     expect(checkIn({ subject: "not a ref" })).toBe(false);
     expect(checkIn({})).toBe(false);
 

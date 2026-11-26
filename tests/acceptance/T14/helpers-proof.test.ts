@@ -121,7 +121,7 @@ describe("T14 helper proofs", () => {
     expect(input({ subject: refOf(writer, "public", `a${ESC}[2Jb.md`) }), "hostile subject reaches the gate").toBe(
       true,
     );
-    expect(input({ subject: "vis://Writer/w1/public/../private/secret.md" })).toBe(false);
+    expect(input({ subject: "ult://Writer/w1/public/../private/secret.md" })).toBe(false);
     expect(input({ subject: "not a ref" })).toBe(false);
     expect(input({})).toBe(false);
     expect(validator(c.schemas.types.Decision ?? {})({ verdict: "approve", comment: "" })).toBe(true);

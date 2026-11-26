@@ -46,9 +46,9 @@ describe("plain output", () => {
 describe("exit codes", () => {
   it("maps kinds and pauses", () => {
     expect(exitCodeOf(new UltronError("UsageLimit", "limit"))).toBe(EXIT.paused);
-    expect(exitCodeOf(new GatePaused("vis://A/a/public/x.md", "Ship?", "quit"))).toBe(75);
+    expect(exitCodeOf(new GatePaused("ult://A/a/public/x.md", "Ship?", "quit"))).toBe(75);
     const wrapped = new UltronError("Internal", "Internal failure: Gate paused", [], {
-      cause: new GatePaused("vis://A/a/public/x.md", undefined, "stdin ended"),
+      cause: new GatePaused("ult://A/a/public/x.md", undefined, "stdin ended"),
     });
     expect(exitCodeOf(wrapped)).toBe(75);
     const deep = new Error("outer", { cause: new Error("mid", { cause: wrapped }) });

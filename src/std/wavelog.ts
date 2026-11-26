@@ -61,7 +61,7 @@ function fromArgs(self: ObjectRef): Report {
 /** The `waves` of the TaskList doc that `ref` names (under the same `.agents/` as this object). */
 function wavesOf(self: ObjectRef, ref: string): unknown[] {
   const r = parseRef(ref);
-  if (!r) throw new Error(`WaveLog ${self.id}: ${JSON.stringify(ref)} is not a vis:// doc ref`);
+  if (!r) throw new Error(`WaveLog ${self.id}: ${JSON.stringify(ref)} is not a ult:// doc ref`);
   const agents = dirname(dirname(self.dir));
   const p = parseState("doc", readFileSync(join(agents, r.className, r.id, r.access, ...r.segments), "utf8"));
   const fm = p.ok ? p.value : undefined;
@@ -200,6 +200,6 @@ export function registerWaveLog(registry: NativeRegistry): void {
   });
   registry.register("WaveLog", "report", (self) => {
     save(self, load(self));
-    return `vis://${self.class}/${self.id}/public/${FILE}`;
+    return `ult://${self.class}/${self.id}/public/${FILE}`;
   });
 }

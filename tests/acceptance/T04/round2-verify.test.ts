@@ -96,25 +96,25 @@ describe("T04 round 2: ref<T> variants", () => {
 
   it.each([
     "VIS://Planner/p1/public/a.md",
-    "vis://Planner/p1/PUBLIC/a.md",
-    "vis://Planner/p1/public/%2e%2e/private/a.md",
-    "vis://Planner/p1/public/..%2fprivate/a.md",
-    "vis://Planner/p1/public/..\\private\\a.md",
-    "vis://Planner/p1/public//a.md",
-    "vis://Planner/p1/public/a.md/",
-    `vis://Planner/p1/public/a${String.fromCodePoint(0x3000)}/b.md`,
-    "vis://Planner/p1/public/a\nb.md",
-    " vis://Planner/p1/public/a.md",
-    "vis://Pl/anner/p1/public/a.md",
+    "ult://Planner/p1/PUBLIC/a.md",
+    "ult://Planner/p1/public/%2e%2e/private/a.md",
+    "ult://Planner/p1/public/..%2fprivate/a.md",
+    "ult://Planner/p1/public/..\\private\\a.md",
+    "ult://Planner/p1/public//a.md",
+    "ult://Planner/p1/public/a.md/",
+    `ult://Planner/p1/public/a${String.fromCodePoint(0x3000)}/b.md`,
+    "ult://Planner/p1/public/a\nb.md",
+    " ult://Planner/p1/public/a.md",
+    "ult://Pl/anner/p1/public/a.md",
   ])("rejects %j", (bad) => {
     expectRejects(root, { v: bad });
   });
 
   it.each([
-    "vis://Planner/p1/public/notes/résumé.md",
-    "vis://Planner/p1/protected/.hidden",
-    "vis://Planner/p1/private/a/...b",
-    "vis://pkg.sub.Planner/p-1_x/public/a.md",
+    "ult://Planner/p1/public/notes/résumé.md",
+    "ult://Planner/p1/protected/.hidden",
+    "ult://Planner/p1/private/a/...b",
+    "ult://pkg.sub.Planner/p-1_x/public/a.md",
   ])("accepts %j", (good) => {
     expectAccepts(root, { v: good });
   });

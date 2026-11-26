@@ -18,14 +18,14 @@ describe("shared name checks", () => {
 
 describe("parseRef uses the shared checks", () => {
   it.each(["x.md.", "x.md ", "x.md::$DATA", "aux.md", ".x.md", "a*b"])("refuses the segment %j", (seg) => {
-    expect(parseRef(`vis://A/a1/public/${seg}`)).toBeUndefined();
+    expect(parseRef(`ult://A/a1/public/${seg}`)).toBeUndefined();
   });
   it.each(["a1.", "nul", "lpt1.x"])("refuses the id %j", (id) => {
-    expect(parseRef(`vis://A/${id}/public/x.md`)).toBeUndefined();
+    expect(parseRef(`ult://A/${id}/public/x.md`)).toBeUndefined();
   });
   it("refuses a device-name class and keeps qualified refs", () => {
-    expect(parseRef("vis://pkg.prn/a1/public/x.md")).toBeUndefined();
-    expect(parseRef("vis://pkg.A/a1/public/d/x.md")).toMatchObject({ className: "A", segments: ["d", "x.md"] });
+    expect(parseRef("ult://pkg.prn/a1/public/x.md")).toBeUndefined();
+    expect(parseRef("ult://pkg.A/a1/public/d/x.md")).toMatchObject({ className: "A", segments: ["d", "x.md"] });
   });
 });
 

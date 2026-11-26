@@ -29,7 +29,7 @@ async function lastResult(driver: FakeDriver, cwd: string, key: string): Promise
 }
 
 describe("FakeDriver {{self}} placeholder (decision 48)", () => {
-  it("fills {{self}} in structured strings, nested too, with vis://<Class>/<id> of the calling object", async () => {
+  it("fills {{self}} in structured strings, nested too, with ult://<Class>/<id> of the calling object", async () => {
     const root = tmp();
     const cwd = join(root, ".agents", "Developer", "o-0123abcd");
     mkdirSync(cwd, { recursive: true });
@@ -39,10 +39,10 @@ describe("FakeDriver {{self}} placeholder (decision 48)", () => {
     };
     const d = new FakeDriver({ fixtures: fx });
     expect((await lastResult(d, cwd, "Developer.planWork"))?.structured).toBe(
-      "vis://Developer/o-0123abcd/public/plan.md",
+      "ult://Developer/o-0123abcd/public/plan.md",
     );
     expect((await lastResult(d, cwd, "Developer.build"))?.structured).toEqual({
-      refs: ["vis://Developer/o-0123abcd/public/a.md", "plain"],
+      refs: ["ult://Developer/o-0123abcd/public/a.md", "plain"],
       n: 1,
       ok: true,
     });
@@ -54,8 +54,8 @@ describe("FakeDriver {{self}} placeholder (decision 48)", () => {
     const b = join(root, ".agents", "Tester", "o-b");
     const step = { structured: "{{self}}/public/x.md" };
     const d = new FakeDriver({ fixtures: { "Tester.m": [[step], [step]] } });
-    expect((await lastResult(d, a, "Tester.m"))?.structured).toBe("vis://Tester/o-a/public/x.md");
-    expect((await lastResult(d, b, "Tester.m"))?.structured).toBe("vis://Tester/o-b/public/x.md");
+    expect((await lastResult(d, a, "Tester.m"))?.structured).toBe("ult://Tester/o-a/public/x.md");
+    expect((await lastResult(d, b, "Tester.m"))?.structured).toBe("ult://Tester/o-b/public/x.md");
     expect(step.structured).toBe("{{self}}/public/x.md");
   });
 });

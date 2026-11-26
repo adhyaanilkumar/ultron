@@ -211,12 +211,12 @@ export function makeWorld(): World {
   };
 }
 
-/** Writes a doc file with an empty frontmatter, so `vis://<Class>/<id>/<access>/<path>` names a real file. */
+/** Writes a doc file with an empty frontmatter, so `ult://<Class>/<id>/<access>/<path>` names a real file. */
 export function writeDoc(root: string, cls: string, id: string, access: string, path: string, body = ""): string {
   const abs = join(root, ".agents", cls, id, access, ...path.split("/"));
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, `---\n---\n${body}`, "utf8");
-  return `vis://${cls}/${id}/${access}/${path}`;
+  return `ult://${cls}/${id}/${access}/${path}`;
 }
 
 // ------------------------------------------------------------------ natives, escalators, runners

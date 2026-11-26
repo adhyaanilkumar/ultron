@@ -348,12 +348,12 @@ export function writeRunJson(root: string, runId: string, rec: Record<string, un
   writeFileSync(join(runDirOf(root, runId), "run.json"), `${JSON.stringify(rec, null, 2)}\n`, "utf8");
 }
 
-/** Writes a doc with an empty frontmatter so `vis://<Class>/<id>/<access>/<path>` names a real file. */
+/** Writes a doc with an empty frontmatter so `ult://<Class>/<id>/<access>/<path>` names a real file. */
 export function writeDoc(root: string, cls: string, id: string, access: string, path: string): string {
   const abs = join(root, ".agents", cls, id, access, ...path.split("/"));
   mkdirSync(dirname(abs), { recursive: true });
   writeFileSync(abs, "---\n---\nbody\n", "utf8");
-  return `vis://${cls}/${id}/${access}/${path}`;
+  return `ult://${cls}/${id}/${access}/${path}`;
 }
 
 /** Object folders of a class (ignores dot entries such as `.failed` or lock folders). */

@@ -380,7 +380,7 @@ describe("T12 helpers: every program compiles and each fixture creates its condi
       "Plain.write": [
         [
           { tool: "Write", input: { file_path: "public/note.md", content: "---\nstatus: plain\n---\nbody\n" } },
-          { structured: "vis://Plain/p1/public/note.md" },
+          { structured: "ult://Plain/p1/public/note.md" },
         ],
       ],
       "Plain.work": [[{ usageLimit: true }]],

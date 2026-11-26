@@ -26,7 +26,7 @@ function project(): string {
   dirs.push(d);
   cpSync(join(REPO, "std"), join(d, "std"), { recursive: true });
   mkdirSync(join(d, "fx"));
-  // The TaskList the WaveLog programs below name (vis://Decomposer/d1/public/tasks.md); WaveLog copies its waves.
+  // The TaskList the WaveLog programs below name (ult://Decomposer/d1/public/tasks.md); WaveLog copies its waves.
   const tl = join(d, ".agents", "Decomposer", "d1", "public");
   mkdirSync(tl, { recursive: true });
   writeFileSync(join(tl, "tasks.md"), TASKLIST, "utf8");
@@ -90,7 +90,7 @@ function frontmatter(file: string): Record<string, unknown> {
 }
 
 function refFile(root: string, ref: string): string {
-  const [cls = "", id = "", access = "", ...rest] = ref.slice("vis://".length).split("/");
+  const [cls = "", id = "", access = "", ...rest] = ref.slice("ult://".length).split("/");
   return join(root, ".agents", cls, id, access, ...rest);
 }
 
@@ -162,7 +162,7 @@ program P() {
   bind Escalator to FileEscalator
   let esc = new Escalator()
   let wave = ${WAVE}
-  let log = new WaveLog(wave: wave, tasks: "vis://Decomposer/d1/public/tasks.md")
+  let log = new WaveLog(wave: wave, tasks: "ult://Decomposer/d1/public/tasks.md")
   let before = log.due(task: "T1")
   log.passed(task: "T1")
   try { raise CommandFailed("broken") } escalate (e) to esc {
@@ -189,12 +189,12 @@ describe("WaveLog (std/sdlc.ult): one wave's record for its gate", () => {
     expect(r.code, r.out + r.err).toBe(0);
     const v = resultOf(r.out) as Record<string, unknown>;
     expect(v).toMatchObject({ before: true, t1: false, t2: true, fixedBefore: [], fixedAfter: ["E1", "E2"] });
-    expect(String(v.report)).toMatch(/^vis:\/\/WaveLog\/[^/]+\/public\/report\.md$/);
+    expect(String(v.report)).toMatch(/^ult:\/\/WaveLog\/[^/]+\/public\/report\.md$/);
     expect(v.mid).toBe(v.report);
     const fm = frontmatter(refFile(root, String(v.report)));
     expect((fm.waves as unknown[]).length).toBe(1);
     expect(fm).toMatchObject({
-      tasks: "vis://Decomposer/d1/public/tasks.md",
+      tasks: "ult://Decomposer/d1/public/tasks.md",
       wave: ["T1", "T2"],
       passed: ["T1", "T2"],
       escalated: [],
@@ -234,7 +234,7 @@ describe("WaveLog (std/sdlc.ult): one wave's record for its gate", () => {
       root,
       `import "std/sdlc.ult"
 program P() {
-  let log = new WaveLog(wave: ${WAVE}, tasks: "vis://Decomposer/d1/public/tasks.md")
+  let log = new WaveLog(wave: ${WAVE}, tasks: "ult://Decomposer/d1/public/tasks.md")
   return log.limit(max: 3)
 }
 `,
@@ -251,7 +251,7 @@ program P() {
       root,
       `import "std/sdlc.ult"
 program P() {
-  let log = new WaveLog(wave: ${WAVE}, tasks: "vis://Decomposer/d1/public/tasks.md")
+  let log = new WaveLog(wave: ${WAVE}, tasks: "ult://Decomposer/d1/public/tasks.md")
   return log.due(task: "T9")
 }
 `,
@@ -269,7 +269,7 @@ program P() {
   bind Escalator to FileEscalator
   let esc = new Escalator()
   let owner = new HumanGate(name: "owner")
-  let log = new WaveLog(wave: ${WAVE}, tasks: "vis://Decomposer/d1/public/tasks.md")
+  let log = new WaveLog(wave: ${WAVE}, tasks: "ult://Decomposer/d1/public/tasks.md")
   try { raise CommandFailed("broken") } escalate (e) to esc {
     log.escalated(task: "T2", escalation: e.id, kind: e.kind, doc: e.path)
   }
@@ -303,7 +303,7 @@ agent Holder {
 program P() {
   let h = new Holder() as "h1"
   let owner = new HumanGate(name: "owner")
-  let d = await approval("vis://Holder/h1/public/board.md", by: owner, ask: "Ok?")
+  let d = await approval("ult://Holder/h1/public/board.md", by: owner, ask: "Ok?")
   return d.verdict
 }
 `,

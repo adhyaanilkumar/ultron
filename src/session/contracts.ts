@@ -148,7 +148,7 @@ function ensuresTarget(e: ExprIR): { fn: "exists" | "valid"; state: string } | u
 }
 
 /**
- * Spec section 4 Contract output row: a doc result is a `vis://` ref that must exist and validate.
+ * Spec section 4 Contract output row: a doc result is a `ult://` ref that must exist and validate.
  * The ref's dotted name ends in the class name; the file lives under `<projectRoot>/.agents/<Class>/<id>/`.
  */
 export function checkDocRef(
@@ -163,7 +163,7 @@ export function checkDocRef(
   const schema = schemas.docs[docName];
   if (typeof value !== "string") return [];
   const ref = parseRef(value);
-  if (!ref) return [`output ref ${value} is not a safe vis://<Class>/<id>/<access>/<path> ref`];
+  if (!ref) return [`output ref ${value} is not a safe ult://<Class>/<id>/<access>/<path> ref`];
   const abs = join(projectRoot, ".agents", ref.className, ref.id, ref.access, ...ref.segments);
   return checkFile(abs, schema ? { kind: "doc", schema } : undefined, v, `output ref ${value}`);
 }

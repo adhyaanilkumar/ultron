@@ -114,7 +114,7 @@ describe("T11 bind and interface dispatch", () => {
     const built = buildProgram(P.docAccess);
     const steps: FakeStep[] = [
       { tool: "Write", input: { file_path: "public/note.md", content: "---\nstatus: formal\n---\nbody\n" } },
-      { structured: "vis://Doer/d1/public/note.md" },
+      { structured: "ult://Doer/d1/public/note.md" },
     ];
     const f = fake(world, built, { "Doer.write": [steps] });
     const out = await api.runProgram(options(world, built, f.manager));

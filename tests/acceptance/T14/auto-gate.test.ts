@@ -95,8 +95,8 @@ describe("T14 AutoGate validates the subject as its type (spec 6.2 Gates row)", 
     const { w, gate, writer } = await setup();
     const subjects = [
       refOf(writer, "public", "summary.json"), // declared but never written
-      "vis://Writer/nobody/public/spec.md", // no such object
-      "vis://Ghost/g1/public/spec.md", // no such class
+      "ult://Writer/nobody/public/spec.md", // no such object
+      "ult://Ghost/g1/public/spec.md", // no such class
       refOf(writer, "public", "other.md"), // not a declared state field
     ];
     put(writer, "public", "other.md", VALID_SPEC);

@@ -70,7 +70,7 @@ The SDK and Jira are never called. Every child run uses `--driver fake` and T16'
 
 ## Ambiguities (tester's choices; the owner may change them)
 
-- **Doc results from objects with generated ids.** A doc result is a `vis://<Class>/<id>/...` ref (T10's `checkDocRef`),
+- **Doc results from objects with generated ids.** A doc result is a `ult://<Class>/<id>/...` ref (T10's `checkDocRef`),
   but objects made inside the `parallel for` (Tester, Developer) get random ids, and `as` takes only a literal. So a
   static fixture cannot name the ref `Developer.planWork` must return. The tester's stub used a driver that fills
   `{{self}}` in structured results. The developer must pick a fix (for example a FakeDriver placeholder, or a

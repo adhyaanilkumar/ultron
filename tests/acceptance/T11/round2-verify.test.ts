@@ -32,19 +32,19 @@ const NOTE = "---\nstatus: formal\n---\nbody\n";
 
 describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 checkDocRef)", () => {
   it.each([
-    "vis://Doer/d1/public/../private/x.md",
-    "vis://Doer/d1/public/./x.md",
-    "vis://Doer/d1/public//x.md",
-    "vis://Doer/d1/public/a\\b.md",
-    "vis://Doer/d1/public/a%2e%2e.md",
-    "vis://Doer/d1/public/a b.md",
-    "vis://Doer/.d1/public/x.md",
-    "vis://Doer/d1/secret/x.md",
-    "vis://Doer/d1/public/",
-    "vis://Doer/d1/public",
-    "vis://1Doer/d1/public/x.md",
-    "vis://t11..Doer/d1/public/x.md",
-    "vis://Doer/d1/public/x.md\n",
+    "ult://Doer/d1/public/../private/x.md",
+    "ult://Doer/d1/public/./x.md",
+    "ult://Doer/d1/public//x.md",
+    "ult://Doer/d1/public/a\\b.md",
+    "ult://Doer/d1/public/a%2e%2e.md",
+    "ult://Doer/d1/public/a b.md",
+    "ult://Doer/.d1/public/x.md",
+    "ult://Doer/d1/secret/x.md",
+    "ult://Doer/d1/public/",
+    "ult://Doer/d1/public",
+    "ult://1Doer/d1/public/x.md",
+    "ult://t11..Doer/d1/public/x.md",
+    "ult://Doer/d1/public/x.md\n",
     "VIS://Doer/d1/public/x.md",
     "",
   ])("PROBE: refuses %j", (ref) => {
@@ -52,7 +52,7 @@ describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 ch
   });
 
   it("PROBE: a qualified ref keeps the last segment as the class and splits the path", () => {
-    expect(parseRef("vis://a.b.Doer/d1/protected/dir/x.md")).toEqual({
+    expect(parseRef("ult://a.b.Doer/d1/protected/dir/x.md")).toEqual({
       className: "Doer",
       qualified: "a.b.Doer",
       id: "d1",
@@ -64,9 +64,9 @@ describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 ch
 
   it("PROBE (flipped, wave 6): parseRef refuses Windows aliases (trailing dot, ':' streams, device names)", () => {
     for (const ref of [
-      "vis://Doer/d1/public/note.md.",
-      "vis://Doer/d1/public/note.md:zone",
-      "vis://Doer/d1/public/nul",
+      "ult://Doer/d1/public/note.md.",
+      "ult://Doer/d1/public/note.md:zone",
+      "ult://Doer/d1/public/nul",
     ]) {
       expect(parseRef(ref), ref).toBeUndefined();
     }
@@ -77,7 +77,7 @@ describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 ch
     world = makeWorld();
     const built = buildProgram(P.docAccess);
     const write: FakeStep = { tool: "Write", input: { file_path: "public/note.md", content: NOTE } };
-    const f = fake(world, built, { "Doer.write": [[write, { structured: "vis://x.y.Doer/d1/public/note.md" }]] });
+    const f = fake(world, built, { "Doer.write": [[write, { structured: "ult://x.y.Doer/d1/public/note.md" }]] });
     expect((await api.runProgram(options(world, built, f.manager))).value).toBe("formal");
   });
 
@@ -90,7 +90,7 @@ describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 ch
   return n.status
 }`);
     const write: FakeStep = { tool: "Write", input: { file_path: "public/note.md", content: NOTE } };
-    const f = fake(world, built, { "Doer.write": [[write, { structured: "vis://Doer/d1/public/note.md:zone" }]] });
+    const f = fake(world, built, { "Doer.write": [[write, { structured: "ult://Doer/d1/public/note.md:zone" }]] });
     try {
       const out = await api.runProgram(options(world, built, f.manager));
       expect(out.value).toBe("formal");

@@ -84,17 +84,17 @@ async function go(program: string, extra: { runner?: SessionRunner; args?: Recor
 
 describe("shared ref parser", () => {
   it("parses bare and package-qualified refs and refuses dot segments", () => {
-    expect(parseRef("vis://A/a1/public/x.md")).toEqual({
+    expect(parseRef("ult://A/a1/public/x.md")).toEqual({
       className: "A",
       qualified: "A",
       id: "a1",
       access: "public",
       segments: ["x.md"],
     });
-    expect(parseRef("vis://pkg.sub.A/a1/private/d/x.md")?.className).toBe("A");
-    expect(parseRef("vis://pkg.sub.A/a1/private/d/x.md")?.segments).toEqual(["d", "x.md"]);
-    expect(parseRef("vis://A/a1/public/../private/x.md")).toBeUndefined();
-    expect(parseRef("vis://A/a1/secret/x.md")).toBeUndefined();
+    expect(parseRef("ult://pkg.sub.A/a1/private/d/x.md")?.className).toBe("A");
+    expect(parseRef("ult://pkg.sub.A/a1/private/d/x.md")?.segments).toEqual(["d", "x.md"]);
+    expect(parseRef("ult://A/a1/public/../private/x.md")).toBeUndefined();
+    expect(parseRef("ult://A/a1/secret/x.md")).toBeUndefined();
     expect(parseRef("file:///x.md")).toBeUndefined();
   });
 });
@@ -109,7 +109,7 @@ describe("doc refs in the interpreter", () => {
       program: b.program,
       classes: b.classes,
       enums: {},
-      args: { d: "vis://unit.A/a1/public/x.md" },
+      args: { d: "ult://unit.A/a1/public/x.md" },
       root: w.root,
       runDir: w.runDir,
       runner: noRunner,

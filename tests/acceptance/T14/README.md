@@ -89,7 +89,7 @@ objects made by T09's `newObject` from the compiled `core.ult` (a runner that th
 
 - Configured `verdict` (from `object.json` `args`): always returned, subject not checked. A stored verdict
   that is not a Verdict is never returned (throw, or fall back to checking).
-- Otherwise: `vis://<Class>/<id>/<access>/<path>` -> `<root>/.agents/<Class>/<id>/<access>/<path>`, matched to
+- Otherwise: `ult://<Class>/<id>/<access>/<path>` -> `<root>/.agents/<Class>/<id>/<access>/<path>`, matched to
   the class's state field with that access and path. Doc type: frontmatter checked against
   `schemas.docs[type]`; struct type: JSON against `schemas.types[type]`; plain markdown/text: exists is enough.
   Valid -> `approve`. Invalid -> `changes` with the Ajv errors in `comment` (naming the field).

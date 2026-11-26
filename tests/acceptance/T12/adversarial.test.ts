@@ -203,7 +203,7 @@ describe("T12 changed input on replay stops with a clear error (tasks.md T12)", 
       "Plain.write": [
         [
           { tool: "Write", input: { file_path: "public/note.md", content: "---\nstatus: plain\n---\nbody\n" } },
-          { structured: "vis://Plain/p1/public/note.md" },
+          { structured: "ult://Plain/p1/public/note.md" },
         ],
       ],
       "Plain.work": [[{ usageLimit: true }]],

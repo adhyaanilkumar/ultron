@@ -153,7 +153,7 @@ program P(doc: ref<Doc>) {
   return "ok"
 }
 `;
-  const DOC = "vis://Author/a1/public/draft.md";
+  const DOC = "ult://Author/a1/public/draft.md";
   const step = [{ tool: "Write", input: { file_path: "../../../shared.txt", content: "w" } }, { structured: { n: 1 } }];
   const kinds = (root: string, stdout: string) =>
     escalationFiles(root, runIdOf(stdout) as string).map((f) => String(frontmatter(f).kind));

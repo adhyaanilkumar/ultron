@@ -163,7 +163,7 @@ describe("T04 recursion is rejected or flagged (structured outputs forbid recurs
   it("ref<Self> is NOT recursion (a ref is a string), so it compiles clean", () => {
     const set = compileClean("type Node {\n  name: text\n  parent?: ref<Node>\n  kids: ref<Node>[]\n}\n");
     const n = at(set.types, "Node");
-    expectAccepts(n, { name: "a", kids: ["vis://Tree/t1/public/b.md"] });
+    expectAccepts(n, { name: "a", kids: ["ult://Tree/t1/public/b.md"] });
     expectNoRefCycle(n);
   });
 
@@ -271,7 +271,7 @@ describe("T04 output mode: conservative structured-output subset (no oneOf, no r
       e: "file:///v.npy",
       p: "file:///p.png",
       u: "https://x.y/z",
-      r: "vis://SpecWriter/s1/public/spec.md",
+      r: "ult://SpecWriter/s1/public/spec.md",
       tone: "plain",
       item: { n: 1, ok: false },
       items: [{ n: 2, ok: true }],

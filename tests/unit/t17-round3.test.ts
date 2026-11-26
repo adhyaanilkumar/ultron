@@ -65,7 +65,7 @@ program P() {
   parallel for x in xs (max: 2) {
     try {
       if x == "b" {
-        let d = await approval("vis://Author/a1/public/draft.md", by: g, ask: "go?")
+        let d = await approval("ult://Author/a1/public/draft.md", by: g, ask: "go?")
       }
       let w = new W()
       let o = w.work(x: x)

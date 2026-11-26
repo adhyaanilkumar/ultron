@@ -82,7 +82,7 @@ An offline run uses the **fake agent**: a driver that replays recorded steps fro
 ultron run examples/sdlc/sdlc.ult --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator
 ```
 
-It prints a `run: <runId>` line, then `result: "vis://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (both gitignored), and this example also writes new files into `examples/sdlc/toy-repo`, so run it in a copy or clean up afterwards.
+It prints a `run: <runId>` line, then `result: "ult://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (both gitignored), and this example also writes new files into `examples/sdlc/toy-repo`, so run it in a copy or clean up afterwards.
 
 ### Commands
 
@@ -143,7 +143,7 @@ agent StyleCritic extends Critic {
 - Primitives: `text`, `markdown`, `code`, `number`, `bool`, `uri`, `signal` (a boolean with a confidence), `embedding` and `blob<"mime">` (URI references only in V0). `T[]` is a list. `name?:` marks an optional field.
 - `enum` and `type` are shown in the first example.
 - A `doc` is an **agentic datatype**: a markdown file with typed YAML frontmatter and a body. The write is checked before it lands, so an agent cannot save a `Spec` with a missing field.
-- `ref<T>` is a reference to a doc file, written as `vis://<Class>/<id>/<access>/<path>`. A method whose result is a doc type returns such a reference, and the runtime checks the file.
+- `ref<T>` is a reference to a doc file, written as `ult://<Class>/<id>/<access>/<path>`. A method whose result is a doc type returns such a reference, and the runtime checks the file.
 
 ```text
 doc Spec {

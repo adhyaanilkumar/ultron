@@ -55,7 +55,7 @@ A failed run rejects with an `Error`. Errors from `raise` and from sessions carr
   method call looks the method up in the object's `ClassIR.methods`. Native methods go to
   `natives.invoke`. Prompt methods go to `runner.call` with the object's `sessionId`, which the interpreter keeps
   up to date, so the second call resumes the session.
-- **Doc refs**: member access on a `vis://<Class>/<id>/<access>/<path>` value reads that field of the doc's YAML
+- **Doc refs**: member access on a `ult://<Class>/<id>/<access>/<path>` value reads that field of the doc's YAML
   frontmatter (`n.status`, as in sdlc.ult's `tasks.waves`).
 - **Gates**: `await approval(..)` is the compiler's `g.approve(subject, ask)`. It works with any `Gate` class.
   A missing gate, or one that is not an object, fails with no call.
