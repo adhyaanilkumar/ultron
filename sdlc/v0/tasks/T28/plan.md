@@ -97,8 +97,8 @@ Not touched: `src/cli/main.ts`, `src/cli/bin.ts`, `vitest.config.ts`, the spec, 
 
 ## Order (round 2)
 1. Commit this plan section.
-2. Commit the failing unit tests.
-3. Commit the fix (and the replaced round 1 unit test); update this plan in the same commit if the code departs from it.
+2. Commit the failing unit tests (the new file and the replaced round 1 test).
+3. Commit the fix; update this plan in the same commit if the code departs from it.
 
 ## Risks (round 2)
 - **T29 merge (`src/cli/project.ts`).** Round 1 already overlaps T29 in `loadProject` (the `own` line and the `if (check)` block); round 2 adds no new overlap in `loadSources` (the changed line is the one round 1 added, not next to T29's `isPrelude` line). After the merge: (a) T29 skips an import of the prelude file, so that import has no loaded module; `Source.imports` is a lookup that drops a missing target, which is right (the prelude is implicit); (b) when the user's file is the prelude itself T29 has no sources and checks core's AST: `loadProject` records the prelude module too, and `linkGraph` skips a prelude that is the checked module, so that case is checked from the loaded graph as well. T29's `own` fallback object needs `imports: []` (or can be the prelude module).

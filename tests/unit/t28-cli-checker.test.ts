@@ -9,8 +9,8 @@ import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { checkModule } from "../../src/cli/checker.js";
 import { main } from "../../src/cli/main.js";
-import { type CheckDiagnostic, CORE_PATH, loadProject } from "../../src/cli/project.js";
-import { parseString } from "../../src/language/parse.js";
+import { type CheckDiagnostic, CORE_PATH, loadedImportsOf, loadProject } from "../../src/cli/project.js";
+import { type Module, parseString } from "../../src/language/parse.js";
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -75,18 +75,30 @@ describe("loadProject checks every loaded module", () => {
     expect(seen.some((s) => same(s, CORE_PATH))).toBe(false);
   });
 
-  it("hands check the absolute import paths the loader resolved, without changing the parsed AST", async () => {
+  // Round 2 (plan.md): replaces round 1's "hands check the absolute import paths the loader resolved". Rewriting
+  // one module's import paths was the mechanism that failed; the contract is the loader's graph, not a path.
+  it("hands check the parsed AST unchanged; loadedImportsOf gives the modules the loader resolved", async () => {
     const root = tmp();
     const lib = write(root, "lib/helper.ult", HELPER);
     const file = write(root, "sub/main.ult", `import "lib/helper.ult"\n\n${USE_HELPER}`);
-    const got: string[][] = [];
+    const seen: Module[] = [];
     const l = await loadProject(root, file, (ast) => {
-      got.push((ast.imports ?? []).map((i) => i.path));
+      seen.push(ast);
       return [];
     });
     expect(l.errors).toEqual([]);
-    expect(got).toHaveLength(2);
-    expect(got[1]?.map((p) => p.toLowerCase())).toEqual([lib.toLowerCase()]);
+    expect(seen).toHaveLength(2);
+    const [helper, own] = seen as [Module, Module];
+    // The import text is the source's own (found through the project-root fallback, decision 49).
+    expect((own.imports ?? []).map((i) => i.path)).toEqual(["lib/helper.ult"]);
+    const loaded = loadedImportsOf(own);
+    expect(loaded?.imports.map((m) => m.file.toLowerCase())).toEqual([lib.toLowerCase()]);
+    // The resolved module is the very object the loader parsed and handed to check: one read, one AST per file.
+    expect(loaded?.imports[0]?.ast).toBe(helper);
+    expect(loaded?.prelude.file).toBe(CORE_PATH);
+    expect(loadedImportsOf(helper)?.imports).toEqual([]);
+    // A module the loader did not load has no graph.
+    expect(loadedImportsOf(parseString(HELPER, "h.ult").ast)).toBeUndefined();
     expect(l.built?.result).toBeDefined();
   });
 
