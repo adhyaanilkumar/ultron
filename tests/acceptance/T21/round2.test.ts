@@ -465,8 +465,13 @@ describe("T21 round 2, decision 54: an env block that sets an auth variable is r
       expectRefusal(e, ...AUTH_VARS);
     });
 
-    it.each(["", "   ", "\t\n"])(`${s.name}: blank %j for every variable proceeds`, async (blank) => {
+    // Round 8 (tester, decision 61 b): only "" is blank; whitespace-only counts as set (refused just below).
+    it.each([""])(`${s.name}: blank %j for every variable proceeds`, async (blank) => {
       await expectAllProceed(() => s.setup(Object.fromEntries(AUTH_VARS.map((v) => [v, blank]))));
+    });
+
+    it.each(["   ", "\t\n"])(`${s.name}: decision 61 (b): whitespace-only %j for every variable is refused`, (ws) => {
+      expectRefusal(check(s.setup(Object.fromEntries(AUTH_VARS.map((v) => [v, ws])))), ...AUTH_VARS);
     });
 
     it(`${s.name}: other env keys proceed`, async () => {

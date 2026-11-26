@@ -77,7 +77,7 @@ describe("T19 round 1: edge cases", () => {
   });
 
   it("both vars, one blank: refused naming only the non-blank one", () => {
-    process.env[KEY] = "   ";
+    process.env[KEY] = ""; // T21 round 8 (decision 61 b): was "   ", which now counts as set
     process.env[TOKEN] = SECRET;
     const err = errOf(() => assertPlanAuth());
     expect(err).toBeInstanceOf(PlanAuthError);

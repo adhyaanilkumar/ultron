@@ -1,7 +1,7 @@
 // T19 acceptance (tester): the Max-plan guard also refuses ANTHROPIC_AUTH_TOKEN (spec decision 24).
 // A non-blank ANTHROPIC_AUTH_TOKEN in process.env or in the session's options.env must be refused
 // with a PlanAuthError naming ANTHROPIC_AUTH_TOKEN and --allow-api-key, before any driver request.
-// Blank/whitespace counts as unset; allowApiKey: true opts out. The token value is never printed.
+// Blank ("" only since T21 round 8, decision 61 b; whitespace counts as set) is unset; allowApiKey: true opts out. The token value is never printed.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -112,11 +112,22 @@ describe("assertPlanAuth: ANTHROPIC_AUTH_TOKEN", () => {
     expectTokenRefusal(catchSync(() => assertPlanAuth({ allowApiKey: false })));
   });
 
-  it.each(["", "   ", "\t\n"])("blank/whitespace token %j proceeds (process.env and options.env)", (blank) => {
+  // T21 round 8 (tester, decision 61 b): only a missing name or "" counts as unset; whitespace-only counts as set.
+  it.each([""])("blank token %j proceeds (process.env and options.env)", (blank) => {
     process.env[TOKEN] = blank;
     expect(() => assertPlanAuth()).not.toThrow();
     expect(() => assertPlanAuth({ env: { [TOKEN]: blank } })).not.toThrow();
   });
+
+  it.each(["   ", "\t\n"])(
+    "decision 61 (b): whitespace-only token %j is refused (process.env and options.env)",
+    (ws) => {
+      process.env[TOKEN] = ws;
+      expectTokenRefusal(catchSync(() => assertPlanAuth()));
+      delete process.env[TOKEN];
+      expectTokenRefusal(catchSync(() => assertPlanAuth({ env: { [TOKEN]: ws } })));
+    },
+  );
 
   it("allowApiKey: true proceeds with the token in either place", () => {
     process.env[TOKEN] = SECRET;
@@ -163,7 +174,7 @@ describe("withPlanGuard: ANTHROPIC_AUTH_TOKEN refused with zero driver requests"
   });
 
   it("blank token proceeds", async () => {
-    process.env[TOKEN] = "  ";
+    process.env[TOKEN] = ""; // T21 round 8 (decision 61 b): was "  ", which now counts as set
     const fake = new FakeDriver({ fixtures: fixtures() });
     const { error } = await settle(withPlanGuard(fake), req({ env: { [TOKEN]: "" } }));
     expect(error).toBeUndefined();
@@ -198,7 +209,7 @@ describe("SdkDriver: ANTHROPIC_AUTH_TOKEN refused before query()", () => {
   it("blank token proceeds and calls query() once", async () => {
     process.env[TOKEN] = "";
     const query = stubQuery();
-    const { error } = await settle(new SdkDriver({ query: query as never }), req({ env: { [TOKEN]: " " } }));
+    const { error } = await settle(new SdkDriver({ query: query as never }), req({ env: { [TOKEN]: "" } })); // T21 r8: was " "
     expect(error).toBeUndefined();
     expect(query).toHaveBeenCalledTimes(1);
   });

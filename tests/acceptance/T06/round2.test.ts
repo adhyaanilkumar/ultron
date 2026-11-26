@@ -126,10 +126,9 @@ describe("fail-closed hooks: edge cases", () => {
 });
 
 describe("Max-plan guard: options.env edge cases", () => {
-  for (const [label, value] of [
-    ["empty", ""],
-    ["whitespace-only", " \t\n"],
-  ] as const) {
+  // T21 round 8 (tester, spec decision 61 b, owner 2026-11-26): only "" counts as unset; the whitespace-only case
+  // moved to its own test below, which expects a refusal.
+  for (const [label, value] of [["empty", ""]] as const) {
     it(`an ${label} ANTHROPIC_API_KEY in options.env is treated as unset`, async () => {
       const query = stubQuery();
       const { error } = await settle(() =>
@@ -143,6 +142,19 @@ describe("Max-plan guard: options.env edge cases", () => {
       expect(query).toHaveBeenCalledTimes(1);
     });
   }
+
+  it("a whitespace-only ANTHROPIC_API_KEY in options.env counts as set and is refused (decision 61 b)", async () => {
+    const query = stubQuery();
+    const { error } = await settle(() =>
+      new SdkDriver({ query: query as never }).run({
+        key: "A.m",
+        prompt: "p",
+        options: { cwd: tempCwd(), env: { [KEY]: " \t\n" } },
+      }),
+    );
+    expect(error).toBeInstanceOf(PlanAuthError);
+    expect(query).not.toHaveBeenCalled();
+  });
 
   it("a real key in process.env is refused even when options.env omits it", async () => {
     process.env[KEY] = "sk-ant-test-not-real";

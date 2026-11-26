@@ -221,11 +221,15 @@ describe("T19 round 4: case, Unicode look-alikes and whitespace (refuse, or the 
     });
   }
 
-  it("values: surrounding whitespace still counts as set; whitespace-only counts as blank", () => {
+  // T21 round 8 (tester, decision 61 b): whitespace-only counts as SET now (was "counts as blank"); "" is the blank.
+  it("values: surrounding whitespace still counts as set; whitespace-only counts as set (decision 61 b)", () => {
     expect(refused({ [TOKEN]: ` ${SECRET} ` })).toBe(true);
     expect(refused({ [TOKEN]: `\t${SECRET}\n` })).toBe(true);
-    expect(refused({ [TOKEN]: " \t\r\n" })).toBe(false);
+    expect(refused({ [TOKEN]: " \t\r\n" })).toBe(true);
+    expect(refused({ [TOKEN]: "" })).toBe(false);
     process.env[TOKEN] = "   ";
+    expect(refused({ [KEY]: "" })).toBe(true);
+    process.env[TOKEN] = "";
     expect(refused({ [KEY]: "" })).toBe(false);
   });
 
@@ -265,16 +269,33 @@ describe("T19 round 4: the checked env is the env query() gets", () => {
   });
 });
 
-describe("T19 round 4: CLAUDE_CODE_OAUTH_TOKEN is plan auth (`claude setup-token`) and is not refused", () => {
+// T21 round 8 (tester, decision 61 c): CLAUDE_CODE_OAUTH_TOKEN is allowed only by shape, a value that starts with
+// the CLI's OAuth prefix `sk-ant-oat` (CLI 2.1.331 `isAnthropicOAuthToken`). SECRET has no such shape, so it is now
+// refused; the "proceeds" cases use a fake OAuth-shaped value.
+const OAUTH_SHAPED = "sk-ant-oat01-T19-r4-fake-not-a-token";
+
+describe("T19 round 4: CLAUDE_CODE_OAUTH_TOKEN is plan auth (`claude setup-token`) and is not refused when OAuth-shaped", () => {
   it("in process.env or options.env, alone: proceeds", async () => {
-    expect(refused({ [OAUTH]: SECRET })).toBe(false);
-    process.env[OAUTH] = SECRET;
+    expect(refused({ [OAUTH]: OAUTH_SHAPED })).toBe(false);
+    process.env[OAUTH] = OAUTH_SHAPED;
     expect(refused(undefined)).toBe(false);
     const q = stubQuery();
     expect(
-      (await settle(new SdkDriver({ query: q as never }), req({ env: { [OAUTH]: SECRET } }))).error,
+      (await settle(new SdkDriver({ query: q as never }), req({ env: { [OAUTH]: OAUTH_SHAPED } }))).error,
     ).toBeUndefined();
     expect(q).toHaveBeenCalledTimes(1);
+  });
+
+  it("decision 61 (c): a value without the OAuth shape is refused in process.env and options.env, naming it", async () => {
+    expect(refused({ [OAUTH]: SECRET })).toBe(true);
+    expect(String((errOf(() => assertPlanAuth({ env: { [OAUTH]: SECRET } })) as Error)?.message)).toContain(OAUTH);
+    process.env[OAUTH] = SECRET;
+    expect(refused(undefined)).toBe(true);
+    delete process.env[OAUTH];
+    const q = stubQuery();
+    const r = await settle(new SdkDriver({ query: q as never }), req({ env: { [OAUTH]: SECRET } }));
+    expect(r.error).toBeInstanceOf(PlanAuthError);
+    expect(q).not.toHaveBeenCalled();
   });
 
   it("next to ANTHROPIC_AUTH_TOKEN: still refused", () => {
@@ -300,7 +321,8 @@ describe("T19 round 4: opt-out and blanks", () => {
 
   it("blank in both sources, several case variants and inherited: proceeds through every wrapper", async () => {
     process.env[TOKEN] = "";
-    const env = Object.assign(Object.create({ [KEY]: " " }), { [TOKEN]: "", [win ? "anthropic_auth_token" : "x"]: "" });
+    // T21 round 8 (decision 61 b): the inherited KEY was " ", which now counts as set; "" is the blank.
+    const env = Object.assign(Object.create({ [KEY]: "" }), { [TOKEN]: "", [win ? "anthropic_auth_token" : "x"]: "" });
     expect(refused(env)).toBe(false);
     expect((await settle(withPlanGuard(fake()), req({ env }))).error).toBeUndefined();
     const q = stubQuery();
@@ -372,7 +394,7 @@ describe("T19 round 4: the CLI `ultron run` (SessionManager, then SdkDriver)", (
   }, 60_000);
 
   it("blank token: the run proceeds", async () => {
-    vi.stubEnv(TOKEN, "  ");
+    vi.stubEnv(TOKEN, ""); // T21 round 8 (decision 61 b): was "  ", which now counts as set
     const d = hello();
     const r = await run([], () => d);
     expect(r.code, r.err).toBe(0);

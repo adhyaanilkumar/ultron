@@ -548,6 +548,14 @@ describe("T21 round 5 verify: program choice (decision 56 e) and spawn hooks", (
       console.info(
         `[T21 r5 verify] [outside 56 e] inherited ${k}: ${r.error instanceof PlanAuthError ? "refused" : `started ${cap.command ?? "(no child)"}`}`,
       );
+      // Round 8 (tester): decision 61 (a) brings `plugins` inside the check: the SDK writes --plugin-dir into the
+      // child's real argv, which the spawn check refuses, so no child starts.
+      if (k === "plugins") {
+        expect(r.error, "decision 61 (a): plugins planted inside query() were not refused").toBeInstanceOf(
+          PlanAuthError,
+        );
+        expect(cap.calls, "decision 61 (a): refused, yet a child was started").toBe(0);
+      }
     }
   });
 });

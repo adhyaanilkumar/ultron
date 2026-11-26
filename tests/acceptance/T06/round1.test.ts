@@ -204,15 +204,22 @@ describe("fail-closed guard: SdkDriver", () => {
 
 // ---------------------------------------------------------------------------
 describe("Max-plan guard: whitespace and padding", () => {
+  // T21 round 8 (tester, spec decision 61 b, owner 2026-11-26): only a missing name or "" counts as unset; a
+  // whitespace-only value counts as set (the CLI applies it as text). Was "is treated as unset" for these two.
   for (const [label, value] of [
     ["a single space", " "],
     ["tabs and newlines", "\t\n  \r\n"],
   ] as const) {
-    it(`a key that is only ${label} is treated as unset`, () => {
+    it(`a key that is only ${label} counts as set (decision 61 b)`, () => {
       process.env[KEY] = value;
-      expect(() => assertPlanAuth()).not.toThrow();
+      expect(() => assertPlanAuth()).toThrow(PlanAuthError);
     });
   }
+
+  it("a key that is the empty string is treated as unset", () => {
+    process.env[KEY] = "";
+    expect(() => assertPlanAuth()).not.toThrow();
+  });
 
   it("a real key with surrounding whitespace is still refused", () => {
     process.env[KEY] = "  sk-ant-test-not-real\n";

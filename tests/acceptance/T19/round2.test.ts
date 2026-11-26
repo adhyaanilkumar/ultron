@@ -89,10 +89,15 @@ describe.runIf(win)("T19 round 2: win32 case variants mixing blank and non-blank
     expect(err?.message ?? "").not.toContain(SECRET);
   });
 
+  // T21 round 8 (tester, decision 61 b): only "" is blank; the " " and "\n" variants count as set now.
   it("all variants blank: proceeds", () => {
     expect(() =>
-      assertPlanAuth({ env: { ANTHROPIC_AUTH_TOKEN: "", anthropic_auth_token: " ", anthropic_api_key: "\n" } }),
+      assertPlanAuth({ env: { ANTHROPIC_AUTH_TOKEN: "", anthropic_auth_token: "", anthropic_api_key: "" } }),
     ).not.toThrow();
+    expect(
+      errOf(() => assertPlanAuth({ env: { ANTHROPIC_AUTH_TOKEN: "", anthropic_auth_token: " " } })),
+    ).toBeInstanceOf(PlanAuthError);
+    expect(errOf(() => assertPlanAuth({ env: { anthropic_api_key: "\n" } }))).toBeInstanceOf(PlanAuthError);
   });
 
   it("lowercase in process.env plus blank uppercase in options.env: refused", () => {

@@ -616,7 +616,8 @@ describe("T21 round 7, decision 60 (a): an unlisted name in a settings env block
 // ================================================================== (b) (c) values and shapes
 
 describe("T21 round 7, decision 60 (b), (c): values and shapes of a block", () => {
-  it.each(["", " ", "\t\n"])(
+  // Round 8 (tester, decision 61 b): only "" counts as unset; " " and "\t\n" are refused (round8.test.ts).
+  it.each([""])(
     "[over-refusal] (b) blank %j for unlisted names in options.settings and the user file: proceeds",
     async (blank) => {
       const env = {

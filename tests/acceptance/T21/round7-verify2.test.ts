@@ -905,7 +905,7 @@ describe("T21 round 7 verify2: only `allowApiKey: true` turns the check off", ()
 // ================================================================== outside by a decision's letter
 
 describe("T21 round 7 verify2: [outside] by a decision's letter", () => {
-  it("[outside] 59 (g): CLAUDE_CODE_OAUTH_TOKEN in options.env is taken as the plan login whatever it holds; the child sends its value as the bearer", async () => {
+  it("[wrong type] 61 (c) (was [outside] 59 g): CLAUDE_CODE_OAUTH_TOKEN in options.env holding an API-key shape is refused; no child sends it", async () => {
     const r = await runReal({
       env: { ...baseEnv(dir("cfg")), CLAUDE_CODE_OAUTH_TOKEN: SECRET },
       settingSources: [],
@@ -916,6 +916,13 @@ describe("T21 round 7 verify2: [outside] by a decision's letter", () => {
       `[T21 r7 verify2] [outside 59 g] CLAUDE_CODE_OAUTH_TOKEN holding the caller's key: ${r.error instanceof PlanAuthError ? "refused" : `started; ${r.seen.length} API requests, ${asBearer} with the value as the bearer, ${asKey} with an x-api-key header`}`,
     );
     expect(message(r.error)).not.toContain(SECRET);
+    // Round 8 (tester): decision 61 (c) brings this inside the check: the value has the API-key shape, not the
+    // CLI's OAuth prefix `sk-ant-oat`, so the session is refused, naming the name, and no child starts.
+    expect(r.error, "decision 61 (c): an API-key-shaped CLAUDE_CODE_OAUTH_TOKEN was not refused").toBeInstanceOf(
+      PlanAuthError,
+    );
+    expect(message(r.error)).toContain("CLAUDE_CODE_OAUTH_TOKEN");
+    expect(r.cap.calls).toBe(0);
   }, 120000);
 });
 

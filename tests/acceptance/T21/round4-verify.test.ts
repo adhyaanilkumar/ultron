@@ -353,12 +353,19 @@ describe("T21 round 4 verify: missing fields", () => {
     });
   }
 
+  // Round 8 (tester, decision 61 b): only "" is blank; spaces count as set and are refused (was "proceed").
   it("[missing] blank billing values (empty, spaces) in process.env proceed; the child gets them blank", async () => {
-    for (const v of ["", "   ", "\t\r\n"]) {
+    for (const v of [""]) {
       process.env[KEY] = v;
       const r = await runSdk({});
       expectProceeds(r);
       expect((lookup(r.cap.childEnv, KEY) ?? "").trim()).toBe("");
+    }
+    for (const v of ["   ", "\t\r\n"]) {
+      process.env[KEY] = v;
+      const r = await runSdk({});
+      expectRefusal(r.error, KEY);
+      expect(r.cap.calls, "decision 61 (b): refused, yet a child was started").toBe(0);
     }
   });
 
@@ -569,7 +576,9 @@ describe("T21 round 4 verify: billing values nested in settings", () => {
     for (const v of [SECRET, 1, null, true, {}]) {
       expectRefusal(errOf({ settings: { env: { [KEY]: v } }, cwd: dir("c") }), KEY);
     }
-    expect(errOf({ settings: { env: { [KEY]: "  " } }, cwd: dir("c") })).toBeUndefined();
+    // Round 8 (tester, decision 61 b): only "" is blank; "  " counts as set (was "proceeds").
+    expect(errOf({ settings: { env: { [KEY]: "" } }, cwd: dir("c") })).toBeUndefined();
+    expectRefusal(errOf({ settings: { env: { [KEY]: "  " } }, cwd: dir("c") }), KEY);
     expectRefusal(errOf({ settings: { env: { anthropic_api_key: SECRET } }, cwd: dir("c") }, "win32"), KEY);
   });
 
@@ -1125,7 +1134,7 @@ describe("T21 round 4 verify: ordinary options still proceed", () => {
     for (const o of [
       { env: { PATH: process.env.PATH ?? "", [FOO]: "1" } },
       { env: accessor },
-      { env: { [KEY]: "", [TOKEN]: " " } },
+      { env: { [KEY]: "", [TOKEN]: "" } }, // round 8 (decision 61 b): TOKEN was " ", which now counts as set
       { settings: { model: "sonnet", permissions: { allow: ["Read"] } } },
       { settings: '{"model":"sonnet"}' },
       { settingSources: ["user", "project", "local"] },

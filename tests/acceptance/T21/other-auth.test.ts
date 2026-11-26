@@ -4,6 +4,7 @@
 // Same rules as T19's ANTHROPIC_AUTH_TOKEN: refused when non-blank in process.env or the session's options.env,
 // including inherited keys, keys holding '=' (the child reads the name before the first '='), and on win32
 // any case variant. "Non-blank" is literal: CLAUDE_CODE_USE_BEDROCK=0 is refused too (fail closed).
+// Round 8 (tester, decision 61 b): only a missing name or "" counts as unset; whitespace-only counts as set.
 //
 // apiKeyHelper (tester's interpretation; the spec only says "an apiKeyHelper setting"):
 // "configured" means a non-blank string `apiKeyHelper` in a settings source the SDK child (SDK 0.3.331) would
@@ -263,11 +264,32 @@ for (const VAR of NEW_VARS) {
       else expect(e).toBeUndefined();
     });
 
-    it.each(["", "   ", "\t\n"])("blank %j proceeds in process.env and options.env", (blank) => {
+    // Round 8 (tester, decision 61 b): only "" is blank; whitespace-only moved to the refusal below.
+    it.each([""])("blank %j proceeds in process.env and options.env", (blank) => {
       process.env[VAR] = blank;
       expect(errOf(() => assertPlanAuth({ env: { [VAR]: blank } }))).toBeUndefined();
       expect(errOf(() => assertPlanAuthOn("win32", { env: { [VAR.toLowerCase()]: blank } }))).toBeUndefined();
     });
+
+    it.each(["   ", "\t\n"])(
+      "decision 61 (b): whitespace-only %j counts as set, refused in process.env and options.env",
+      (ws) => {
+        process.env[VAR] = ws;
+        expectRefusal(
+          errOf(() => assertPlanAuth()),
+          VAR,
+        );
+        delete process.env[VAR];
+        expectRefusal(
+          errOf(() => assertPlanAuth({ env: { [VAR]: ws } })),
+          VAR,
+        );
+        expectRefusal(
+          errOf(() => assertPlanAuthOn("win32", { env: { [VAR.toLowerCase()]: ws } })),
+          VAR,
+        );
+      },
+    );
 
     it("a blank in options.env does not hide a set value in process.env", () => {
       process.env[VAR] = SECRET;
@@ -311,7 +333,7 @@ for (const VAR of NEW_VARS) {
     });
 
     it("blank proceeds with one request", async () => {
-      process.env[VAR] = "  ";
+      process.env[VAR] = ""; // round 8 (decision 61 b): was "  ", which now counts as set
       const f = fake();
       const r = await settle(withPlanGuard(f), req({ env: { [VAR]: "" } }));
       expect(r.error).toBeUndefined();
@@ -350,7 +372,7 @@ for (const VAR of NEW_VARS) {
     it("blank proceeds and calls query() once", async () => {
       process.env[VAR] = "";
       const q = stubQuery();
-      const r = await settle(new SdkDriver({ query: q as never }), req({ env: { [VAR]: " " } }));
+      const r = await settle(new SdkDriver({ query: q as never }), req({ env: { [VAR]: "" } })); // round 8: was " "
       expect(r.error).toBeUndefined();
       expect(q).toHaveBeenCalledTimes(1);
     });
@@ -620,7 +642,7 @@ describe("T21 the CLI `ultron run` (SessionManager, then SdkDriver)", () => {
   }, 60_000);
 
   it("blank T21 variables: the run proceeds", async () => {
-    for (const v of NEW_VARS) process.env[v] = "  ";
+    for (const v of NEW_VARS) process.env[v] = ""; // round 8 (decision 61 b): was "  ", which now counts as set
     const d = hello();
     const r = await run([], () => d);
     expect(r.code, r.err).toBe(0);

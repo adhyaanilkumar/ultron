@@ -445,7 +445,9 @@ const CONFIG_SRC = /config file/;
 // ================================================================== residual 1: white space
 
 describe("T21 round 7 verify, residual 1: white-space-only values in a block (60 b)", () => {
-  it("[outside] 60 (b) + 54 '(non-blank)': ANTHROPIC_API_KEY ' ' in a block: the CLI picks api_key with no usable key; with a plan login only the plan's bearer is sent", async () => {
+  // Round 8 (tester): decision 61 (b) brings this inside the check (it was [outside] 60 b): a white-space value counts
+  // as set, so the block is refused with the billing text in both runs.
+  it("[missing] 61 (b) (was [outside] 60 b): ANTHROPIC_API_KEY ' ' in a block is refused; the plan login run too", async () => {
     const settings = { env: { [KEY]: " " } };
     const bare = await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], settings }, { auth: true });
     const cfg = dir("cfg");
@@ -460,6 +462,13 @@ describe("T21 round 7 verify, residual 1: white-space-only values in a block (60
       `[T21 r7 verify] [outside] 60 (b): ANTHROPIC_API_KEY ' ' in a block: refused=${bare.error instanceof PlanAuthError}; CLI with no login: authMethod ${bare.cap.auth?.authMethod}, apiKeySource ${bare.cap.auth?.apiKeySource}; with a plan login: authMethod ${withPlan.cap.auth?.authMethod}, requests ${api.seen.length}, with an x-api-key header ${api.seen.filter((s) => s.anyApiKey).length}, with the plan's bearer ${api.seen.filter((s) => s.bearer).length}. A blank key can bill no account; decision 59 (i) treats a white-space primaryApiKey as a key, so the owner may want the same for a block.`,
     );
     expect(api.seen.filter((s) => s.callerKey)).toEqual([]);
+    for (const r of [bare, withPlan]) {
+      expect(r.error, "decision 61 (b): ANTHROPIC_API_KEY ' ' in a block was not refused").toBeInstanceOf(
+        PlanAuthError,
+      );
+      expect(message(r.error)).toMatch(/would bill per call/);
+      expect(r.cap.calls).toBe(0);
+    }
   }, 60000);
 
   it("[wrong type] the other billing names white-space only in a block (AUTH_TOKEN, USE_BEDROCK, ANTHROPIC_PROFILE, a tab): refused, or no billing", async () => {
@@ -474,6 +483,10 @@ describe("T21 round 7 verify, residual 1: white-space-only values in a block (60
         { auth: true },
       );
       expectNoBilling(r, `${name} ${json(value)} in a block`);
+      // Round 8 (tester, decision 61 b): white space counts as set, so the billing name is refused.
+      expect(r.error, `decision 61 (b): ${name} ${json(value)} in a block was not refused`).toBeInstanceOf(
+        PlanAuthError,
+      );
     }
   }, 120000);
 
@@ -492,6 +505,8 @@ describe("T21 round 7 verify, residual 1: white-space-only values in a block (60
       { auth: true },
     );
     expectNoBilling(r, "managed path ' ' over a folder named ' '");
+    // Round 8 (tester, decision 61 b): ' ' counts as set, so the managed-settings path in the block is refused.
+    expect(r.error, "decision 61 (b): the managed path ' ' in a block was not refused").toBeInstanceOf(PlanAuthError);
   }, 60000);
 });
 
@@ -811,7 +826,7 @@ describe("T21 round 7 verify: [over-refusal] ordinary sessions still start", () 
   it("[over-refusal] .claude.json with ordinary keys and an env block of listed names, blank values, or a non-record env: proceeds", async () => {
     for (const env of [
       { TZ: "UTC", LANG: "C", TERM: "dumb" },
-      { ANTHROPIC_CUSTOM_HEADERS: "", T21R7V_MADE_UP: " " },
+      { ANTHROPIC_CUSTOM_HEADERS: "", T21R7V_MADE_UP: "" }, // round 8 (decision 61 b): was " ", now counts as set
       [`${KEY}=${SECRET}`],
       "x",
       null,
