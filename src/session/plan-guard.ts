@@ -38,13 +38,16 @@ export interface AssertPlanAuthOptions extends PlanGuardOptions {
   projectConfigRoot?: unknown;
   /** The session's SDK `options.managedSettings`; set at all is refused (decision 54). */
   managedSettings?: unknown;
+  /** The session's SDK `options.hostSpawn`; set (not `undefined`, not `null`) is refused (decision 59 f). */
+  hostSpawn?: unknown;
 }
 
 /**
  * Env vars that bypass plan login and bill per call (spec section 5.3, decisions 24 and 27).
- * The one list of names: T21 appends CLAUDE_CODE_USE_BEDROCK and the others here.
+ * The one list of names: T21 appends CLAUDE_CODE_USE_BEDROCK and the others here. Frozen: the check reads this
+ * very array, so code that runs in the process must not be able to empty it.
  */
-export const PLAN_AUTH_VARS: readonly string[] = [
+export const PLAN_AUTH_VARS: readonly string[] = Object.freeze([
   "ANTHROPIC_API_KEY",
   "ANTHROPIC_AUTH_TOKEN",
   "CLAUDE_CODE_USE_BEDROCK",
@@ -63,10 +66,15 @@ export const PLAN_AUTH_VARS: readonly string[] = [
   "ANTHROPIC_IDENTITY_TOKEN_FILE",
   "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
   "CLAUDE_CODE_HOST_CREDS_FILE",
-];
+]);
 
 /** Settings keys whose script hands the child per-call credentials (decision 27; decision 55 d). */
-const HELPER_KEYS: readonly string[] = ["apiKeyHelper", "awsAuthRefresh", "awsCredentialExport", "gcpAuthRefresh"];
+const HELPER_KEYS: readonly string[] = Object.freeze([
+  "apiKeyHelper",
+  "awsAuthRefresh",
+  "awsCredentialExport",
+  "gcpAuthRefresh",
+]);
 const ALL_SOURCES: readonly unknown[] = ["user", "project", "local"];
 const BOM = String.fromCodePoint(0xfeff);
 
@@ -157,15 +165,61 @@ type FileRead = { kind: "missing" } | { kind: "bad" } | { kind: "json"; value: u
  * bad file is refused, not skipped.
  */
 function readSettingsFile(file: string): FileRead {
-  let bytes: Buffer;
+  const read = readBytes(file);
+  if (read.kind !== "bytes") return read;
   try {
-    bytes = readFileSync(file);
+    return { kind: "json", value: JSON.parse(UTF8.decode(read.bytes)) };
+  } catch {
+    return { kind: "bad" };
+  }
+}
+
+/**
+ * The bytes of a file the check reads: missing (no such path, or a directory), bad (no access, or something
+ * that is not a regular file: reading a pipe or a device could block for ever, and the check runs where nothing
+ * may wait), or its bytes. A link is followed, as the CLI follows it.
+ */
+function readBytes(file: string): { kind: "missing" } | { kind: "bad" } | { kind: "bytes"; bytes: Buffer } {
+  try {
+    const entry = statSync(file, { throwIfNoEntry: false });
+    if (entry === undefined || entry.isDirectory()) return { kind: "missing" };
+    if (!entry.isFile()) return { kind: "bad" };
+    return { kind: "bytes", bytes: readFileSync(file) };
   } catch (e) {
     const code = (e as NodeJS.ErrnoException).code;
     return code === "ENOENT" || code === "ENOTDIR" || code === "EISDIR" ? { kind: "missing" } : { kind: "bad" };
   }
+}
+
+/** How often a config file that does not parse is read before it is refused, and the pause between reads. */
+const CONFIG_READS = 3;
+const CONFIG_READ_PAUSE_MS = 40;
+
+/** Blocks this thread for `ms` (the spawn check is synchronous: nothing may run between it and the spawn). */
+function pause(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/**
+ * One of the CLI's config files (`.claude.json`, the legacy `.config.json`) as the check reads it (decision
+ * 59 e): missing, empty (no bytes, or only white space: the CLI takes that as no config), UTF-8 JSON, or bad.
+ * Every running CLI rewrites this file, through a temp file and a rename, and in place when the rename fails, so
+ * a reader can catch it half written or locked: a bad read is tried again before it counts.
+ */
+function readConfigFile(file: string): FileRead | { kind: "empty" } {
+  for (let attempt = 1; ; attempt++) {
+    const read = readConfigFileOnce(file);
+    if (read.kind !== "bad" || attempt >= CONFIG_READS) return read;
+    pause(CONFIG_READ_PAUSE_MS);
+  }
+}
+
+function readConfigFileOnce(file: string): FileRead | { kind: "empty" } {
+  const read = readBytes(file);
+  if (read.kind !== "bytes") return read;
   try {
-    return { kind: "json", value: JSON.parse(UTF8.decode(bytes)) };
+    const text = UTF8.decode(read.bytes);
+    return text.trim() === "" ? { kind: "empty" } : { kind: "json", value: JSON.parse(text) };
   } catch {
     return { kind: "bad" };
   }
@@ -183,13 +237,14 @@ function pathExists(path: string): boolean {
 /**
  * `options.settings` as the SDK child receives it, or undefined when the check cannot read it (decision 53).
  * A plain object (prototype Object.prototype or null) is read through JSON.stringify, as the SDK sends it;
- * a string is JSON object text, else a path (against cwd) to a readable JSON object file.
+ * a string is JSON object text, else a path (against cwd) to a readable JSON object file. A drive-relative path
+ * on win32 is not resolved (see driveRelative).
  */
-function resolveSettings(s: unknown, cwd: string): Record<string, unknown> | undefined {
+function resolveSettings(s: unknown, cwd: string, platform: NodeJS.Platform): Record<string, unknown> | undefined {
   if (typeof s === "string") {
     const inline = parseJson(s.trim());
     if (isJsonObject(inline)) return inline;
-    if (s.trim() === "") return undefined;
+    if (s.trim() === "" || driveRelative(platform, s.trim())) return undefined;
     const file = readSettingsFile(resolve(cwd, s));
     return file.kind === "json" && isJsonObject(file.value) ? file.value : undefined;
   }
@@ -206,7 +261,6 @@ function resolveSettings(s: unknown, cwd: string): Record<string, unknown> | und
 
 const SOURCE_NAMES: ReadonlySet<unknown> = new Set(["user", "project", "local"]);
 const MANAGED_PATH = "CLAUDE_CODE_MANAGED_SETTINGS_PATH";
-const NODE_OPTIONS = "NODE_OPTIONS";
 
 /** A flag's name as the CLI matches it: leading dashes, `=value` and case dropped. */
 function flagName(text: string): string {
@@ -341,6 +395,201 @@ function isJsProgram(path: unknown): boolean {
   return typeof path !== "string" || JS_PROGRAM_ENDINGS.some((ending) => path.endsWith(ending));
 }
 
+// ------------------------------------------------------------------ safe env names (decision 59)
+
+/**
+ * The allow list for the child's env, as [name, why it is safe]. Private and frozen: the check reads this, never
+ * the exported Map, so a write to that Map changes nothing. A name is listed only when it cannot make the Claude
+ * CLI or its runtime (Bun; Node for a JS CLI) load auth, settings or code. Three kinds are listed although their
+ * value is a place: the config dir and the homes (the spawn check reads what the CLI takes auth from there), and
+ * the program and system folders a process cannot run without, most of which Windows hands every child anyway
+ * (marked "doubtful" in `sdlc/v0/tasks/T21/plan.md`, round 6). Checked against SDK 0.3.331 and CLI 2.1.331.
+ */
+const SAFE_ENV: readonly (readonly [name: string, reason: string])[] = Object.freeze(
+  (
+    [
+      // The SDK's own names (59 a): it writes these into the child's env itself.
+      [
+        "CLAUDE_CODE_ENTRYPOINT",
+        "SDK: a label for how the CLI was started (sdk-ts). The CLI branches on some labels, and each such branch also needs a name that is not listed.",
+      ],
+      ["CLAUDE_AGENT_SDK_VERSION", "SDK: a version label for the user agent."],
+      ["CLAUDE_CODE_SDK_READS_SESSION_STATE", "SDK: a flag; session-state events go to the SDK host."],
+      ["CLAUDE_CODE_SDK_READS_STARTUP_MARKS", "SDK: a flag; startup timing marks go to the SDK host."],
+      ["CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING", "SDK: a flag; file checkpoints on."],
+      [
+        "CLAUDE_CODE_QUESTION_PREVIEW_FORMAT",
+        "SDK: markdown or html for the AskUserQuestion preview; any other value is ignored.",
+      ],
+      ["CLAUDE_CODE_QUESTION_EXTENDED", "SDK: a flag for the AskUserQuestion tool."],
+      ["CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS", "SDK: a flag for the AskUserQuestion tool."],
+      [
+        "BUN_ENABLE_CRASH_REPORTING",
+        "SDK: the Bun runtime's crash reporter on or off (the SDK sets 0). Where reports go is another name, not listed.",
+      ],
+      [
+        "CLAUDE_CONFIG_DIR",
+        "SDK (session resume) and callers: names the config folder. The check reads what the CLI takes auth from there: the settings files of the sources in use, .claude.json and the legacy .config.json. Blank is refused.",
+      ],
+      [
+        "CLAUDE_SECURESTORAGE_CONFIG_DIR",
+        "SDK (session resume on Windows): names the folder or keychain entry of the stored sign-in only. That store holds OAuth sign-ins, the plan login; a config file, settings file or helper in that folder is not read.",
+      ],
+      // The plan login (59 g).
+      ["CLAUDE_CODE_OAUTH_TOKEN", "The plan login itself, not per-call billing (decision 59 g, T19)."],
+      // The home: the check reads the config under it.
+      [
+        "HOME",
+        "The home folder on POSIX. The check reads .claude.json, the legacy config file, the user settings and the Anthropic profile store under every home the child can resolve.",
+      ],
+      [
+        "USERPROFILE",
+        "The home folder on Windows, which Windows gives every child anyway. The check reads the same files under it as under HOME.",
+      ],
+      // Programs and system folders (doubtful: a place, but nothing runs without them).
+      [
+        "PATH",
+        "Where programs are found; nothing runs without it. It chooses the programs the CLI starts by bare name, which run as its children and cannot change the CLI's own env or auth.",
+      ],
+      [
+        "SYSTEMROOT",
+        "The Windows folder; networking fails without it and Windows gives it to every child anyway. The CLI finds reg.exe for the policy keys through the kernel's own path, not this name.",
+      ],
+      ["WINDIR", "The Windows folder under its older name; Windows gives it to every child anyway."],
+      ["SYSTEMDRIVE", "The drive letter of Windows; Windows gives it to every child anyway."],
+      ["TEMP", "The folder for scratch files; Windows gives it to every child anyway. Not auth, settings or code."],
+      ["TMP", "The folder for scratch files under the name some programs read first. Not auth, settings or code."],
+      ["TMPDIR", "The folder for scratch files on POSIX. Not auth, settings or code."],
+      [
+        "HOMEDRIVE",
+        "Windows gives it to every child anyway. The CLI's home is USERPROFILE, never this; Git reads it for its own config.",
+      ],
+      [
+        "HOMEPATH",
+        "Windows gives it to every child anyway. The CLI's home is USERPROFILE, never this; Git reads it for its own config.",
+      ],
+      // Identity labels.
+      ["USERNAME", "The account name, a label; Windows gives it to every child anyway."],
+      ["USERDOMAIN", "The account's domain, a label; Windows gives it to every child anyway."],
+      ["LOGONSERVER", "The logon server, a label; Windows gives it to every child anyway."],
+      ["USER", "The account name on POSIX, a label."],
+      ["LOGNAME", "The login name on POSIX, a label."],
+      // Locale, time zone, terminal.
+      ["LANG", "Language and character set for text; at most it names locale data tables."],
+      ["LC_ALL", "Language and character set for text; at most it names locale data tables."],
+      ["LC_CTYPE", "The character set for text; at most it names locale data tables."],
+      ["TZ", "The time zone; at most it names a zone data file."],
+      ["TERM", "The terminal type, a name looked up for screen codes; the child runs without a terminal."],
+    ] as const
+  ).map((row) => Object.freeze(row)),
+);
+
+/**
+ * Decision 59: the only env names a child is started with unless `allowApiKey` is true, as name to the reason it
+ * is safe. On win32 a name matches in any ASCII case. A copy for readers: see SAFE_ENV.
+ */
+export const SAFE_ENV_NAMES: ReadonlyMap<string, string> = Object.freeze(new Map(SAFE_ENV));
+
+/** The listed names, exact (they are upper-case ASCII). Private: see SAFE_ENV. */
+const SAFE_ENV_EXACT: ReadonlySet<string> = new Set(SAFE_ENV.map(([name]) => name));
+
+/** True when every character of `text` is ASCII. */
+function isAscii(text: string): boolean {
+  for (let i = 0; i < text.length; i++) if (text.charCodeAt(i) > 0x7f) return false;
+  return true;
+}
+
+/** How the check treats an env name, as the child reads it (cut at the first '='). */
+type NameKind = "billing" | "managed" | "nameless" | "listed" | "unlisted";
+
+/**
+ * Sorts an env name. In this order: a billing name of decisions 24, 27 and 55 (PLAN_AUTH_VARS); the managed
+ * settings path (decision 54); nameless (empty, or starting with '=': Windows' hidden per-drive entries, or an
+ * entry with no name, which no program reads by a name); listed (SAFE_ENV); else unlisted.
+ * win32 folds case. For the billing names the fold is JavaScript's, which also maps a few letters outside ASCII
+ * onto ASCII ones: wider than Windows needs, which can only refuse more. For the list only ASCII letters fold,
+ * and a name with a character outside ASCII is never listed: there the wide fold would hand the child a name
+ * that Windows may read as another variable.
+ */
+function sortName(platform: NodeJS.Platform, name: string): NameKind {
+  const fold = folder(platform);
+  const folded = fold(name);
+  if (PLAN_AUTH_VARS.some((v) => fold(v) === folded)) return "billing";
+  if (fold(MANAGED_PATH) === folded) return "managed";
+  if (name === "" || name.startsWith("=")) return "nameless";
+  if (platform === "win32") return isAscii(name) && SAFE_ENV_EXACT.has(name.toUpperCase()) ? "listed" : "unlisted";
+  return SAFE_ENV_EXACT.has(name) ? "listed" : "unlisted";
+}
+
+/** The longest env name a refusal shows as written. */
+const SHOWN_NAME_MAX = 64;
+
+/**
+ * How a refusal names an env name the caller wrote: as written when it is plain printable ASCII with no space and
+ * no '=' and of ordinary length, else described. A name is never cut or escaped into the message, so nothing a
+ * caller hides in an odd name is shown.
+ */
+function shownEnvName(name: string): string {
+  let plain = name.length > 0 && name.length <= SHOWN_NAME_MAX;
+  for (let i = 0; plain && i < name.length; i++) {
+    const c = name.charCodeAt(i);
+    plain = c > 0x20 && c < 0x7f && c !== 0x3d;
+  }
+  return plain ? name : "a name that is not plain printable text";
+}
+
+/** One name of the SDK's env object as the child would read it, each part read once. */
+interface EnvEntry {
+  /** The key as written. */
+  key: string;
+  /** The name the child reads: the key cut at the first '=' (see childPair). */
+  name: string;
+  /** The value the child reads. */
+  value: string;
+  /** True for an own key of the env object, false for one it inherits. */
+  own: boolean;
+}
+
+/** Every `for...in` key of `env` with a value (Node drops `undefined`), own and inherited, as Node's spawn copies them. */
+function envEntries(env: object): EnvEntry[] {
+  const out: EnvEntry[] = [];
+  for (const key in env) {
+    const raw = childValue((env as Record<string, unknown>)[key]);
+    if (raw === undefined) continue;
+    const [name, value] = childPair(key, raw);
+    out.push({ key, name, value, own: Object.hasOwn(env, key) });
+  }
+  return out;
+}
+
+/**
+ * Decision 59 (a), (d): the env a child is started with, built new from `entries`. Only listed names; each under
+ * the name as written (the part before '=') with the value the child would read. Several entries for one name
+ * (two spellings on win32, or a key with '=' beside the plain one) give one: an own key wins over an inherited
+ * one, then the first key in sort order, which is the one Node's spawn keeps on win32. Unlisted and nameless
+ * entries are left out, and so are billing names (a set one refuses the session; a blank one counts as unset,
+ * decision 59 h). The record has no prototype and is frozen.
+ */
+function listedEnv(platform: NodeJS.Platform, entries: readonly EnvEntry[]): Readonly<Record<string, string>> {
+  const fold = folder(platform);
+  const winners = new Map<string, EnvEntry>();
+  for (const e of entries) {
+    if (sortName(platform, e.name) !== "listed") continue;
+    const cur = winners.get(fold(e.name));
+    if (cur === undefined || (e.own !== cur.own ? e.own : e.key < cur.key)) winners.set(fold(e.name), e);
+  }
+  const out = blank() as Record<string, string>;
+  for (const e of entries) if (winners.get(fold(e.name)) === e) define(out, e.name, e.value);
+  return Object.freeze(out);
+}
+
+/** Env names by folded name, each with every value, from entries (as `layer` builds them from an object). */
+function namesOf(entries: readonly EnvEntry[], fold: (name: string) => string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const e of entries) out.set(fold(e.name), [...(out.get(fold(e.name)) ?? []), e.value]);
+  return out;
+}
+
 // ------------------------------------------------------------------ what a child would get
 
 /**
@@ -363,8 +612,24 @@ interface ChildView {
   sources: readonly unknown[];
   /** The refusal when the sources could not be read. */
   sourcesUnread: string | undefined;
-  /** The home dirs to look under when the child's env names no config dir; relative ones are against `cwd`. */
-  homes: () => string[];
+  /** The homes the child may resolve, each with the name it comes from; relative ones are against `cwd`. */
+  homes: () => Home[];
+  /**
+   * Decision 59 (b): the unlisted names the caller wrote in `options.env`, as a refusal shows them. Filled only
+   * for a driver that starts a child (see SnapshotOptions.pinChild).
+   */
+  unlisted: string[];
+  /**
+   * The spawn check only: the env the child is really started with, by folded name (one value each). `env` is
+   * then every candidate value in the SDK's env object, a superset of it.
+   */
+  child?: Map<string, string[]>;
+}
+
+/** A home folder the child may resolve, and the env name (or other source) it comes from, for a refusal. */
+interface Home {
+  name: string;
+  value: string;
 }
 
 /** The fold of an env name on `platform`: upper case on win32 (names are case-insensitive there). */
@@ -380,16 +645,143 @@ function gitRootOf(dir: string): string | undefined {
   }
 }
 
+const CONFIG_DIR = "CLAUDE_CONFIG_DIR";
+const isBlank = (text: string): boolean => text.trim() === "";
+
+/**
+ * The env names the check finds the child's config by: the config dir, the homes, and the three names that move
+ * the Anthropic profile store. In the child's own env they are read (or, the last three, never passed on). A
+ * settings `env` block that sets one is refused, set at all: CLI 2.1.331 applies such a block after it has
+ * started and then reads its user settings and sign-in from the new place (measured: a user or `--settings`
+ * block with `CLAUDE_CONFIG_DIR`, in any case on win32 and blank too, made the CLI use an `apiKeyHelper` from the
+ * other folder's settings.json; `ANTHROPIC_CONFIG_DIR` and `APPDATA` moved the profile store).
+ */
+const PLACE_NAMES: readonly string[] = Object.freeze([
+  CONFIG_DIR,
+  "HOME",
+  "USERPROFILE",
+  "ANTHROPIC_CONFIG_DIR",
+  "APPDATA",
+  "XDG_CONFIG_HOME",
+]);
+
+/**
+ * win32: true for `X:name`, a drive letter with no slash after it. Windows resolves such a path against a hidden
+ * per-drive entry of the child's own env (`=X:`), which the check cannot see, so the check and the child could
+ * read two different folders. Refused instead of resolved.
+ */
+function driveRelative(platform: NodeJS.Platform, path: string): boolean {
+  return platform === "win32" && /^[A-Za-z]:(?![\\/])/.test(path);
+}
+
+/** Where the child keeps its config, as the check resolves it. */
+interface Places {
+  /** The config dirs the child may use (every non-blank `CLAUDE_CONFIG_DIR` candidate), absolute. */
+  conf: string[];
+  /** True when the child may use its home instead: no config dir in its env, or a blank one. */
+  fallback: boolean;
+  /** The homes the child may resolve, absolute. Empty unless asked for. */
+  homes: string[];
+  /** The homes again with surrounding blanks cut, as the CLI cuts the name it builds the profile store from. */
+  trimmedHomes: string[];
+  /** Places the check cannot resolve as the child would. */
+  problems: string[];
+}
+
+/**
+ * A folder name as the CLI may spell it. CLI 2.1.331 turns its config home (`CLAUDE_CONFIG_DIR`, else
+ * `<home>/.claude`) into Unicode form NFC before it reads the settings files and the legacy config file there,
+ * while it reads `.claude.json` under the name as given. On a file system that keeps the two spellings apart
+ * (NTFS, ext4) those are two folders, so both are read (measured: a key in the NFC-named folder was used while the
+ * env named the other spelling).
+ */
+function spellings(path: string): string[] {
+  const nfc = path.normalize("NFC");
+  return nfc === path ? [path] : [path, nfc];
+}
+
+/**
+ * The config dirs and homes of the view's child. `needHomes`: "fallback" resolves the homes only when the child
+ * may fall back to one (the first check with the user source), "always" for the spawn check, which also looks
+ * for the profile store under them.
+ */
+function placesOf(v: ChildView, needHomes: "never" | "fallback" | "always"): Places {
+  const fold = folder(v.platform);
+  const problems: string[] = [];
+  const named = v.env.get(fold(CONFIG_DIR)) ?? [];
+  const conf = new Set<string>();
+  for (const d of named) {
+    if (isBlank(d)) continue; // refused by collectReasons (decision 53)
+    if (driveRelative(v.platform, d)) problems.push(`${CONFIG_DIR} (a drive-relative path)`);
+    else for (const form of spellings(d)) conf.add(resolve(v.cwd, form));
+  }
+  // `child` is the env the child really gets (spawn check); the candidates are a superset of it.
+  const own = v.child?.get(fold(CONFIG_DIR));
+  const fallback = named.length === 0 || named.some(isBlank) || (v.child !== undefined && (own ?? []).every(isBlank));
+  const homes = new Set<string>();
+  const trimmedHomes = new Set<string>();
+  if (needHomes === "always" || (needHomes === "fallback" && fallback)) {
+    for (const h of v.homes()) {
+      if (driveRelative(v.platform, h.value)) {
+        problems.push(`${h.name} (a drive-relative path)`);
+        continue;
+      }
+      for (const form of spellings(h.value)) homes.add(resolve(v.cwd, form));
+      if (!isBlank(h.value)) for (const form of spellings(h.value.trim())) trimmedHomes.add(resolve(v.cwd, form));
+    }
+  }
+  return { conf: [...conf], fallback, homes: [...homes], trimmedHomes: [...trimmedHomes], problems };
+}
+
+/**
+ * Decision 59 (e), (i): the config files the CLI takes a Console key (`primaryApiKey`) from, for the view's
+ * child. CLI 2.1.331 reads one of two files: the legacy `<config home>/.config.json` when it is a non-empty
+ * file, else `.claude.json` under `CLAUDE_CONFIG_DIR`, or under the home when no config dir is set (the config
+ * home is then `<home>/.claude`). Both are returned wherever the child may look: a key in either is refused.
+ */
+function configFiles(p: Places): string[] {
+  const files = new Set<string>();
+  for (const d of p.conf) for (const f of [".claude.json", ".config.json"]) files.add(join(d, f));
+  if (p.fallback) {
+    for (const h of p.homes) {
+      files.add(join(h, ".claude.json"));
+      files.add(join(h, ".claude", ".config.json"));
+    }
+  }
+  return [...files];
+}
+
+/**
+ * The Anthropic profile stores the view's child may use with no env name (proposed decision 59 j). CLI 2.1.331
+ * looks in `ANTHROPIC_CONFIG_DIR`, else on win32 in `%APPDATA%/Anthropic`, else
+ * `%USERPROFILE%/AppData/Roaming/Anthropic`; on POSIX in `$XDG_CONFIG_HOME/anthropic`, else
+ * `$HOME/.config/anthropic`. The three names that move it are not on SAFE_ENV, so only the homes are left; both
+ * layouts are looked at on every platform (a superset).
+ */
+function profileStores(p: Places): string[] {
+  const dirs = new Set<string>();
+  for (const h of p.trimmedHomes) {
+    dirs.add(join(h, "AppData", "Roaming", "Anthropic"));
+    dirs.add(join(h, ".config", "anthropic"));
+  }
+  return [...dirs];
+}
+
+/**
+ * True when the profile store `dir` holds a sign-in the CLI would use with no env name: the profile named by
+ * its `active_config` entry (any name, so the entry alone counts), else `configs/default.json`.
+ */
+function holdsProfile(dir: string): boolean {
+  return pathExists(join(dir, "active_config")) || pathExists(join(dir, "configs", "default.json"));
+}
+
 /** The settings files the child may load, as [source, path], per the view's sources (decision 27 reading). */
-function settingsFiles(v: ChildView, conf: string[]): [string, string][] {
+function settingsFiles(v: ChildView, p: Places): [string, string][] {
   const { cwd } = v;
   const files: [string, string][] = [];
   if (v.sources.includes("user")) {
-    const set = conf.filter((d) => d.trim() !== "");
-    const dirs = new Set(set.map((d) => resolve(cwd, d)));
-    if (set.length === 0 || set.length < conf.length) {
-      for (const h of v.homes()) if (h.trim() !== "") dirs.add(join(resolve(cwd, h), ".claude"));
-    }
+    const dirs = new Set(p.conf);
+    if (p.fallback) for (const h of p.homes) dirs.add(join(h, ".claude"));
     // cowork_settings.json replaces settings.json when CLAUDE_CODE_USE_COWORK_PLUGINS is set: read both.
     for (const d of dirs) for (const f of ["settings.json", "cowork_settings.json"]) files.push(["user", join(d, f)]);
   }
@@ -477,6 +869,7 @@ const AUTH_FIELDS = [
   "executableArgs",
   "projectConfigRoot",
   "managedSettings",
+  "hostSpawn",
 ] as const;
 type AuthField = (typeof AUTH_FIELDS)[number];
 
@@ -485,6 +878,12 @@ const UNREADABLE: object = Object.freeze(Object.create(null));
 
 /** Checked-mode snapshots this module built: frozen, with inert auth fields. Only these skip the copy. */
 const SNAPSHOTS = new WeakSet<object>();
+
+/** Snapshots built for a driver that starts a child (`pinChild`): decision 59 (b) applies to their env. */
+const STARTS_CHILD = new WeakSet<object>();
+
+/** Env records the driver pinned from `process.env` because the caller gave none: inherited, not written. */
+const PINNED_ENVS = new WeakSet<object>();
 
 const isObj = (v: unknown): v is object => (typeof v === "object" && v !== null) || typeof v === "function";
 
@@ -557,6 +956,8 @@ const COPY: Record<AuthField, (v: unknown) => unknown> = {
   // Refused whenever they are not undefined (decisions 53, 54), so under the check they never reach query().
   projectConfigRoot: (v) => v,
   managedSettings: (v) => v,
+  // Refused when set (decision 59 f); `undefined` and `null` are not set, as in the SDK.
+  hostSpawn: (v) => v,
 };
 
 /**
@@ -593,7 +994,10 @@ export interface SnapshotOptions {
    * For the driver that starts the child (SdkDriver): fix what the child would otherwise take from this process
    * after the check. An omitted env becomes a frozen copy of `process.env` taken now (SDK 0.3.331 otherwise reads
    * `process.env` inside `query()`), and `cwd` becomes the absolute path the check resolves (an omitted or
-   * relative cwd otherwise follows a later `process.chdir`).
+   * relative cwd otherwise follows a later `process.chdir`). The snapshot is also marked as one a child will be
+   * started from, so the check refuses a name the caller wrote in `options.env` that is not on SAFE_ENV_NAMES
+   * (decision 59 b: the spawn check leaves unlisted names out, and that must not be silent for a caller who
+   * asked for the name). A pinned copy of `process.env` is the full copy and is never refused for such names.
    */
   pinChild?: boolean;
   /** `allowApiKey`: the check is off, so only read once and freeze the top level; the caller's values are kept. */
@@ -626,6 +1030,10 @@ export function snapshotOptions(options: unknown, how: SnapshotOptions = {}): Re
       define(out, k, v);
       continue;
     }
+    if (k === "env" && isObj(v) && PINNED_ENVS.has(v)) {
+      define(out, k, v); // a copy this module pinned from process.env: already inert, and it stays "inherited"
+      continue;
+    }
     let value: unknown;
     try {
       value = v === UNREADABLE ? v : COPY[k as AuthField](v); // a copy of a copy keeps the mark
@@ -634,10 +1042,15 @@ export function snapshotOptions(options: unknown, how: SnapshotOptions = {}): Re
     }
     define(out, k, value);
   }
-  if (pin && !out.env) define(out, "env", inertEnv(process.env));
+  if (pin && !out.env) {
+    const pinned = inertEnv(process.env);
+    PINNED_ENVS.add(pinned);
+    define(out, "env", pinned);
+  }
   if (pin && out.cwd !== UNREADABLE) define(out, "cwd", checkedCwd(out.cwd));
   if (!unchecked && how.spawn !== undefined) define(out, "spawnClaudeCodeProcess", how.spawn);
   if (!unchecked) SNAPSHOTS.add(out);
+  if (pin || STARTS_CHILD.has(top)) STARTS_CHILD.add(out);
   return Object.freeze(out);
 }
 
@@ -648,7 +1061,9 @@ export function snapshotOptions(options: unknown, how: SnapshotOptions = {}): Re
  * (snapshotOptions; a snapshot is read as it is, never copied again). The env is `process.env` overlaid by
  * `options.env` (effectiveChildEnv, a superset of every way the SDK builds the child env). Refused here: an auth
  * field the snapshot could not copy, a flag that is not on SAFE_CLI_FLAGS (decision 58), `projectConfigRoot`
- * and `managedSettings` set at all (decisions 53, 54), and settings sent over stdin (`settingsDelivery`).
+ * and `managedSettings` set at all (decisions 53, 54), settings sent over stdin (`settingsDelivery`), and
+ * `hostSpawn` (decision 59 f). For the snapshot of a driver that starts a child it also lists the unlisted names
+ * the caller wrote in `options.env` (decision 59 b); a blank value counts as unset there, as for a billing name.
  */
 function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
   const snapshot = snapshotOptions(raw);
@@ -665,6 +1080,15 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
   unread.push(...extraArgsProblems(opts.extraArgs));
   unread.push(...executableArgsProblems(opts.executableArgs, isJsProgram(snapshot.pathToClaudeCodeExecutable)));
   if (opts.projectConfigRoot !== undefined) unread.push("projectConfigRoot");
+  if (opts.hostSpawn !== undefined && opts.hostSpawn !== null) {
+    unread.push("hostSpawn (the SDK would start the child through it, after the check)");
+  }
+  const unlisted = new Set<string>();
+  if (STARTS_CHILD.has(snapshot) && isObj(opts.env) && !PINNED_ENVS.has(opts.env)) {
+    for (const e of envEntries(opts.env)) {
+      if (sortName(platform, e.name) === "unlisted" && !isBlank(e.value)) unlisted.add(shownEnvName(e.name));
+    }
+  }
   const delivery = snapshot.settingsDelivery;
   if (delivery !== undefined && delivery !== "argv") {
     unread.push("settingsDelivery (settings sent after the child starts cannot be checked)");
@@ -679,7 +1103,12 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
     flagSettings: opts.settings === undefined ? [] : [["settings", "options.settings", opts.settings]],
     sources: sourcesOk && Array.isArray(opts.settingSources) ? (opts.settingSources as unknown[]) : ALL_SOURCES,
     sourcesUnread: sourcesOk ? undefined : 'settingSources (not a list of "user", "project" or "local")',
-    homes: () => [homedir(), ...(env.get(fold("HOME")) ?? []), ...(env.get(fold("USERPROFILE")) ?? [])],
+    homes: () =>
+      [
+        { name: "this process's home", value: homedir() },
+        ...["HOME", "USERPROFILE"].flatMap((name) => (env.get(fold(name)) ?? []).map((value) => ({ name, value }))),
+      ].filter((h) => !isBlank(h.value)),
+    unlisted: [...unlisted],
   };
 }
 
@@ -691,8 +1120,13 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
  * Settings sources read: every `--settings` value (always), and per the view's sources the user files under
  * each candidate config dir, the project and local files under cwd, and on POSIX the local file under the git
  * root above cwd. The files are read when this runs.
+ * The spawn check (a view with `child`) also reads, wherever the child may look (decision 59 e, i): the CLI's
+ * config files, where any `primaryApiKey` but `""` is refused and a file that is not UTF-8 JSON is refused; and
+ * the Anthropic profile stores under the child's homes (proposed 59 j). The first check does not: its env is a
+ * superset of names over two sources and cannot say which config dir or home the child will use.
+ * `unlisted`: decision 59 (b), from the view.
  */
-function collectReasons(v: ChildView): { bill: string[]; unread: string[] } {
+function collectReasons(v: ChildView): Reasons {
   const { platform, env } = v;
   const fold = folder(platform);
   const bill = PLAN_AUTH_VARS.filter((name) => (env.get(fold(name)) ?? []).some((x) => x.trim() !== ""));
@@ -709,17 +1143,33 @@ function collectReasons(v: ChildView): { bill: string[]; unread: string[] } {
   const unread = [...v.unread];
   const found: [label: string, content: Record<string, unknown>][] = [];
   for (const [name, source, value] of v.flagSettings) {
-    const settings = resolveSettings(value, v.cwd);
+    const settings = resolveSettings(value, v.cwd, platform);
     if (settings !== undefined) found.push([source, settings]);
     else unread.push(`${name} (not a plain object, JSON object text or a readable JSON object file)`);
   }
   if (v.sourcesUnread !== undefined) unread.push(v.sourcesUnread);
-  const conf = env.get(fold("CLAUDE_CONFIG_DIR")) ?? [];
-  if (conf.some((d) => d.trim() === "")) unread.push("CLAUDE_CONFIG_DIR (blank)");
-  for (const [source, file] of settingsFiles(v, conf)) {
+  if ((env.get(fold(CONFIG_DIR)) ?? []).some(isBlank)) unread.push(`${CONFIG_DIR} (blank)`);
+  const atSpawn = v.child !== undefined;
+  const places = placesOf(v, atSpawn ? "always" : v.sources.includes("user") ? "fallback" : "never");
+  unread.push(...places.problems);
+  for (const [source, file] of settingsFiles(v, places)) {
     const read = readSettingsFile(file);
     if (read.kind === "bad") unread.push(`${source} settings file ${file} (not UTF-8 JSON)`);
     if (read.kind === "json" && isJsonObject(read.value)) found.push([`${source} settings ${file}`, read.value]);
+  }
+  if (atSpawn) {
+    for (const file of configFiles(places)) {
+      const read = readConfigFile(file);
+      if (read.kind === "bad") unread.push(`config file ${file} (not UTF-8 JSON)`);
+      if (read.kind !== "json" || !isJsonObject(read.value)) continue;
+      // Decision 59 (i): the CLI takes any truthy value as a key; only a missing key or "" goes ahead here.
+      if (Object.hasOwn(read.value, "primaryApiKey") && read.value.primaryApiKey !== "") {
+        bill.push(`primaryApiKey (config file ${file})`);
+      }
+    }
+    for (const dir of profileStores(places)) {
+      if (holdsProfile(dir)) bill.push(`an Anthropic profile sign-in (profile store ${dir})`);
+    }
   }
   const envBlocks: string[] = [];
   for (const [label, content] of found) {
@@ -732,8 +1182,22 @@ function collectReasons(v: ChildView): { bill: string[]; unread: string[] } {
       );
       if (set) envBlocks.push(`${name} (env in ${label})`);
     }
+    // The CLI applies a settings env block to its own env after it has started. A block that sets a name the
+    // check finds the child's config by would move that config to a place the check did not read.
+    for (const name of PLACE_NAMES) {
+      if (Object.keys(block).some((k) => fold(k) === fold(name))) {
+        unread.push(`${name} (env in ${label}: it moves where the child reads its config, after the check)`);
+      }
+    }
   }
-  return { bill: [...new Set([...bill, ...envBlocks])], unread: [...new Set(unread)] };
+  return { bill: [...new Set([...bill, ...envBlocks])], unread: [...new Set(unread)], unlisted: v.unlisted };
+}
+
+/** Why a session is refused: see collectReasons. */
+interface Reasons {
+  bill: string[];
+  unread: string[];
+  unlisted: string[];
 }
 
 /**
@@ -760,6 +1224,7 @@ export function sdkAuthOptions(o: Record<string, unknown>): Omit<AssertPlanAuthO
     managedSettings: o.managedSettings,
     pathToClaudeCodeExecutable: o.pathToClaudeCodeExecutable,
     settingsDelivery: o.settingsDelivery,
+    hostSpawn: o.hostSpawn,
   };
 }
 
@@ -779,13 +1244,21 @@ export function assertPlanAuthOn(platform: NodeJS.Platform, opts: AssertPlanAuth
  * check is off (`allowApiKey`) is the driver's own setting, never a field of the session's options.
  */
 export function assertSnapshotPlanAuth(snapshot: Readonly<Record<string, unknown>>): void {
-  refuse(collectReasons(optionsView(process.platform, snapshot)));
+  assertSnapshotPlanAuthOn(process.platform, snapshot);
+}
+
+/**
+ * TEST-ONLY seam: the snapshot check under an explicit platform's env-name rules. Not re-exported from
+ * `src/session/index.ts`; runtime code must call `assertSnapshotPlanAuth`.
+ */
+export function assertSnapshotPlanAuthOn(platform: NodeJS.Platform, snapshot: Readonly<Record<string, unknown>>): void {
+  refuse(collectReasons(optionsView(platform, snapshot)));
 }
 
 /** Throws one PlanAuthError that names every reason, never a value; returns when there is none. */
-function refuse(reasons: { bill: string[]; unread: string[] }, lead = ""): void {
-  const { bill, unread } = reasons;
-  if (bill.length === 0 && unread.length === 0) return;
+function refuse(reasons: Reasons, lead = ""): void {
+  const { bill, unread, unlisted } = reasons;
+  if (bill.length === 0 && unread.length === 0 && unlisted.length === 0) return;
   const parts: string[] = [];
   if (bill.length > 0) {
     parts.push(`${bill.join(" and ")} ${bill.length === 1 ? "is" : "are"} set, so this session would bill per call.`);
@@ -793,7 +1266,13 @@ function refuse(reasons: { bill: string[]; unread: string[] }, lead = ""): void 
   if (unread.length > 0) {
     parts.push(`The Max-plan check cannot read ${unread.join(" and ")}, so this session might bill per call.`);
   }
-  const one = bill.length + unread.length === 1;
+  if (unlisted.length > 0) {
+    const many = unlisted.length > 1;
+    parts.push(
+      `options.env sets ${unlisted.join(" and ")}, which ${many ? "are" : "is"} not on the list of env names known to be safe for the Claude process (SAFE_ENV_NAMES), so ${many ? "they" : "it"} would be left out.`,
+    );
+  }
+  const one = bill.length + unread.length + unlisted.length === 1;
   throw new PlanAuthError(
     `${lead}${parts.join(" ")} Unset ${one ? "it" : "them"} to use your Claude plan, or pass --allow-api-key.`,
   );
@@ -801,13 +1280,16 @@ function refuse(reasons: { bill: string[]; unread: string[] }, lead = ""): void 
 
 // ------------------------------------------------------------------ the spawn check (decision 57)
 
-/** The request to start the child, as the spawn check read it: inert text, and the env it checked. */
+/** The request to start the child, as the spawn check read it: inert text, and the env the child may get. */
 export interface CheckedSpawn {
   readonly command: string;
   readonly args: readonly string[];
   /** Absolute: the directory whose settings files the check read. */
   readonly cwd: string;
-  /** A frozen null-prototype record of exactly the names the check read, own and inherited alike. */
+  /**
+   * Decision 59 (a): a frozen null-prototype record of the names on SAFE_ENV_NAMES that the SDK's env object
+   * held, own or inherited, each with the one value the child reads. Nothing else is in it.
+   */
   readonly env: Readonly<Record<string, string>>;
   /** The SDK's abort signal, by identity. */
   readonly signal: unknown;
@@ -902,22 +1384,39 @@ function osHome(kind: "inherited" | "account"): string[] {
   }
 }
 
-/** The homes a child with this env resolves (decision 57 b): a superset, so it can only fail closed. */
-function childHomes(platform: NodeJS.Platform, env: Map<string, string[]>): string[] {
+/**
+ * The homes a child resolves (decision 57 b), each with its source for a refusal: a superset, so it can only
+ * fail closed. `all`: every candidate value in the SDK's env object; `child`: the env the child is really
+ * started with. Both names count on every platform; a blank home makes the config dir relative, so the child's
+ * cwd is read. The OS steps in when the child's own home name (USERPROFILE on win32, HOME elsewhere) is missing
+ * from the env it really gets, or blank.
+ */
+function childHomes(platform: NodeJS.Platform, all: Map<string, string[]>, child: Map<string, string[]>): Home[] {
   const fold = folder(platform);
-  const named = (name: string) => env.get(fold(name)) ?? [];
-  // Both names on every platform; a blank home makes the config dir relative, so the child's cwd is read too.
-  const out = [...named("HOME"), ...named("USERPROFILE")].map((h) => (h.trim() === "" ? "." : h));
-  const own = named(platform === "win32" ? "USERPROFILE" : "HOME");
-  if (own.length === 0) out.push(...osHome(platform === "win32" ? "inherited" : "account"));
-  else if (own.some((h) => h.trim() === "")) out.push(...osHome("account"));
+  const out: Home[] = [];
+  for (const name of ["HOME", "USERPROFILE"]) {
+    for (const value of all.get(fold(name)) ?? []) out.push({ name, value: isBlank(value) ? "." : value });
+  }
+  const own = child.get(fold(platform === "win32" ? "USERPROFILE" : "HOME")) ?? [];
+  const fromOs =
+    own.length === 0
+      ? osHome(platform === "win32" ? "inherited" : "account")
+      : own.some(isBlank)
+        ? osHome("account")
+        : [];
+  for (const value of fromOs) out.push({ name: "the home the OS gives the child", value });
   return out;
 }
+
+/** win32 (libuv): a USERPROFILE under this length is not taken as a home, and the OS looks elsewhere. */
+const WIN_HOME_MIN = 3;
 
 /**
  * The spawn check's view (decision 57): what the child gets by the request the SDK hands the function that
  * starts it. Only that request counts; `process.env` and the options play no part. Returns the view and the
- * request as inert text, each part read once.
+ * request as inert text, each part read once. The env that comes back holds the listed names only (decision
+ * 59 a, d): billing names are looked for in every name of the SDK's env object, own and inherited, and the files
+ * are read by the env the child really gets and by every candidate value besides.
  */
 function spawnView(
   platform: NodeJS.Platform,
@@ -941,17 +1440,19 @@ function spawnView(
     if (!Array.isArray(list)) throw new TypeError("not a list");
     return Array.from(list as unknown[], asText);
   }, []);
-  // No env object: Node would hand the child this process's env, so that is what is read and pinned.
-  const env = read(
-    "env",
-    () => {
-      const given = r.env;
-      if (given === undefined || given === null) return inertEnv(process.env);
-      if (!isObj(given)) throw new TypeError("not a record");
-      return inertEnv(given);
-    },
-    Object.freeze(blank()) as Record<string, string>,
-  );
+  // No env object: Node would hand the child this process's env, so that is what is read.
+  const entries = read<EnvEntry[]>("env", () => {
+    const given = r.env;
+    if (given === undefined || given === null) return envEntries(process.env);
+    if (!isObj(given)) throw new TypeError("not a record");
+    return envEntries(given);
+  }, []);
+  const fold = folder(platform);
+  // Every name the SDK's env object holds, as the child would read it: where billing names are looked for.
+  const envNames = namesOf(entries, fold);
+  // Decision 59 (a), (d): what the child is started with.
+  const env = listedEnv(platform, entries);
+  const childNames = namesOf(envEntries(env), fold);
   const cwdGiven = read("cwd", () => r.cwd, undefined);
   if (cwdGiven !== undefined && typeof cwdGiven !== "string") unread.push("the child's cwd (unreadable)");
   const cwd = checkedCwd(typeof cwdGiven === "string" ? cwdGiven : undefined);
@@ -1005,12 +1506,11 @@ function spawnView(
       sourcesUnread = `the child's --setting-sources (not one "${exact}<list>" of "user", "project" or "local")`;
     }
   }
-  const envNames = layer(env, folder(platform));
-  // SDK 0.3.331 deletes NODE_OPTIONS from the child's env, but only the exact own key. Any other key the child
-  // reads under that name (inherited, another case on win32, a name cut at '=') still makes a JS runtime load
-  // flags such as --require and --env-file, which decision 58 refuses in `executableArgs`.
-  if ((envNames.get(folder(platform)(NODE_OPTIONS)) ?? []).some((v) => v.trim() !== "")) {
-    unread.push(`${NODE_OPTIONS} in the child's env (flags for a JS runtime; the SDK removes only its own exact key)`);
+  // Round 5 refused a NODE_OPTIONS that outlived the SDK's delete (inherited, another case, cut at '='). It is
+  // not a listed name, so no form of it is in `env`.
+  if (platform === "win32") {
+    const short = (envNames.get(fold("USERPROFILE")) ?? []).some((h) => !isBlank(h) && h.length < WIN_HOME_MIN);
+    if (short) unread.push("USERPROFILE (too short for Windows to take as a home folder)");
   }
   const view: ChildView = {
     platform,
@@ -1021,7 +1521,9 @@ function spawnView(
     flagSettings,
     sources,
     sourcesUnread,
-    homes: () => childHomes(platform, envNames),
+    homes: () => childHomes(platform, envNames, childNames),
+    unlisted: [],
+    child: childNames,
   };
   return { view, checked: Object.freeze({ command, args: Object.freeze(args), cwd, env, signal }) };
 }
@@ -1030,11 +1532,13 @@ function spawnView(
  * Decision 57: the Max-plan check where the child starts. `request` is what the SDK hands the function that
  * starts the Claude process (`{ command, args, cwd, env, signal }`). Each part is read once: every env name the
  * child would read (own and inherited keys, as Node's spawn copies them; cut at the first '=', folded on win32,
- * every candidate value), the settings flags in the real argv, and the settings files the child would load,
- * read now: under its `CLAUDE_CONFIG_DIR` (the SDK's `claude-resume-*` copy on a resume) or its home, and under
- * its cwd, by the rules of decisions 24, 27 and 53-55; and decision 58's allow list again, on the argv before
- * the SDK's own flags and on the SDK's own `extraArgs` (see SpawnContext). Throws PlanAuthError when the child
- * could bill per call. Returns the request as it was checked: start the child with exactly that. `allowApiKey`
+ * every candidate value), the settings flags in the real argv, and the files the child would load, read now:
+ * the settings under its `CLAUDE_CONFIG_DIR` (the SDK's `claude-resume-*` copy on a resume) or its home, and
+ * under its cwd, by the rules of decisions 24, 27 and 53-55; the CLI's config files (`.claude.json`, the legacy
+ * `.config.json`) and the Anthropic profile store (decision 59 e, i; proposed j); and decision 58's allow list
+ * again, on the argv before the SDK's own flags and on the SDK's own `extraArgs` (see SpawnContext). Throws
+ * PlanAuthError when the child could bill per call. Returns the request as it was checked, with an env that
+ * holds only the names on SAFE_ENV_NAMES (decision 59 a, d): start the child with exactly that. `allowApiKey`
  * is the caller's to honour (it does not call this).
  */
 export function assertSpawnPlanAuth(request: unknown, context: SpawnContext): CheckedSpawn {

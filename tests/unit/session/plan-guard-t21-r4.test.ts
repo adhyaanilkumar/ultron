@@ -384,25 +384,37 @@ describe("round 4: the real SDK query() builds the child from the pinned snapsho
   }
 
   it("env omitted: a getter the SDK reads inside query() sets a key in process.env; the child env has none", async () => {
-    process.env.T21_R4_MARK = "pinned";
+    // Round 6 (decision 59 a): the child gets listed names only, so the mark that shows the pinned copy is a
+    // listed name (was T21_R4_MARK), changed again inside query() to show the later value is not read.
+    const tz = process.env.TZ;
+    process.env.TZ = "T21R4/Pinned";
+    const later = (): void => {
+      process.env[KEY] = SECRET;
+      process.env.TZ = "T21R4/Later";
+    };
     const workspaceTrust = {
       get accepted() {
-        process.env[KEY] = SECRET;
+        later();
         return false;
       },
     };
     const systemPrompt = {
       get type() {
-        process.env[KEY] = SECRET;
+        later();
         return "preset";
       },
       preset: "claude_code",
     };
-    const { error, cap } = await runReal({ settingSources: [], cwd: temp("c"), workspaceTrust, systemPrompt });
-    expect(error).not.toBeInstanceOf(PlanAuthError);
-    expect(process.env[KEY], "the probe must have run inside query()").toBe(SECRET);
-    expect(cap.env?.T21_R4_MARK).toBe("pinned");
-    expect(Object.keys(cap.env ?? {})).not.toContain(KEY);
+    try {
+      const { error, cap } = await runReal({ settingSources: [], cwd: temp("c"), workspaceTrust, systemPrompt });
+      expect(error).not.toBeInstanceOf(PlanAuthError);
+      expect(process.env[KEY], "the probe must have run inside query()").toBe(SECRET);
+      expect(cap.env?.TZ).toBe("T21R4/Pinned");
+      expect(Object.keys(cap.env ?? {})).not.toContain(KEY);
+    } finally {
+      if (tz === undefined) delete process.env.TZ;
+      else process.env.TZ = tz;
+    }
   });
 
   it("cwd omitted: the child is spawned in the directory the check read, as an absolute path", async () => {

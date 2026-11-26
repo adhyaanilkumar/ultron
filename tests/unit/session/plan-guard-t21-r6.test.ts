@@ -6,7 +6,8 @@
 // the real home, Program Files or registry: HOME, USERPROFILE and CLAUDE_CONFIG_DIR point at a temp dir, every
 // env handed to the spawn check names that temp home (a child with no home name falls back to the account's
 // real one), every check passes a temp cwd, and a stub managed-policy probe is installed for every test.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -715,9 +716,15 @@ describe("proposed 59 (k), (l): homes and config dirs the child may resolve anot
       "USERPROFILE",
     );
     expect(spawnMsg(request({ env: { PATH: "/bin", HOME: "z:h", USERPROFILE: home } }), "win32")).toContain("HOME");
-    // A drive followed by a slash is an ordinary absolute path; other platforms have no drives.
-    expect(spawnMsg(request({ env: inHome({ CLAUDE_CONFIG_DIR: "D:cfg" }) }), "linux")).toBeUndefined();
-    expect(spawnMsg(request({ env: inHome({ CLAUDE_CONFIG_DIR: "D:/t21r6-none" }) }), "win32")).toBeUndefined();
+    // Other platforms have no drives, and a drive followed by a slash is an ordinary absolute path. Both are
+    // read as folders; the names here resolve under the temp cwd on every host.
+    const c = temp("cwd");
+    const drive = win ? c.slice(0, 2) : "C:";
+    expect(spawnMsg(request({ cwd: c, env: inHome({ CLAUDE_CONFIG_DIR: `${drive}cfg` }) }), "linux")).toBeUndefined();
+    expect(spawnMsg(request({ cwd: c, env: inHome({ CLAUDE_CONFIG_DIR: `${drive}cfg` }) }), "win32")).toContain(
+      "CLAUDE_CONFIG_DIR",
+    );
+    expect(spawnMsg(request({ cwd: c, env: inHome({ CLAUDE_CONFIG_DIR: join(c, "none") }) }), "win32")).toBeUndefined();
   });
 
   it("(k) a drive-relative --settings path is refused, in the option and in the argv", () => {
@@ -741,5 +748,158 @@ describe("proposed 59 (k), (l): homes and config dirs the child may resolve anot
     }
     expect(spawnMsg(request({ env: { PATH: "/bin", HOME: "h", USERPROFILE: home } }), "win32")).toBeUndefined();
     expect(spawnMsg(request({ env: { PATH: "/bin", HOME: home, USERPROFILE: "h" } }), "linux")).toBeUndefined();
+  });
+});
+
+// ================================================================== the spelling of the config home
+
+describe("round 6: the CLI spells its config home in Unicode form NFC, so the check reads both spellings", () => {
+  const key = JSON.stringify({ primaryApiKey: SECRET });
+  const composed = `t21-${String.fromCodePoint(0xe9)}`; // e with acute as one code point (NFC)
+  const decomposed = `t21-e${String.fromCodePoint(0x301)}`; // e, then a combining acute (NFD)
+
+  /**
+   * Two folders whose names differ only in Unicode form; undefined where the file system takes them as one
+   * (then there is nothing to tell apart, and nothing to test).
+   */
+  function twins(): { nfc: string; nfd: string } | undefined {
+    const root = temp("spell");
+    const nfc = join(root, composed);
+    const nfd = join(root, decomposed);
+    mkdirSync(nfc);
+    if (existsSync(nfd)) return undefined;
+    mkdirSync(nfd);
+    return { nfc, nfd };
+  }
+
+  it("the two names are one name to the CLI and two folders to the file system", () => {
+    expect(composed).not.toBe(decomposed);
+    expect(decomposed.normalize("NFC")).toBe(composed);
+  });
+
+  it("a config dir named in the other spelling: the legacy config file in the NFC-named folder is read", () => {
+    const t = twins();
+    if (t === undefined) return;
+    const env = inHome({ PATH: "/bin", CLAUDE_CONFIG_DIR: t.nfd });
+    expect(spawnMsg(request({ env }))).toBeUndefined();
+    put(join(t.nfc, ".config.json"), key);
+    expect(spawnMsg(request({ env }))).toContain("primaryApiKey");
+  });
+
+  it("a config dir named in the other spelling: the user settings in the NFC-named folder are read", () => {
+    const t = twins();
+    if (t === undefined) return;
+    put(join(t.nfc, "settings.json"), JSON.stringify({ apiKeyHelper: "t21-r6-helper.sh" }));
+    const args = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
+    const env = inHome({ PATH: "/bin", CLAUDE_CONFIG_DIR: t.nfd });
+    expect(spawnMsg(request({ env, args: [...args, "--setting-sources=user"] }))).toContain("apiKeyHelper");
+    expect(spawnMsg(request({ env, args: [...args, "--setting-sources="] }))).toBeUndefined();
+    // The first check reads the user settings by the same places.
+    expect(msg({ settingSources: ["user"], env: { CLAUDE_CONFIG_DIR: t.nfd } })).toContain("apiKeyHelper");
+  });
+
+  it("a home named in the other spelling: the legacy config file under the NFC-named home is read", () => {
+    const t = twins();
+    if (t === undefined) return;
+    const env = { PATH: "/bin", HOME: t.nfd, USERPROFILE: t.nfd };
+    expect(spawnMsg(request({ env }))).toBeUndefined();
+    put(join(t.nfc, ".claude", ".config.json"), key);
+    expect(spawnMsg(request({ env }))).toContain("primaryApiKey");
+  });
+});
+
+// ================================================================== settings env blocks that move the config
+
+describe("round 6: a settings env block may not move where the child reads its config (proposed 59 m)", () => {
+  const SDK_ARGS = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
+
+  it("options.settings with an env block that sets the config dir, a home or a profile store name: refused, naming it", () => {
+    for (const name of [
+      "CLAUDE_CONFIG_DIR",
+      "HOME",
+      "USERPROFILE",
+      "ANTHROPIC_CONFIG_DIR",
+      "APPDATA",
+      "XDG_CONFIG_HOME",
+    ]) {
+      const m = msg({ settings: { env: { [name]: join(temp("other"), MARK) } } });
+      expect(m, name).toContain(name);
+      expect(m, name).toContain("env in options.settings");
+    }
+  });
+
+  it("set at all counts: a blank value too (the CLI then takes its cwd as the config home)", () => {
+    expect(msg({ settings: { env: { CLAUDE_CONFIG_DIR: "" } } })).toContain("CLAUDE_CONFIG_DIR");
+    expect(msg({ settings: JSON.stringify({ env: { CLAUDE_CONFIG_DIR: null } }) })).toContain("CLAUDE_CONFIG_DIR");
+  });
+
+  it("win32 folds the name's case; other platforms do not", () => {
+    const settings = { env: { claude_config_dir: temp("other") } };
+    expect(msg({ settings }, "win32")).toContain("CLAUDE_CONFIG_DIR");
+    expect(msg({ settings }, "linux")).toBeUndefined();
+  });
+
+  it("a user settings file with such a block is refused when the user source is read, by both checks", () => {
+    put(join(home, ".claude", "settings.json"), JSON.stringify({ env: { CLAUDE_CONFIG_DIR: temp("other") } }));
+    expect(msg({ settingSources: ["user"] })).toContain("CLAUDE_CONFIG_DIR");
+    expect(msg({ settingSources: [] })).toBeUndefined();
+    const env = inHome({ PATH: "/bin", CLAUDE_CONFIG_DIR: join(home, ".claude") });
+    expect(spawnMsg(request({ env, args: [...SDK_ARGS, "--setting-sources=user"] }))).toContain("CLAUDE_CONFIG_DIR");
+    expect(spawnMsg(request({ env, args: [...SDK_ARGS, "--setting-sources="] }))).toBeUndefined();
+  });
+
+  it("the --settings value in the child's argv is judged the same way", () => {
+    const flag = `--settings=${JSON.stringify({ env: { ANTHROPIC_CONFIG_DIR: "x" } })}`;
+    expect(spawnMsg(request({ args: [...SDK_ARGS, "--setting-sources=", flag] }))).toContain("ANTHROPIC_CONFIG_DIR");
+  });
+
+  it("other names in an env block still go ahead (decision 54 is a list of billing names)", () => {
+    const env = { FOO: "1", ANTHROPIC_MODEL: "x", DISABLE_TELEMETRY: "1", PATH: "/bin", TEMP: "t" };
+    expect(msg({ settings: { env } })).toBeUndefined();
+  });
+});
+
+// ================================================================== what the check itself rests on
+
+describe("round 6: the lists the check reads cannot be changed by code in the process", () => {
+  it("PLAN_AUTH_VARS is frozen: it cannot be emptied, and the check still refuses its names", () => {
+    expect(Object.isFrozen(PLAN_AUTH_VARS)).toBe(true);
+    const list = PLAN_AUTH_VARS as string[];
+    expect(() => {
+      list.length = 0;
+    }).toThrow(TypeError);
+    expect(() => list.splice(0)).toThrow(TypeError);
+    expect(PLAN_AUTH_VARS).toContain(KEY);
+    expect(msg({ env: { [KEY]: SECRET } })).toContain(KEY);
+    expect(msg({ settings: { env: { [TOKEN]: SECRET } } })).toContain(TOKEN);
+  });
+});
+
+describe("round 6: a settings or config file that is not a regular file", () => {
+  /** A named pipe at `path`; false where the host cannot make one (Windows). Reading one blocks until it is written. */
+  function fifo(path: string): boolean {
+    if (win) return false;
+    mkdirSync(dirname(path), { recursive: true });
+    return spawnSync("mkfifo", [path]).status === 0;
+  }
+
+  it("a pipe in the place of .claude.json is refused, not read (reading it would block the check for ever)", () => {
+    const conf = temp("conf");
+    if (!fifo(join(conf, ".claude.json"))) return; // POSIX only: Windows has no pipe a folder can hold
+    const m = spawnMsg(request({ env: inHome({ PATH: "/bin", CLAUDE_CONFIG_DIR: conf }) }));
+    expect(m).toContain(".claude.json");
+    expect(m).toContain("not UTF-8 JSON");
+  }, 10_000);
+
+  it("a pipe in the place of a settings file is refused, not read", () => {
+    const c = temp("cwd");
+    if (!fifo(join(c, ".claude", "settings.json"))) return; // POSIX only
+    expect(msg({ cwd: c, settingSources: ["project"] })).toContain("settings.json");
+  }, 10_000);
+
+  it("a folder in the place of a file is still no file", () => {
+    const c = temp("cwd");
+    mkdirSync(join(c, ".claude", "settings.json"), { recursive: true });
+    expect(msg({ cwd: c, settingSources: ["project"] })).toBeUndefined();
   });
 });

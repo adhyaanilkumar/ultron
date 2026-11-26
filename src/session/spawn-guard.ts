@@ -1,9 +1,10 @@
 // The driver's own `spawnClaudeCodeProcess` (spec decision 57): the Max-plan check where the child starts.
 // SdkDriver hands this function to the SDK's `query()` in place of the caller's. When the SDK calls it, and
 // before any child exists, the request is checked (`assertSpawnPlanAuth`) and the child is then started with
-// exactly the checked request: by the caller's spawn function when there is one, else by `spawnAsSdk`, a copy
-// of what SDK 0.3.331 does in `ProcessTransport.spawnLocalProcess`.
-import { type ChildProcess, spawn } from "node:child_process";
+// exactly the checked request, whose env holds only names on SAFE_ENV_NAMES (decision 59): by the caller's spawn
+// function when there is one, else by `spawnAsSdk`, a copy of what SDK 0.3.331 does in
+// `ProcessTransport.spawnLocalProcess`, without its `hostSpawn` hook (decision 59 f).
+import { type ChildProcess, type SpawnOptions, spawn } from "node:child_process";
 import type { EventEmitter } from "node:events";
 import { StringDecoder } from "node:string_decoder";
 import { assertSpawnPlanAuth, type CheckedSpawn, PlanAuthError, SDK_LEADING_FLAGS, sdkFlagsAt } from "./plan-guard.js";
@@ -28,11 +29,34 @@ interface SpawnedLike {
   off(event: string, listener: (...a: unknown[]) => void): unknown;
 }
 
-/** The caller's options the SDK's own spawn uses (`stderr`; `hostSpawn` and `onProcessSpawned` are SDK internals). */
+/**
+ * The caller's options the SDK's own spawn uses: `stderr`, and the SDK-internal `onProcessSpawned`. Not its
+ * `hostSpawn`: that hook would start the child after the check, with whatever env it likes, so the first check
+ * refuses the option (decision 59 f) and this module never reads or calls it, whoever plants one later.
+ */
 interface HostParts {
   stderr: unknown;
-  hostSpawn: unknown;
   onProcessSpawned: unknown;
+}
+
+/** Node copies this name from its own env into the env object a spawn call is given, when that has no such key. */
+const NODE_COVERAGE = "NODE_V8_COVERAGE";
+
+/**
+ * The env object for Node's `spawn`: the checked names, in a new record with no prototype. Node's spawn writes
+ * to the object it is given (it copies `NODE_V8_COVERAGE` in from this process, and throws when the object is
+ * frozen), so it gets its own, not the frozen checked one. An own key of that name with no value stops the
+ * copy; it is not enumerable, and Node hands the child only enumerable keys that have a value.
+ */
+function envForNode(checked: Readonly<Record<string, string>>): Record<string, string | undefined> {
+  const env = Object.create(null) as Record<string, string | undefined>;
+  for (const name of Object.keys(checked)) {
+    Object.defineProperty(env, name, { value: checked[name], enumerable: true, writable: true, configurable: true });
+  }
+  if (!Object.hasOwn(env, NODE_COVERAGE)) {
+    Object.defineProperty(env, NODE_COVERAGE, { value: undefined, enumerable: false, writable: false });
+  }
+  return env;
 }
 
 const AWAIT_INITIALIZE = "--await-initialize";
@@ -59,7 +83,7 @@ function withAwaitInitialize(args: unknown): unknown {
 export function guardSpawn(top: Readonly<Record<string, unknown>>): SpawnGuard {
   const given = top.spawnClaudeCodeProcess;
   const caller = typeof given === "function" ? (given as (request: unknown) => unknown) : undefined;
-  const host: HostParts = { stderr: top.stderr, hostSpawn: top.hostSpawn, onProcessSpawned: top.onProcessSpawned };
+  const host: HostParts = { stderr: top.stderr, onProcessSpawned: top.onProcessSpawned };
   const program = top.pathToClaudeCodeExecutable;
   const awaitInitialize = caller === undefined && Boolean(top.resume || top.continue) && !program;
   let refused: PlanAuthError | undefined;
@@ -91,24 +115,24 @@ const EXIT_AFTER_STDERR = Symbol("exit after stderr drained");
 const STDERR_GRACE_MS = 200;
 
 /**
- * What SDK 0.3.331 `ProcessTransport.spawnLocalProcess` does, with the checked request: the same spawn call
- * (through the SDK's internal `hostSpawn` hook when the caller set one), `onProcessSpawned`, stderr decoded as
- * UTF-8 and handed to the caller's `stderr` callback (always read, so the child never blocks on a full pipe),
- * "exit" reported after stderr has closed or the grace has passed, and the same returned shape. The spawn
- * options have no prototype, so nothing on `Object.prototype` (`shell`, `argv0`, ...) reaches Node through them.
- * Not copied: the SDK's own debug log, and the stderr tail it adds to its exit error (both internal to it).
+ * What SDK 0.3.331 `ProcessTransport.spawnLocalProcess` does, with the checked request: the same spawn call,
+ * `onProcessSpawned`, stderr decoded as UTF-8 and handed to the caller's `stderr` callback (always read, so the
+ * child never blocks on a full pipe), "exit" reported after stderr has closed or the grace has passed, and the
+ * same returned shape. The spawn options have no prototype, so nothing on `Object.prototype` (`shell`, `argv0`,
+ * ...) reaches Node through them, and the env is Node's own copy of the checked names (envForNode).
+ * Not copied: the SDK's `hostSpawn` hook (decision 59 f: always `child_process.spawn`), the SDK's own debug log,
+ * and the stderr tail it adds to its exit error (both internal to it).
  */
 function spawnAsSdk(o: CheckedSpawn, host: HostParts): SpawnedLike {
   const options = Object.assign(Object.create(null) as Record<string, unknown>, {
     cwd: o.cwd,
     stdio: ["pipe", "pipe", "pipe"],
     signal: o.signal,
-    env: o.env,
+    env: envForNode(o.env),
     windowsHide: true,
   });
-  const run = (host.hostSpawn ?? spawn) as (command: string, args: string[], options: unknown) => ChildProcess;
   const began = performance.now();
-  const child = run(o.command, [...o.args], options);
+  const child: ChildProcess = spawn(o.command, [...o.args], options as SpawnOptions);
   const spawnSyncMs = performance.now() - began;
   if (child.pid !== undefined && host.onProcessSpawned) {
     try {
