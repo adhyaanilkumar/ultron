@@ -1,4 +1,4 @@
-// T02 acceptance: Vision grammar + parser (tasks.md T02; spec 3.1, 3.2, 3.4-3.6, 6.2).
+// T02 acceptance: ultron grammar + parser (tasks.md T02; spec 3.1, 3.2, 3.4-3.6, 6.2).
 // Written by the independent tester before any implementation exists. Developers never edit this file.
 //
 // ---------------------------------------------------------------------------------------------
@@ -63,7 +63,7 @@ const named = (ast: unknown, t: string, name: string) => {
 const errors = (diags: Diag[]) => diags.filter((d) => d.severity === "error");
 const fmt = (diags: Diag[]) => diags.map((d) => `${d.line}:${d.column} ${d.message}`).join("\n");
 
-const tmp = mkdtempSync(join(tmpdir(), "vision t02 "));
+const tmp = mkdtempSync(join(tmpdir(), "ultron t02 "));
 let counter = 0;
 /** Write `src` to a fresh temp file (the temp dir name has spaces) and parse it. */
 async function parseText(src: string, dir = tmp) {

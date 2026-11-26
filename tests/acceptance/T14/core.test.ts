@@ -140,7 +140,7 @@ describe("T14 Gate interface and the native gate classes (spec 3.5, 4 Gates and 
       expect(m?.input.required).toEqual(["subject"]);
       const props = m?.input.properties as Record<string, Record<string, unknown>>;
       expect(Object.keys(props).sort()).toEqual(["ask", "subject"]);
-      expect(props.subject?.["x-vision-ref"]).toBe("Doc");
+      expect(props.subject?.["x-ultron-ref"]).toBe("Doc");
       expect(props.ask?.type).toBe("string");
       expect(m?.output.properties).toEqual(c.schemas.types.Decision?.properties);
       expect(m?.output.required).toEqual(c.schemas.types.Decision?.required);

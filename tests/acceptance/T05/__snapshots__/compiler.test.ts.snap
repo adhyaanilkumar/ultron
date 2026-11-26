@@ -13,7 +13,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
     "defaultOutputModes": [
       "application/json",
     ],
-    "description": "Vision agent CriticGate.",
+    "description": "ultron agent CriticGate.",
     "name": "CriticGate",
     "skills": [
       {
@@ -32,7 +32,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
             "subject": {
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           "required": [
@@ -102,7 +102,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
             "subject": {
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           "required": [
@@ -185,7 +185,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
             "subject": {
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           "required": [
@@ -226,7 +226,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
               "$schema": "https://json-schema.org/draft/2020-12/schema",
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
         ],
@@ -358,7 +358,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
             "subject": {
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           "required": [
@@ -399,7 +399,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
               "$schema": "https://json-schema.org/draft/2020-12/schema",
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
         ],
@@ -474,7 +474,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
             "subject": {
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           "required": [
@@ -515,7 +515,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
               "$schema": "https://json-schema.org/draft/2020-12/schema",
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           {
@@ -569,7 +569,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
             "subject": {
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           "required": [
@@ -626,7 +626,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
             "subject": {
               "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
               "type": "string",
-              "x-vision-ref": "Doc",
+              "x-ultron-ref": "Doc",
             },
           },
           "required": [
@@ -804,7 +804,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
       "doc": {
         "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
         "type": "string",
-        "x-vision-ref": "Doc",
+        "x-ultron-ref": "Doc",
       },
     },
     "required": [
@@ -821,7 +821,7 @@ exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts an
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "pattern": "^vis://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
         "type": "string",
-        "x-vision-ref": "Doc",
+        "x-ultron-ref": "Doc",
       },
     },
   ],

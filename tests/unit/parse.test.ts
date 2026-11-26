@@ -7,7 +7,7 @@ import { parse } from "../../src/language/parse.js";
 
 type Node = { $type?: string; [k: string]: unknown };
 
-const dir = mkdtempSync(join(tmpdir(), "vision unit "));
+const dir = mkdtempSync(join(tmpdir(), "ultron unit "));
 let n = 0;
 async function parseText(src: string) {
   const file = join(dir, `u${n++}.vis`);

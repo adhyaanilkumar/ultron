@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { parse } from "../../../src/language/parse.js";
 
 type Diag = { severity: string; message: string; line: number; column: number };
-const tmp = mkdtempSync(join(tmpdir(), "vision t02 robust "));
+const tmp = mkdtempSync(join(tmpdir(), "ultron t02 robust "));
 let n = 0;
 async function parseText(src: string) {
   const file = join(tmp, `case ${n++}.vis`);

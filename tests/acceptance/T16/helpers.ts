@@ -67,7 +67,7 @@ export interface ResumeOutcome {
 export interface CliDeps {
   /** Builds the real-SDK driver (default: SdkDriver). Never called with `--driver fake`. */
   sdkDriver?: (o: { allowApiKey: boolean }) => AgentDriver;
-  /** T12's resume. Rejects like runProgram: a VisionError (kind) or a GatePaused. */
+  /** T12's resume. Rejects like runProgram: a UltronError (kind) or a GatePaused. */
   resume?: (r: ResumeRequest) => Promise<ResumeOutcome>;
   /** T03's checker (default: none, so only parse and compile diagnostics). */
   check?: CheckFn;

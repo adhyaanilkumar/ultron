@@ -8,7 +8,7 @@ import { EXIT, errorLine, exitCodeOf } from "../../src/cli/exit.js";
 import { loadFixtures } from "../../src/cli/fixtures.js";
 import { plain, plainWriter } from "../../src/cli/output.js";
 import { coreLineCount, loadProject, resolveSource } from "../../src/cli/project.js";
-import { VisionError } from "../../src/runtime/index.js";
+import { UltronError } from "../../src/runtime/index.js";
 import { GatePaused } from "../../src/std/natives.js";
 
 const ESC = String.fromCodePoint(0x1b);
@@ -45,16 +45,16 @@ describe("plain output", () => {
 
 describe("exit codes", () => {
   it("maps kinds and pauses", () => {
-    expect(exitCodeOf(new VisionError("UsageLimit", "limit"))).toBe(EXIT.paused);
+    expect(exitCodeOf(new UltronError("UsageLimit", "limit"))).toBe(EXIT.paused);
     expect(exitCodeOf(new GatePaused("vis://A/a/public/x.md", "Ship?", "quit"))).toBe(75);
-    const wrapped = new VisionError("Internal", "Internal failure: Gate paused", [], {
+    const wrapped = new UltronError("Internal", "Internal failure: Gate paused", [], {
       cause: new GatePaused("vis://A/a/public/x.md", undefined, "stdin ended"),
     });
     expect(exitCodeOf(wrapped)).toBe(75);
     const deep = new Error("outer", { cause: new Error("mid", { cause: wrapped }) });
     expect(exitCodeOf(deep)).toBe(75);
-    expect(exitCodeOf(new VisionError("ProgramError", "bad"))).toBe(EXIT.runtime);
-    expect(exitCodeOf(new VisionError("Rejected", "no"))).toBe(1);
+    expect(exitCodeOf(new UltronError("ProgramError", "bad"))).toBe(EXIT.runtime);
+    expect(exitCodeOf(new UltronError("Rejected", "no"))).toBe(1);
     expect(exitCodeOf(new Error("x"))).toBe(1);
     expect(exitCodeOf("text")).toBe(1);
     expect(exitCodeOf(new UsageError("u"))).toBe(EXIT.usage);
@@ -68,8 +68,8 @@ describe("exit codes", () => {
   });
 
   it("errorLine names the kind once", () => {
-    expect(errorLine(new VisionError("CommandFailed", "boom on purpose"))).toBe("CommandFailed: boom on purpose");
-    expect(errorLine(new VisionError("Rejected", "Rejected: not ready"))).toBe("Rejected: not ready");
+    expect(errorLine(new UltronError("CommandFailed", "boom on purpose"))).toBe("CommandFailed: boom on purpose");
+    expect(errorLine(new UltronError("Rejected", "Rejected: not ready"))).toBe("Rejected: not ready");
     expect(errorLine(new Error("plain"))).toBe("Error: plain");
   });
 });

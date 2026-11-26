@@ -39,7 +39,7 @@ describe("wave 6 verify: nested state refs still work", () => {
       const ref = `vis://Doer/d1/${rel}`;
       expect(parseRef(ref)?.segments).toEqual(rel.split("/").slice(1));
       const built = buildProgram(P.docAccess);
-      const out = { type: "string", "x-vision-ref": "Note" };
+      const out = { type: "string", "x-ultron-ref": "Note" };
       expect(checkDocRef(out, ref, world.root, built.schemas as never, new Validator())).toEqual([]);
     },
   );

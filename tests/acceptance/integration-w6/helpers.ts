@@ -63,7 +63,7 @@ export function writeParent(dir: string): void {
   );
 }
 
-/** exec program that takes the command as a program arg (no Vision string escapes needed). */
+/** exec program that takes the command as a program arg (no ultron string escapes needed). */
 export const EXEC_ARG = `program X(dir: text, cmd: text, timeout: text) {
   let r = exec(cmd: cmd, cwd: dir, timeout: timeout)
   return r

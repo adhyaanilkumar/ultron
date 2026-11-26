@@ -1,6 +1,6 @@
 // T02 acceptance, criterion 3: generated Langium code is gitignored and produced by `npm run build`.
 // Written by the independent tester. Expected layout (langium-config.json, spec 5.6):
-//   grammar   src/language/vision.langium   (committed)
+//   grammar   src/language/ultron.langium   (committed)
 //   generated src/language/generated/       (ast.ts, grammar.ts, module.ts; never committed)
 //   `npm run build` runs `langium generate` before `tsc`.
 // Tests may call git; the no-git rule applies to src/ only.
@@ -25,12 +25,12 @@ describe("T02 criterion 3: generated code is gitignored and produced by npm run 
   afterAll(() => copy?.cleanup());
 
   it("the grammar file exists and is tracked by git", () => {
-    expect(existsSync(join(root, "src/language/vision.langium"))).toBe(true);
-    expect(git("ls-files", "--error-unmatch", "src/language/vision.langium").status).toBe(0);
+    expect(existsSync(join(root, "src/language/ultron.langium"))).toBe(true);
+    expect(git("ls-files", "--error-unmatch", "src/language/ultron.langium").status).toBe(0);
   });
 
   it("the grammar has no `trusted` keyword (decision 20) and has `package` and `parallel`", () => {
-    const g = readFileSync(join(root, "src/language/vision.langium"), "utf8");
+    const g = readFileSync(join(root, "src/language/ultron.langium"), "utf8");
     expect(g).not.toMatch(/'trusted'/);
     expect(g).toMatch(/'package'/);
     expect(g).toMatch(/'parallel'/);

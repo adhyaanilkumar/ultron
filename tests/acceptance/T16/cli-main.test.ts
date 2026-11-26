@@ -6,7 +6,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VisionError } from "../../../src/runtime/index.js";
+import { UltronError } from "../../../src/runtime/index.js";
 import { GatePaused } from "../../../src/std/natives.js";
 import {
   type CheckDiagnostic,
@@ -422,20 +422,20 @@ describe("T16 main: ultron resume calls the injected T12 resume", () => {
       const path = join(proj.root, ".ultron", "runs", id, "escalations", "E1.md");
       const cases: [string, () => Promise<ResumeOutcome>, number][] = [
         ["escalations", async () => ({ value: null, escalations: [{ id: "E1", path }] }), 3],
-        ["UsageLimit", () => Promise.reject(new VisionError("UsageLimit", "limit reached")), 75],
+        ["UsageLimit", () => Promise.reject(new UltronError("UsageLimit", "limit reached")), 75],
         ["GatePaused", () => Promise.reject(new GatePaused(DOC_REF, "Ship it?", "the owner quit")), 75],
         [
-          "GatePaused wrapped as Internal (as runProgram's asVision does)",
+          "GatePaused wrapped as Internal (as runProgram's asUltron does)",
           () =>
             Promise.reject(
-              new VisionError("Internal", "Internal failure: Gate paused", [], {
+              new UltronError("Internal", "Internal failure: Gate paused", [], {
                 cause: new GatePaused(DOC_REF, undefined, "stdin ended"),
               }),
             ),
           75,
         ],
-        ["ProgramError", () => Promise.reject(new VisionError("ProgramError", "bad program")), 1],
-        ["LimitExceeded", () => Promise.reject(new VisionError("LimitExceeded", "too many steps")), 1],
+        ["ProgramError", () => Promise.reject(new UltronError("ProgramError", "bad program")), 1],
+        ["LimitExceeded", () => Promise.reject(new UltronError("LimitExceeded", "too many steps")), 1],
         ["a plain Error", () => Promise.reject(new Error("journal is corrupt")), 1],
       ];
       for (const [name, outcome, code] of cases) {

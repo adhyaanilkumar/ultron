@@ -71,7 +71,7 @@ export async function loadInterpreter(): Promise<InterpreterApi> {
   return mod as unknown as InterpreterApi;
 }
 
-// ------------------------------------------------------------------ Vision sources
+// ------------------------------------------------------------------ ultron sources
 
 export const CORE = readFileSync(join(REPO, "std", "core.vis"), "utf8");
 

@@ -29,7 +29,7 @@ export async function exported<T>(name: string, ...segments: string[]): Promise<
   return mod[name] as T;
 }
 
-// ------------------------------------------------------------------ item 1: Vision sources for enums
+// ------------------------------------------------------------------ item 1: ultron sources for enums
 
 /** A second enum that shares the value `approve` with Verdict (from T11's DECLS). */
 export const CHOICE = `enum Choice { approve, skip }

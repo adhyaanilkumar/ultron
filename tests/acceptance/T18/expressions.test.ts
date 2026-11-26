@@ -29,7 +29,7 @@ const root = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
 type Node = { $type?: string; [k: string]: unknown };
 type Diag = { severity: string; message: string; line: number; column: number };
 
-const tmp = mkdtempSync(join(tmpdir(), "vision t18 "));
+const tmp = mkdtempSync(join(tmpdir(), "ultron t18 "));
 let counter = 0;
 async function parseText(src: string) {
   const file = join(tmp, `case ${counter++}.vis`);
@@ -316,7 +316,7 @@ describe("T18 regressions: examples still parse", () => {
 });
 
 // ---------------------------------------------------------------------------------------------
-// Spec sync: the ```langium block in spec §3.2 defines exactly the rules of vision.langium.
+// Spec sync: the ```langium block in spec §3.2 defines exactly the rules of ultron.langium.
 // A rule definition is a line starting at column 0 with an optional `entry` / `hidden` / `terminal` /
 // `fragment` prefix, the rule name, an optional `returns X` / `infers X`, then `:`; or `type X =`.
 // ---------------------------------------------------------------------------------------------
@@ -344,8 +344,8 @@ function specGrammarBlock(): string {
   return m?.[1] ?? "";
 }
 
-describe("T18 spec §3.2 grammar matches vision.langium", () => {
-  const grammar = readFileSync(join(root, "src", "language", "vision.langium"), "utf8");
+describe("T18 spec §3.2 grammar matches ultron.langium", () => {
+  const grammar = readFileSync(join(root, "src", "language", "ultron.langium"), "utf8");
   const real = ruleNames(grammar);
 
   it("the grammar defines the expression rules (sanity of the rule scanner)", () => {
@@ -353,12 +353,12 @@ describe("T18 spec §3.2 grammar matches vision.langium", () => {
     expect(real.has("Expr")).toBe(true);
     expect(real.size).toBeGreaterThan(40);
   });
-  it("every rule in vision.langium is defined in the spec block", () => {
+  it("every rule in ultron.langium is defined in the spec block", () => {
     const spec = ruleNames(specGrammarBlock());
     const missing = [...real].filter((r) => !spec.has(r));
     expect(missing, `missing from spec §3.2: ${missing.join(", ")}`).toEqual([]);
   });
-  it("the spec block defines no rule that vision.langium lacks", () => {
+  it("the spec block defines no rule that ultron.langium lacks", () => {
     const spec = ruleNames(specGrammarBlock());
     const stale = [...spec].filter((r) => !real.has(r));
     expect(stale, `stale in spec §3.2: ${stale.join(", ")}`).toEqual([]);

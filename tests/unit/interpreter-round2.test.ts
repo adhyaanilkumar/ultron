@@ -10,7 +10,7 @@ import type { EscalationInput } from "../../src/escalation/index.js";
 import { parseString } from "../../src/language/parse.js";
 import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
-import { VisionError } from "../../src/runtime/values.js";
+import { UltronError } from "../../src/runtime/values.js";
 import type { SessionCall, SessionRunner } from "../../src/session/index.js";
 
 const DECLS = `agent Rec {
@@ -139,8 +139,8 @@ describe("runtime-only kinds raised by programs", () => {
       () => undefined,
       (x: unknown) => x,
     );
-    expect(e).toBeInstanceOf(VisionError);
-    expect((e as VisionError).kind).toBe("Raised");
+    expect(e).toBeInstanceOf(UltronError);
+    expect((e as UltronError).kind).toBe("Raised");
   });
 
   it("Rejected and CommandFailed keep their kinds", async () => {

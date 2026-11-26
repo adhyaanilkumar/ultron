@@ -1,4 +1,4 @@
-// T04 acceptance: one test per Vision datatype (tasks.md T04; spec 3.3). See helpers.ts for the API.
+// T04 acceptance: one test per ultron datatype (tasks.md T04; spec 3.3). See helpers.ts for the API.
 // Written by the independent tester before any implementation exists. Developers never edit this file.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";

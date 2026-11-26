@@ -13,7 +13,7 @@ import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
 import * as objects from "../../src/runtime/objects.js";
 import { acquireSnapshotHelper, descendantsIn, releaseSnapshotHelper } from "../../src/runtime/procs.js";
-import { VisionError } from "../../src/runtime/values.js";
+import { UltronError } from "../../src/runtime/values.js";
 import type { SessionRunner } from "../../src/session/index.js";
 import { lineReader } from "../../src/std/lines.js";
 import * as gates from "../../src/std/natives.js";
@@ -76,13 +76,13 @@ async function run(program: string, args: Record<string, unknown> = {}, natives?
   });
 }
 
-async function failure(p: Promise<unknown>): Promise<VisionError> {
+async function failure(p: Promise<unknown>): Promise<UltronError> {
   const e = await p.then(
     () => expect.fail("expected the run to fail"),
     (x: unknown) => x,
   );
-  expect(e).toBeInstanceOf(VisionError);
-  return e as VisionError;
+  expect(e).toBeInstanceOf(UltronError);
+  return e as UltronError;
 }
 
 describe("T25 enums (unit)", () => {

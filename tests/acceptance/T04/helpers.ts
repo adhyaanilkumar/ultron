@@ -1,4 +1,4 @@
-// T04 acceptance helpers: parse Vision source, compile schemas, check them with Ajv (2020-12 mode).
+// T04 acceptance helpers: parse ultron source, compile schemas, check them with Ajv (2020-12 mode).
 // Written by the independent tester before any implementation exists. Developers never edit this file.
 //
 // ---------------------------------------------------------------------------------------------
@@ -40,7 +40,7 @@ import { Ajv2020 } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
 import { expect } from "vitest";
 import { compileSchemas, type SchemaMode, type SchemaSet } from "../../../src/compiler/schema.js";
-import { parseString, type VisionAst } from "../../../src/language/parse.js";
+import { parseString, type UltronAst } from "../../../src/language/parse.js";
 
 export type Json = Record<string, unknown>;
 
@@ -51,7 +51,7 @@ const addFormats: FormatsPlugin =
 
 export const DIALECT = "https://json-schema.org/draft/2020-12/schema";
 
-export function parseOk(source: string): VisionAst {
+export function parseOk(source: string): UltronAst {
   const { ast, diagnostics } = parseString(source);
   expect(diagnostics, `test source must parse: ${JSON.stringify(diagnostics)}`).toEqual([]);
   return ast;

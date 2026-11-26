@@ -18,7 +18,7 @@ afterEach(() => {
 });
 
 const NOTE = "---\nstatus: formal\n---\nbody\n";
-const OUTPUT = { type: "string", "x-vision-ref": "Note" };
+const OUTPUT = { type: "string", "x-ultron-ref": "Note" };
 
 function setup(): { root: string; schemas: { docs: Record<string, unknown>; types: Record<string, unknown> } } {
   world = makeWorld();

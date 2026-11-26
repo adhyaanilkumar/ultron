@@ -87,7 +87,7 @@ describe.skipIf(inChild)("T24 criterion: every build and lint check still runs a
     const sb = sandbox();
     const index = join(sb.dir, "src", "index.ts");
     writeFileSync(index, `${readFileSync(index, "utf8")}\nexport const t24Mutant: number = "not a number";\n`);
-    const grammar = join(sb.dir, "src", "language", "vision.langium");
+    const grammar = join(sb.dir, "src", "language", "ultron.langium");
     writeFileSync(grammar, `${readFileSync(grammar, "utf8")}\nthis is not langium ((( \n`);
 
     const run = await runVitest(sb.dir, [...BUILD_SUITES]);

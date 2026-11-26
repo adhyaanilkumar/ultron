@@ -8,7 +8,7 @@ import { parseString } from "../../src/language/parse.js";
 import { runProgram } from "../../src/runtime/interpreter.js";
 import { NativeRegistry } from "../../src/runtime/natives.js";
 import { execRequest, parseTimeout } from "../../src/runtime/program-exec.js";
-import { deepEqual, ObjHandle, toData, VisionError } from "../../src/runtime/values.js";
+import { deepEqual, ObjHandle, toData, UltronError } from "../../src/runtime/values.js";
 import type { SessionRunner } from "../../src/session/index.js";
 
 const DECLS = `enum Tone { plain, formal }
@@ -64,12 +64,12 @@ async function run(program: string, extra: { natives?: NativeRegistry; args?: Re
   });
 }
 
-async function failure(p: Promise<unknown>): Promise<VisionError> {
+async function failure(p: Promise<unknown>): Promise<UltronError> {
   try {
     await p;
   } catch (e) {
-    expect(e).toBeInstanceOf(VisionError);
-    return e as VisionError;
+    expect(e).toBeInstanceOf(UltronError);
+    return e as UltronError;
   }
   throw new Error("expected a failure");
 }

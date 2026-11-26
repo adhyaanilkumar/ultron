@@ -58,7 +58,7 @@ export async function loadInterpreter(): Promise<InterpreterApi> {
   return mod as unknown as InterpreterApi;
 }
 
-// ------------------------------------------------------------------ Vision sources
+// ------------------------------------------------------------------ ultron sources
 
 /**
  * Shared declarations for the inline test programs. std/core.vis is T14's (built in parallel), so the parts
@@ -334,7 +334,7 @@ export async function rejection(p: Promise<unknown>): Promise<Error & { kind?: s
   }
 }
 
-/** A Vision string literal for a path (forward slashes; no backslash escapes needed). */
+/** An ultron string literal for a path (forward slashes; no backslash escapes needed). */
 export function visPath(p: string): string {
   return JSON.stringify(p.split("\\").join("/"));
 }

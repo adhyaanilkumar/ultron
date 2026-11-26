@@ -242,7 +242,7 @@ describe("schema compiler unit", () => {
 
 /**
  * Field names that are JSON Schema keywords (data keywords, subschema keywords, map keywords) and parse as names.
- * `enum` and `ref` are hard Vision keywords and `$ref`/`$defs` are not identifiers, so none of those can be a field.
+ * `enum` and `ref` are hard ultron keywords and `$ref`/`$defs` are not identifiers, so none of those can be a field.
  */
 const KEYWORD_NAMES = [
   "default",
@@ -310,8 +310,8 @@ describe("$defs come from the type graph, not from walking emitted JSON", () => 
       for (const [name, schema] of Object.entries(all)) {
         expect(unresolvedRefs(schema), name).toEqual([]);
         const ajv = new Ajv2020({ strict: true, allowUnionTypes: true });
-        ajv.addKeyword("x-vision-ref");
-        ajv.addKeyword("x-vision-handle");
+        ajv.addKeyword("x-ultron-ref");
+        ajv.addKeyword("x-ultron-handle");
         ajv.addFormat("uri", true);
         expect(() => ajv.compile(schema), name).not.toThrow();
       }

@@ -116,7 +116,7 @@ export async function loadRunProgram(): Promise<(o: RunOptions & { runDir: strin
   return mod.runProgram;
 }
 
-// ------------------------------------------------------------------ Vision sources
+// ------------------------------------------------------------------ ultron sources
 
 export const CORE = readFileSync(join(REPO, "std", "core.vis"), "utf8");
 
@@ -327,7 +327,7 @@ export function execCount(w: World): number {
     .filter((l) => l === "ran").length;
 }
 
-/** A Vision string for a path (forward slashes). */
+/** An ultron string for a path (forward slashes). */
 export function visPath(p: string): string {
   return p.split("\\").join("/");
 }

@@ -1,4 +1,4 @@
-// T03 acceptance: the Vision checker (tasks.md T03; spec 3.1-3.3, 4, 5.1, 6.2; decisions 19, 20, 23).
+// T03 acceptance: the ultron checker (tasks.md T03; spec 3.1-3.3, 4, 5.1, 6.2; decisions 19, 20, 23).
 // Written by the independent tester before any implementation exists. Developers never edit this file.
 //
 // ---------------------------------------------------------------------------------------------

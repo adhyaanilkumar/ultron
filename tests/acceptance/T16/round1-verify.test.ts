@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { VisionError } from "../../../src/runtime/index.js";
+import { UltronError } from "../../../src/runtime/index.js";
 import { GatePaused } from "../../../src/std/natives.js";
 import {
   BIN,
@@ -118,7 +118,7 @@ describe("r1: GatePaused anywhere in the cause chain exits 75; a cyclic chain do
     async () => {
       const proj = project();
       const id = await pausedRun(proj);
-      const deep = new VisionError("Internal", "outer", [], {
+      const deep = new UltronError("Internal", "outer", [], {
         cause: new Error("middle", { cause: new Error("inner", { cause: new GatePaused(DOC_REF, "q", "quit") }) }),
       });
       let r = await main(["resume", id], { deps: { resume: () => Promise.reject(deep) } });

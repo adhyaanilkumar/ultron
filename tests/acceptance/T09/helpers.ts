@@ -57,7 +57,7 @@ export const loadObjects = () => load<ObjectsApi>("src", "runtime", "objects.ts"
 export const loadNatives = () => load<NativesApi>("src", "runtime", "natives.ts");
 
 // ---------------------------------------------------------------------------------------------
-// Vision sources compiled with the real T05 compiler.
+// ultron sources compiled with the real T05 compiler.
 
 export const SOURCE = `package team
 enum Tone { plain, formal }
