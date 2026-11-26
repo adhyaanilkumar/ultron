@@ -94,3 +94,75 @@ Round 2 verification found executableArgs and UTF-16LE settings bypasses and the
 - Acceptance conflict: `round1-verify.test.ts` "comments or a trailing comma ... proceeds" expects a UTF-8 non-JSON file to proceed; decision 55 (b) and `round3.test.ts` ("UTF-8 but not JSON: refused") require refusal. Decision 55 wins; the tester must update the round 1 test.
 - On win32 every check with the default probe runs reg.exe twice (about 25 ms each). Ultron checks once per session request; tests install a stub where they can.
 - Over-refusal: an empty or JSONC settings file is now refused; a `managed-settings.d` dir refuses even if empty.
+
+## Round 4 (2026-11-26): one inert value, checked and handed over (ESC-12)
+Developer: Claude Fable 5.2, medium effort (rounds 1-3: Opus 5.5). Tests: tester's `tests/acceptance/T21/round3-verify.test.ts` (591474f).
+
+### What failed
+Three probes against the real SDK `query()`: (1) a write to the caller's env while `SdkDriver` awaited the SDK import; (2) a `hooks` getter adding an env value whose `toJSON` is undefined; (3) a `hooks` getter adding an accessor that answers the re-check blank and `query()` the key.
+
+### Root cause
+Round 3 kept a plain `options.env` **by identity** (to satisfy T19 round 4's `expect(passed).toBe(env)`) and tried to detect later changes (`envText`, a re-check). So the value checked and the value the child read were two reads of a live caller object, with caller code and an `await` in between. Any detector reads the object again, and a later read can always answer differently. The same holds for `process.env` when the caller omits `env`: SDK 0.3.331 reads it inside `query()`, after the check.
+
+### What this round does differently from rounds 1-3
+No detection, no re-check. The runtime **builds** the value the SDK gets:
+1. `snapshotOptions(options)` reads the caller's options exactly once and returns a runtime-built, frozen, null-prototype object (registered in a private WeakSet). Every auth field in it is inert data built by the runtime: null-prototype records and arrays of primitives, deep frozen, with no accessor, Proxy, `toJSON`, prototype key or caller object inside. Never the caller's object, plain or not.
+2. `SdkDriver` also **pins the child env**: when the caller gave no env, the snapshot's `env` is a frozen copy of `process.env` taken in the same synchronous step. SDK 0.3.331 uses `{...options.env}` instead of `process.env` when given, so the child env is always the checked record (plus the SDK's own fixed additions).
+3. The check runs on that registered snapshot itself (no second copy), and the same object goes to `query()`.
+4. `SdkDriver` loads the SDK **before** the snapshot. Snapshot, hook preparation, check and `query()` then run in one synchronous step: no `await`, and no caller code between the check and `query()` (hook preparation, which may run caller getters, moves before the check; its error is thrown after the check so a refused session still reports PlanAuthError first, the T06 order).
+5. With `allowApiKey: true` the check is off, so the options are only read once into a frozen top-level copy with the caller's values kept (the caller opted out; a `managedSettings` object must still work).
+
+### Caller-to-child paths (SDK 0.3.331 `sdk.mjs`: `iP`, `ProcessTransport.initialize`) and how each is closed
+| # | Path | SDK use | Closed by |
+|---|---|---|---|
+| 1 | `options` itself (getter, Proxy, inherited keys, a `req.options` getter) | destructured in `query()`; the rest pattern takes own keys | read once (for...in keys plus auth fields `in`); the SDK gets a new frozen null-prototype object with own data properties only |
+| 2 | `env` (object, Proxy, getters, inherited keys, `=` in names, values with `toString`/`valueOf`/`Symbol.toPrimitive`/`toJSON`, non-string values) | `{...env}` at `query()`; Node spawn writes `${value}` | each key read once via for...in, each value turned into its string once (the child's read form; `toJSON` plays no part); stored in a new frozen null-prototype record. A throw: `env (unreadable)`, refused. A truthy primitive env is copied the same way (`Object(v)`); a falsy one counts as omitted |
+| 3 | `env` omitted: `process.env` changes after the check (the import gap, a hook getter) | `{...process.env}` at `query()` | `SdkDriver` pins a frozen copy of `process.env`, taken with the snapshot, as `env` |
+| 4 | `settings` (object with `toJSON`/getters/Proxy, class instance, string) | `JSON.stringify` to `--settings`; a string is sent as is | object: one JSON round trip (the serialised form is the checked form), rebuilt as frozen null-prototype data, so a second stringify gives the same text; non-plain prototype, function, cycle, throw: refused (decision 53). String: a primitive. A path string: the file is read at check time (file state, see residual) |
+| 5 | `settingSources`, `executableArgs` (Proxy array, holes, object entries) | held by identity, `join(",")` / spread at spawn | `Array.from` once, object entries turned into their string once, frozen; not an array: refused |
+| 6 | `extraArgs` (getters, inherited keys, object values) | `{...extraArgs}`, `String(value)` | new frozen null-prototype record, values primitives |
+| 7 | `cwd` | passed to spawn | string or undefined, else refused |
+| 8 | `projectConfigRoot`, `managedSettings` | flags | refused when not undefined (decisions 53, 54), so they never reach `query()` under the check |
+| 9 | `sandbox` | merged under the `sandbox` key of `--settings` | cannot set a top-level settings key; passed through (rule below) |
+| 10 | Time gap: `await import()` between check and `query()` | | import first; snapshot to `query()` is synchronous |
+| 11 | Time gap: hook preparation reads caller getters after the check | | runs before the check; nothing it can reach is in the snapshot's auth fields |
+| 12 | Other option fields (`hooks`, `canUseTool`, `abortController`, `mcpServers`, `agents`, `stderr`, `spawnClaudeCodeProcess`, `pathToClaudeCodeExecutable`, `executable`, `plugins`, `additionalDirectories`, `model`, ...) | callbacks, handles, flags that carry no settings or env | passed by identity (rule below) |
+| 13 | The consumer's view | the child reads its env block and argv | T19's `effectiveChildEnv` (names cut at `=`, win32 fold, every candidate value) now runs over the pinned record; argv flags that load settings are refused (decisions 53, 55 a) |
+
+### Parts that cannot be inert data: refuse or pass
+| Part | Decision | Why |
+|---|---|---|
+| Accessors, Proxies, inherited keys on `options` and the auth fields | read once, result stored as data | after the one read nothing refers to the caller's object, so a second answer cannot exist; refusing would break T19's inherited-blank and round 3's "read exactly once" cases |
+| A getter, trap, `toString` or `toJSON` that throws; a cycle; a BigInt in settings | refused (`<field> (unreadable)`) | no value to check |
+| env value objects | turned into their string once | that string is what Node gives the child |
+| `settings` that is a function, class instance, Map, array, null | refused | decision 53; no defined serialised form the check understands |
+| `settingSources`/`executableArgs` not arrays; `cwd` not a string | refused | fail closed |
+| Functions and handles in non-auth fields (`canUseTool`, `hooks` callbacks, `stderr`, `abortController`, sdk MCP server instances) | passed by identity | they are code or live handles and must keep identity to work (round 3 acceptance); in SDK 0.3.331 they do not build the child's env, settings or settings flags |
+| `spawnClaudeCodeProcess`, `pathToClaudeCodeExecutable`, `executable` | passed by identity | they choose the program that runs; code that starts another program is outside what a check of the stock CLI's inputs can decide. Listed for the owner in proposed decision 56 |
+| Non-auth plain data (`hooks` matchers, `mcpServers`, `agents`, `outputFormat`, `sandbox`) | passed by identity | not auth inputs; `prepareFailClosedHooks` sets `onFailure` in place on the caller's matchers (T06), so copies would change that contract |
+
+### Proposed decision 56 (for the owner; `spec.md` not edited; this round builds to it)
+56. The Max-plan check builds the value it checks. (a) `SdkDriver` reads the request's options once and hands `query()` a runtime-built frozen object; its `env`, `settings`, `settingSources`, `cwd`, `extraArgs` and `executableArgs` are new plain data (never the caller's objects, so T19 round 4's "query() gets the very `options.env` object" is replaced by "query() gets an equal frozen copy"). (b) `SdkDriver` always passes an explicit `env`: the caller's, or a copy of `process.env` taken with the snapshot. (c) Accessors and Proxies in those fields are read once and stored as data; a part that throws or has no checkable form is refused as `<field> (unreadable)`. (d) Nothing awaits and no caller code runs between the check and `query()`. (e) Callbacks, handles and non-auth data pass by identity; `spawnClaudeCodeProcess`, `pathToClaudeCodeExecutable` and `executable` choose the program and are not checked. (f) Settings files and the registry are read at check time; a change made after the check is outside the check. Open for the owner: whether `extraArgs`/`executableArgs` should move from a deny list of settings flags to an allow list (not built).
+
+### Files
+| File | Change |
+|---|---|
+| `src/session/plan-guard.ts` | `snapshotOptions` rebuilt (inert, frozen, registered; `pinEnv`, `unchecked`); the check runs on a registered snapshot without copying; `isPlainStringRecord` and the identity exception removed |
+| `src/session/sdk-driver.ts` | import first; snapshot with pinned env; hooks, check, `query()` in one synchronous step; `envText` and the re-check removed |
+| `tests/unit/session/plan-guard-t21-r4.test.ts` | new TDD unit tests |
+| `tests/unit/session/plan-guard-t21-r3.test.ts`, `fail-closed.test.ts`, `sdk-driver.test.ts` | unit tests that pinned round 3's identity exception or its re-check |
+
+### Order
+1. This plan. 2. Failing unit tests. 3. The fix; build, lint, T21 + T19 acceptance, full test, stress.
+
+### Risks
+- **Acceptance conflict (expected red):** `tests/acceptance/T19/round4-verify.test.ts` line 248, `expect(passed).toBe(env)`, demands the caller's env object by identity. That is the exact cause of ESC-12 and cannot hold together with decision 55 (e). Not edited; reported for the tester to change to an equality check.
+- Frozen options: the SDK or a driver that writes to the options object would throw. SDK 0.3.331 only destructures and copies; checked with the real `query()` in the acceptance probes.
+- Pinned env: `query()` now always gets an `env` key from `SdkDriver`. SDK behaviour is the same (`{...env}` in place of `{...process.env}`), except that it no longer drops stray `CLAUDE_CODE_QUESTION_*` names from an inherited env (it does that only when `env` is omitted).
+- Residual, not closable from options: a settings file, managed file or registry key written after the check; a caller-supplied program or spawn function; CLI or runtime flags outside the deny list (for example Node's `--env-file` in `executableArgs` when a JS CLI path is set).
+
+### Proof
+`npm run build`, `npm run lint`, `npx vitest run tests/acceptance/T21 tests/acceptance/T19`, `npm test`, `npm run test:stress`.
+
+### MCPs used
+None. Read `node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs` (0.3.331) for the option flow.
