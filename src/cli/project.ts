@@ -9,6 +9,7 @@ import { compileSchemas, type JsonSchema } from "../compiler/schema.js";
 import { canonical, foldKey, isWithin } from "../guard/paths.js";
 import { type Module, parseString } from "../language/parse.js";
 import { UsageError } from "./args.js";
+import { sameFile } from "./identity.js";
 
 export interface CheckDiagnostic {
   severity: "error" | "warning";
@@ -119,6 +120,8 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
         continue;
       }
       if (done.has(c.key)) continue;
+      // T29: an import of the prelude file itself (any spelling, link or junction) is already loaded.
+      if (isPrelude(c.abs)) continue;
       let next: string;
       try {
         if (!statSync(c.abs).isFile()) throw new Error("not a file");
@@ -139,6 +142,11 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
   const main = canonical(root, file);
   visit(file, readText(file), main.ok ? main.key : foldKey(file));
   return failed ? undefined : order;
+}
+
+/** T29: true when `p` is the prelude file std/core.ult itself (real file identity, not the spelling); a copy is not. */
+export function isPrelude(p: string): boolean {
+  return sameFile(p, CORE_PATH);
 }
 
 function isFile(p: string): boolean {
@@ -166,9 +174,10 @@ export async function loadProject(root: string, file: string, check?: CheckFn): 
   for (const d of coreAst.diagnostics) {
     add(d.severity, `${CORE_PATH}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
   }
-  const sources = loadSources(root, file, add);
+  // T29: when the user's file is the prelude itself, it is the one module (parsed once, as the prelude).
+  const sources = isPrelude(file) ? [] : loadSources(root, file, add);
   if (!sources || errors.length > 0) return { errors, warnings };
-  const own = sources[sources.length - 1] as Source;
+  const own = sources[sources.length - 1] ?? { file, ast: coreAst.ast as Module };
 
   const modules = [coreAst.ast as Module, ...sources.map((s) => s.ast)];
   // std/core.ult lives outside the project; its classes keep their own package, "std".

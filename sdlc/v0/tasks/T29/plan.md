@@ -6,9 +6,9 @@ Reads: `CLAUDE.md`; `sdlc/v0/tasks.md` T29; `src/cli/project.ts`, `src/cli/main.
 `loadProject` always parses `std/core.ult` (`CORE_PATH`) as the prelude module, then `loadSources` parses the user's file and every import as further modules. When the user's file, or one of its imports, IS the prelude file, the same declarations enter the module set twice and T05's `checkDuplicates` (via `compileModules`) reports every core name. The T03 checker is not involved.
 
 ## The model: the prelude is a file, not a path string
-"Is this core?" is decided by real file identity, `sameFile(a, b)` in a new `src/cli/identity.ts`:
+"Is this core?" is decided by real file identity, `sameFile(a, b)` in a new `src/cli/identity.ts` (both must be existing regular files; `isPrelude(p)` in `project.ts` is `sameFile(p, CORE_PATH)`). Same when either holds (the code tries the file id first, it is one `stat` per path):
 - `realpathSync.native` of both paths (resolves `..`, `.`, `//`, slash direction, 8.3 names, the `\\?\` prefix, junctions, symlinks and, on Windows, the on-disk letter case of every name). The results are compared exactly, except that on win32 the drive letter is compared case-insensitively. No other case folding: a case-sensitive Windows folder keeps distinct files distinct, and POSIX stays exact.
-- or, when the real paths differ (or a realpath fails), the same `dev` + `ino` from `statSync(..., { bigint: true })` with a non-zero `ino` (a hard link is the same file).
+- or the same `dev` + `ino` from `statSync(..., { bigint: true })` with a non-zero `ino` (a hard link is the same file).
 - Either test can only say "same"; a missing path, a folder vs a file, or a stat error is "not the same". A copy with identical bytes is a different file, so it still reports every core name.
 
 Uses in `src/cli/project.ts` (small, so T28's edits to the same file merge easily):
@@ -20,7 +20,7 @@ Everything else (the user's own duplicates, a user file redeclaring a core name,
 | File | Change |
 |---|---|
 | `src/cli/identity.ts` | new: `sameFile(a, b)` (real-path identity, see above) |
-| `src/cli/project.ts` | `loadProject`: the main file may be the prelude; `loadSources`: skips imports of the prelude |
+| `src/cli/project.ts` | exported `isPrelude(p)`; `loadProject`: the main file may be the prelude; `loadSources`: skips imports of the prelude |
 | `tests/unit/t29-core-once.test.ts` | developer unit tests (TDD): `sameFile` spellings, links, copies; `loadProject` on core, on importers of core, on copies |
 
 ## Order
