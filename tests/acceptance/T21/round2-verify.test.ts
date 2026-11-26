@@ -16,8 +16,8 @@
 //     from cwd. Not reproducible on this win32 host (the CLI only does it where process.getuid exists); the
 //     probe below asserts the fail-closed result on every host.
 // Stateful getters, Proxies whose answers change between reads, and toJSON that answers differently on the
-// second call all reach the child too, but T19 ruled read-twice tricks out of scope (lesson T19-tester-4);
-// they are an owner note, not asserted here.
+// second call all reach the child too. T19 ruled read-twice tricks out of scope (lesson T19-tester-4), but
+// decision 55 (e) brings them in: round3.test.ts asserts them, not this file.
 import { mkdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough, Readable } from "node:stream";
