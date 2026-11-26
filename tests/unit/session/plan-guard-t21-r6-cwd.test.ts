@@ -3,8 +3,11 @@
 // reads every part as written. A check that reads `<cwd>/.claude/settings.json` as written would then read one
 // folder and the child would load the settings of another (measured with the bundled CLI 2.1.331: a project
 // `apiKeyHelper` under `<dir>` is used by a child started with cwd `<dir>.`). Such a cwd is refused under win32
-// rules. Never reads the real home, Program Files or registry: HOME, USERPROFILE and CLAUDE_CONFIG_DIR point at a
-// temp dir, every check passes a temp cwd, and a stub managed-policy probe is installed for every test.
+// rules. The same holds for a config dir or home that is not drive-absolute (`rel.`, `\\x\\conf.`): the CLI lets
+// Windows resolve it, and a part loses one dot at its end (measured: a key in `rel/.claude.json` was used for
+// `CLAUDE_CONFIG_DIR=rel.`). Never reads the real home, Program Files or registry: HOME, USERPROFILE and
+// CLAUDE_CONFIG_DIR point at a temp dir, every check passes a temp cwd, and a stub managed-policy probe is
+// installed for every test.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -22,6 +25,7 @@ import {
 const TOUCHED = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR"];
 const NONE: ManagedPolicyProbe = { files: () => [], registryKeyExists: () => false };
 const HELPER = JSON.stringify({ apiKeyHelper: "echo t21-r6-cwd-not-a-key" });
+const CONSOLE_KEY = JSON.stringify({ primaryApiKey: "t21-r6-cwd-not-a-key" });
 const win = process.platform === "win32";
 const saved = new Map<string, string | undefined>();
 const dirs: string[] = [];
@@ -58,6 +62,24 @@ function projectWithHelper(): string {
 function msg(o: Record<string, unknown>, platform: NodeJS.Platform): string | undefined {
   try {
     assertPlanAuthOn(platform, o as AssertPlanAuthOptions);
+    return undefined;
+  } catch (e) {
+    expect(e, String(e)).toBeInstanceOf(PlanAuthError);
+    expect((e as Error).message).toContain("--allow-api-key");
+    return (e as Error).message;
+  }
+}
+
+/** The spawn check's refusal message for a child with this cwd and exactly this env (no settings source), or undefined. */
+function spawnEnvMsg(cwd: string, env: Record<string, string>, platform: NodeJS.Platform): string | undefined {
+  const request = {
+    command: "claude",
+    args: ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json", "--setting-sources="],
+    cwd,
+    env: { PATH: "/bin", ...env },
+  };
+  try {
+    spawnCheck(platform, request, PLAIN);
     return undefined;
   } catch (e) {
     expect(e, String(e)).toBeInstanceOf(PlanAuthError);
@@ -227,5 +249,104 @@ describe("round 6: ordinary cwds are not refused for their spelling", () => {
     const c = projectWithHelper();
     expect(msg({ cwd: `${c}.`, settingSources: ["project"] }, "linux")).toBeUndefined();
     expect(spawnMsg(`${c}.`, "project", "linux")).toBeUndefined();
+  });
+});
+
+// ================================================================== a config dir or home Windows cuts for the child
+
+describe("round 6: a config dir that ends a part in a dot or a blank is refused under win32 rules", () => {
+  /** A temp cwd with a Console key in `<cwd>/k/.claude.json` and in `<cwd>/k/sub/.claude.json`. */
+  function cwdWithKey(): string {
+    const c = temp("cwd");
+    put(join(c, "k", ".claude.json"), CONSOLE_KEY);
+    put(join(c, "k", "sub", ".claude.json"), CONSOLE_KEY);
+    return c;
+  }
+  const conf = (value: string): Record<string, string> => ({ HOME: home, USERPROFILE: home, CLAUDE_CONFIG_DIR: value });
+
+  it.each(["k.", `.${sep}k.`, `k.${sep}sub`, `k${sep}sub.`, "k ", "k.. "])(
+    "relative %j, the form the CLI lets Windows resolve: the child is not started, naming CLAUDE_CONFIG_DIR",
+    (value) => {
+      const m = spawnEnvMsg(cwdWithKey(), conf(value), "win32");
+      expect(m).toContain("The Claude process was not started.");
+      expect(m).toContain("CLAUDE_CONFIG_DIR");
+      expect(m).toContain("ends in a dot or a blank");
+    },
+  );
+
+  it("an absolute one is refused too, whatever folder really has that name", () => {
+    const c = cwdWithKey();
+    expect(spawnEnvMsg(c, conf(`${join(c, "k")}.`), "win32")).toContain("CLAUDE_CONFIG_DIR");
+    expect(spawnEnvMsg(c, conf(join(`${join(c, "k")}.`, "sub")), "win32")).toContain("CLAUDE_CONFIG_DIR");
+  });
+
+  it("rooted with no drive letter, the form the fuzz found: refused", () => {
+    if (!win) return; // a Windows spelling: on POSIX a leading separator is an absolute path
+    const c = cwdWithKey();
+    const rooted = join(c, "k").slice(2); // \Users\...\k on the drive of the cwd
+    expect(spawnEnvMsg(c, conf(`${rooted}.`), "win32")).toContain("CLAUDE_CONFIG_DIR");
+  });
+
+  it("the first check refuses it as well", () => {
+    const c = cwdWithKey();
+    const m = msg({ cwd: c, settingSources: ["user"], env: conf("k.") }, "win32");
+    expect(m).toContain("CLAUDE_CONFIG_DIR");
+    expect(m).toContain("ends in a dot or a blank");
+  });
+
+  it("ordinary names go ahead: dots and blanks inside a part, a leading dot", () => {
+    const c = temp("cwd");
+    for (const value of ["my.conf", `v1.2${sep}conf dir`, ".claude", "...x"]) {
+      mkdirSync(join(c, value), { recursive: true });
+      expect(spawnEnvMsg(c, conf(value), "win32"), value).toBeUndefined();
+    }
+  });
+
+  it("the key in the folder as written is still found", () => {
+    const c = cwdWithKey();
+    expect(spawnEnvMsg(c, conf("k"), "win32")).toContain("primaryApiKey");
+    expect(spawnEnvMsg(c, conf(`k${sep}sub`), "win32")).toContain("primaryApiKey");
+  });
+
+  it("under POSIX rules the value is read as written: no such folder, nothing refused", () => {
+    const c = cwdWithKey();
+    expect(spawnEnvMsg(c, conf("k."), "linux")).toBeUndefined();
+  });
+});
+
+describe("round 6: a home that ends a part in a dot or a blank is refused under win32 rules", () => {
+  /** A temp cwd with a Console key in `<cwd>/h/.claude.json` (the home `h`, relative to the cwd). */
+  function cwdWithHomeKey(): string {
+    const c = temp("cwd");
+    put(join(c, "h", ".claude.json"), CONSOLE_KEY);
+    return c;
+  }
+
+  it.each(["h.", `.${sep}h.`, "h "])(
+    "USERPROFILE and HOME %j with no config dir: the child is not started",
+    (value) => {
+      const m = spawnEnvMsg(cwdWithHomeKey(), { HOME: value, USERPROFILE: value }, "win32");
+      expect(m).toContain("The Claude process was not started.");
+      expect(m).toMatch(/\b(HOME|USERPROFILE)\b/);
+      expect(m).toContain("ends in a dot or a blank");
+    },
+  );
+
+  it("an absolute home with such a part is refused too", () => {
+    const c = cwdWithHomeKey();
+    const value = `${join(c, "h")}.`;
+    expect(spawnEnvMsg(c, { HOME: value, USERPROFILE: value }, "win32")).toMatch(/\b(HOME|USERPROFILE)\b/);
+  });
+
+  it("the key under the home as written is still found, and an ordinary home goes ahead", () => {
+    const c = cwdWithHomeKey();
+    expect(spawnEnvMsg(c, { HOME: "h", USERPROFILE: "h" }, "win32")).toContain("primaryApiKey");
+    mkdirSync(join(c, "my.home v1"), { recursive: true });
+    expect(spawnEnvMsg(c, { HOME: "my.home v1", USERPROFILE: "my.home v1" }, "win32")).toBeUndefined();
+  });
+
+  it("under POSIX rules the value is read as written: nothing refused", () => {
+    const c = cwdWithHomeKey();
+    expect(spawnEnvMsg(c, { HOME: "h.", USERPROFILE: "h." }, "linux")).toBeUndefined();
   });
 });
