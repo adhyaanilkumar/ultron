@@ -483,8 +483,9 @@ describe("SdkDriver with an injected stub query()", () => {
     expect(arg.prompt).toBe("review it");
     // Decision 56 (b), owner 2026-11-26: the same keys plus a pinned `env` (a frozen copy of process.env, since
     // the caller passed none) and an absolute `cwd` (the caller's cwd here is already absolute, so unchanged).
-    expect(arg.options).toEqual({ ...options, env: { ...process.env } });
-    expect(Object.keys(arg.options).sort()).toEqual([...Object.keys(options), "env"].sort());
+    // Decision 57 (owner 2026-11-26; T21 tester round 5 verify): plus the runtime's own spawnClaudeCodeProcess.
+    expect(arg.options).toEqual({ ...options, env: { ...process.env }, spawnClaudeCodeProcess: expect.any(Function) });
+    expect(Object.keys(arg.options).sort()).toEqual([...Object.keys(options), "env", "spawnClaudeCodeProcess"].sort());
     expect(arg.options.cwd).toBe(options.cwd);
     expect(Object.isFrozen(arg.options.env)).toBe(true);
     expect(arg.options.env).not.toBe(process.env);
