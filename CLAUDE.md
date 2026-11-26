@@ -47,6 +47,9 @@ Every stage commits an artifact the next stage reads, and the owner approves eac
 3. **Tasks:** `tasks.md` (id, title, description, acceptance criteria, depends-on, ships-independently), grouped into dependency **waves** with a wave table. **Stop for review.**
 4. **Build:** one wave at a time. Each task in the wave gets its own subagent, branch, worktree, `plan.md` (files, order, risks, proof, MCPs used) and tests, all running in parallel. If the code departs from the plan, update `plan.md` in the same commit. **Stop for owner review after each wave.**
 5. **Test:** every task has a **separate tester agent** (never the developer). The tester writes failing acceptance tests from the task's criteria in `tests/acceptance/T<nn>/` (developers never edit them), then runs them against the developer's code. A failure goes back to the developer; at most 3 rounds, then escalate to Jira under ESC-1. For a bug, first commit a failing test, then fix the code, never the test.
+   - **Models (owner, 2026-11-26):** developer round 1 runs on Opus 5.5; after a tester fail, rounds 2 and 3 run on Fable 5.2. The tester stays on Opus 5.5. One extra Fable 5.2 tester pass runs before any Jira escalation and on security-guard tasks (path guard, Max-plan check).
+   - **Round-1 attack checklist:** the tester's first tests must probe every kind: missing, repeated, wrong type, nested, indirection, consumer's view. The developer fixes the model, not the latest bypass.
+   - **Record model and effort:** every commit carries an `Effort: <level>` line next to `Co-Authored-By`; round records name both.
 6. **Deploy:** branches only; never push to `main`. The PR is the gate; the owner reviews and merges.
 7. **Maintain:** anything found becomes the next cycle's `intent.md`.
 
