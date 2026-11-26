@@ -95,7 +95,7 @@ describe("T04 round 2: ref<T> variants", () => {
   const root = at(set.types, "W");
 
   it.each([
-    "VIS://Planner/p1/public/a.md",
+    "ULT://Planner/p1/public/a.md",
     "ult://Planner/p1/PUBLIC/a.md",
     "ult://Planner/p1/public/%2e%2e/private/a.md",
     "ult://Planner/p1/public/..%2fprivate/a.md",

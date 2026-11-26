@@ -45,7 +45,7 @@ describe("T11 round 2: parseRef edge cases (shared by the interpreter and T10 ch
     "ult://1Doer/d1/public/x.md",
     "ult://t11..Doer/d1/public/x.md",
     "ult://Doer/d1/public/x.md\n",
-    "VIS://Doer/d1/public/x.md",
+    "ULT://Doer/d1/public/x.md",
     "",
   ])("PROBE: refuses %j", (ref) => {
     expect(parseRef(ref)).toBeUndefined();
