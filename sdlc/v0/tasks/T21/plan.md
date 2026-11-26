@@ -495,7 +495,7 @@ Measured or read this round by the developer (a local server and a dead proxy, a
 - **Read, not measured:** the CLI also reads the `env` block of a settings source that is switched off, and applies the names it treats as opt-outs from it (`optOutOnlySources` in the binary). See the residual list.
 
 ### Design
-**The judge (`judgeEnvBlock`, `plan-guard.ts`).** Input: the platform and one `env` block as parsed JSON. Each key is one name, matched whole, sorted by `sortName` (the function `options.env` names go through). In this order:
+**The judge (`judgeEnvBlock`, `plan-guard.ts`).** Input: the platform and one `env` block as parsed JSON. Each key is one name, matched whole; whether it is listed is asked of `sortName`, the function `options.env` names go through. In this order:
 1. *A billing name* (`PLAN_AUTH_VARS`, decisions 24, 27, 55) or the managed-settings path (decision 54), with a value that is not blank: refused with the billing text, `NAME (env in <source>) is set, so this session would bill per call` (60 c). Unchanged for the billing names; new for the managed path, which a block could set until now.
 2. *A place name* (`CLAUDE_CONFIG_DIR`, `HOME`, `USERPROFILE`, `ANTHROPIC_CONFIG_DIR`, `APPDATA`, `XDG_CONFIG_HOME`), set at all, blank too: refused as in round 6 (proposed 59 m), same text. Three of them are on the list; in a block they stay refused, since the block moves the config after the check has read it.
 3. *A listed name*: goes ahead.
@@ -547,6 +547,7 @@ Rows 1-38 stand, with these changes (new text in bold):
 | `tests/unit/session/plan-guard-t21-r7-config.test.ts` (new) | TDD unit tests for the config files' `env` block (proposed 60 g) |
 | `tests/unit/session/plan-guard-t21-r6.test.ts` | Two round 6 assertions that pinned the rule decision 60 replaces ("other names in an env block still go ahead"; a lower-case place name "goes ahead" under linux rules) now state the new rule |
 | `tests/unit/session/plan-guard-t21-r2.test.ts` | One round 2 assertion of the same kind (`FOO` in a block and a lower-case billing name under linux rules "proceed"), found when the fix ran against the older unit tests: aligned in the fix commit |
+| `sdlc/v0/lessons.md` | Row T21-dev-7 |
 
 No change to `spawn-guard.ts`, `sdk-driver.ts`, `index.ts` or `SAFE_ENV_NAMES`.
 
