@@ -57,7 +57,8 @@ const X_LIB = `agent X {\n  model: "sonnet"\n  tools: ["Read"]\n  greet() -> tex
 const USES_X = (imp: string) =>
   `import "${imp}"\n\nprogram P() {\n  let x = new X()\n  let r = x.greet()\n  return r\n}\n`;
 const SHELL = `agent Shell {\n  model: "sonnet"\n  tools: ["Read", "Bash"]\n  greet() -> text """Hi."""\n}\n`;
-const PARENT = (name: string) => `agent ${name} {\n  model: "sonnet"\n  tools: ["Read"]\n  greet() -> text """Hi."""\n}\n`;
+const PARENT = (name: string) =>
+  `agent ${name} {\n  model: "sonnet"\n  tools: ["Read"]\n  greet() -> text """Hi."""\n}\n`;
 const KID = (parent: string, tools: string) =>
   `agent Kid extends ${parent} {\n  tools: ${tools}\n}\n\nprogram P() {\n  let k = new Kid()\n  let r = k.greet()\n  return r\n}\n`;
 const WIDE = `["Read", "Write"]`;
@@ -101,7 +102,9 @@ describe("T28 round 2: every project file is read once, by the loader", () => {
     };
     const l = await loadProject(root, file, counting);
     expect(calls).toBe(2);
-    expect(l.errors.map((e) => e.replace(/: error: .* \[/, " ["))).toEqual([`${file}:${at(src, "tools")} [tools-widened]`]);
+    expect(l.errors.map((e) => e.replace(/: error: .* \[/, " ["))).toEqual([
+      `${file}:${at(src, "tools")} [tools-widened]`,
+    ]);
     expect({ reads, stats }).toEqual({ reads: 0, stats: 0 });
   });
 
@@ -142,12 +145,34 @@ describe("T28 round 2: every project file is read once, by the loader", () => {
       return checkModule(ast, f);
     });
     expect(l.built).toBeUndefined();
-    expect(l.errors.map((e) => e.replace(/: error: .* \[/, " ["))).toEqual([`${file}:${at(src, "tools")} [tools-widened]`]);
+    expect(l.errors.map((e) => e.replace(/: error: .* \[/, " ["))).toEqual([
+      `${file}:${at(src, "tools")} [tools-widened]`,
+    ]);
+  });
+
+  it("checkModule on an AST the loader did not load has nothing loaded: no file call, and it fails closed", () => {
+    // The files are really there, next to the path given: a second loader would find them. There is none.
+    const root = tmp();
+    write(root, "lib/par.ult", PARENT("Par"));
+    const src = `import "./lib/par.ult"\n\n${KID("Par", `["Read"]`)}`;
+    const file = write(root, "main.ult", src);
+    const reads = fsCalls.reads.length;
+    const stats = fsCalls.stats.length;
+    const own = checkModule(parseString(src, file).ast, file);
+    const core = checkModule(parseString(`type T {\n  v: Verdict\n}\n`, file).ast, file);
+    const bash = checkModule(parseString(SHELL, file).ast, file);
+    expect([fsCalls.reads.length - reads, fsCalls.stats.length - stats]).toEqual([0, 0]);
+    // A refusal, never a verdict about files the loader did not load.
+    expect(own.map((d) => d.code)).toContain("unknown-type");
+    expect(own.map((d) => d.code)).not.toContain("unresolved-import");
+    expect(core.map((d) => d.code)).toEqual(["unknown-type"]);
+    // Its own rules still apply.
+    expect(bash.map((d) => d.code)).toEqual(["bash-forbidden"]);
   });
 });
 
 describe("T28 round 2: the checker judges the files the loader resolved (decision 49)", () => {
-  it("[over-refusal] main -> ./mid.ult -> \"lib/x.ult\" (found only at the project root) is clean", async () => {
+  it('[over-refusal] main -> ./mid.ult -> "lib/x.ult" (found only at the project root) is clean', async () => {
     const root = tmp();
     write(root, "lib/x.ult", X_LIB);
     write(root, "app/mid.ult", `import "lib/x.ult"\n`);
@@ -237,7 +262,11 @@ describe("T28 round 2: check(ast, { imports, prelude }) uses only the modules it
     const usesCore = `type T {\n  v: Verdict\n}\n`;
     expect(codes(mod("c.ult", usesCore, []), prelude)).toEqual(["unknown-type"]);
     expect(codes(mod("d.ult", usesCore, []))).toEqual(["unknown-type"]);
-    const real = { file: CORE_PATH, ast: parseString("enum Verdict { approve, reject }\n", CORE_PATH).ast, imports: [] };
+    const real = {
+      file: CORE_PATH,
+      ast: parseString("enum Verdict { approve, reject }\n", CORE_PATH).ast,
+      imports: [],
+    };
     expect(codes(mod("e.ult", usesCore, []), real)).toEqual([]);
   });
 

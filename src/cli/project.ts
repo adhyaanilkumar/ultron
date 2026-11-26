@@ -1,9 +1,11 @@
 // T16 source loading (spec 3.1, 5.2): `std/core.ult` is implicit. It, every imported file and the user's file are
 // parsed as separate modules (own Langium documents, own lines), then T05 compiles the set (root = the cwd) and
-// T03's checker, when given, runs on every loaded module (T28) when nothing failed to parse.
+// T03's checker, when given, runs on every loaded module (T28) when nothing failed to parse. This file is the
+// only loader: it reads each file once and decides what each import resolves to; the checker gets that graph.
 import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import type { LoadedModule } from "../checker/index.js";
 import { type ClassIR, type CompileResult, compileModules, moduleSet, type ProgramIR } from "../compiler/index.js";
 import { compileSchemas, type JsonSchema } from "../compiler/schema.js";
 import { canonical, foldKey, isWithin } from "../guard/paths.js";
@@ -23,8 +25,9 @@ export interface CheckDiagnostic {
 /**
  * T03's checker: a pure function over one parsed module (its own lines, without std/core.ult) and its absolute
  * file path. loadProject calls it once for every loaded module (the user's file and each imported file, never the
- * implicit std/core.ult), with each `import` path replaced by the absolute path the loader resolved. Diagnostic
- * lines are lines of that file (or of `file`, when set). T03 resolves core names itself.
+ * implicit std/core.ult) with the AST it parsed, unchanged. What that module's imports resolved to, and the
+ * prelude, are `loadedImportsOf(ast)`: the checker uses those modules and reads no file (T28 round 2). Diagnostic
+ * lines are lines of that file (or of `file`, when set).
  */
 export type CheckFn = (ast: Module, file: string) => CheckDiagnostic[];
 
@@ -77,11 +80,30 @@ function put<T>(rec: Record<string, T>, key: string, value: T): void {
   Object.defineProperty(rec, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
+/** One loaded file. It is also the checker's view of the module (a `LoadedModule`: file, ast, imports). */
 interface Source {
   file: string;
   ast: Module;
-  /** The absolute path each of `ast.imports` resolved to, in order (T28: what the checker is told). */
-  imports: string[];
+  /** The loaded module each `import` line resolved to (T28): the checker's only source for imported names. */
+  imports: Source[];
+}
+
+/** What the loader resolved for a module it loaded: its imports and the implicit prelude (std/core.ult). */
+export interface LoadedImports {
+  imports: readonly LoadedModule[];
+  prelude: LoadedModule;
+}
+
+/** Keyed by the AST object the loader parsed (one per file), like the compiler's module sets. */
+const LOADED = new WeakMap<object, LoadedImports>();
+
+/**
+ * T28: the modules `ast`'s imports resolved to (relative to the importing file, else to the project root,
+ * decision 49) and the prelude, as loadProject loaded them: the same text and the same files that are compiled.
+ * Undefined for an AST loadProject did not load.
+ */
+export function loadedImportsOf(ast: Module): LoadedImports | undefined {
+  return LOADED.get(ast);
 }
 
 /**
@@ -100,7 +122,7 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
     const parsed = parseString(text, abs);
     for (const d of parsed.diagnostics) add(d.severity, `${abs}:${d.line}:${d.column}: ${d.severity}: ${d.message}`);
     if (parsed.diagnostics.some((d) => d.severity === "error")) failed = true;
-    const resolved: string[] = [];
+    const targets: string[] = [];
     for (const imp of parsed.ast.imports ?? []) {
       // Relative to the importing file; when no such file exists, relative to the project root (T17, decision 49:
       // `import "std/sdlc.ult"` from examples/sdlc/sdlc.ult finds <root>/std/sdlc.ult).
@@ -109,7 +131,7 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
         const fromRoot = canonical(root, imp.path);
         if (fromRoot.ok && isFile(fromRoot.abs)) c = fromRoot;
       }
-      resolved.push(c.ok ? c.abs : imp.path);
+      if (c.ok) targets.push(c.key);
       const where = `${abs}: error: import ${JSON.stringify(imp.path)}`;
       if (!c.ok) {
         add("error", `${where}: ${c.reason} [import-path]`);
@@ -139,7 +161,8 @@ function loadSources(root: string, file: string, add: (severity: string, line: s
       visit(c.abs, next, c.key);
     }
     stack.pop();
-    const src = { file: abs, ast: parsed.ast as Module, imports: resolved };
+    // Every import that did not fail is loaded by now (depth first). A target with no module is dropped.
+    const src: Source = { file: abs, ast: parsed.ast as Module, imports: targets.flatMap((k) => done.get(k) ?? []) };
     done.set(key, src);
     order.push(src);
     return src;
@@ -155,16 +178,6 @@ function isFile(p: string): boolean {
   } catch {
     return false;
   }
-}
-
-/**
- * The module as the checker sees it: each `import` path is the absolute path the loader resolved (relative to the
- * importing file, else to the project root), so T03 reads the same files. Shallow copies; `src.ast` is unchanged.
- */
-function withResolvedImports(src: Source): Module {
-  const imports = src.ast.imports ?? [];
-  if (imports.length === 0) return src.ast;
-  return { ...src.ast, imports: imports.map((imp, i) => ({ ...imp, path: src.imports[i] ?? imp.path })) };
 }
 
 function readText(file: string): string {
@@ -197,9 +210,12 @@ export async function loadProject(root: string, file: string, check?: CheckFn): 
   if (check) {
     // T28: every loaded module once (dependencies first, the user's file last); T03 checks only the module it is
     // given. The implicit std/core.ult is not a loaded module. A line printed twice (same file, place, rule) once.
+    // The checker gets what was loaded here (loadedImportsOf), so it judges exactly the modules compiled above.
+    const prelude: Source = { file: CORE_PATH, ast: coreAst.ast as Module, imports: [] };
+    for (const src of [prelude, ...sources]) LOADED.set(src.ast, { imports: src.imports, prelude });
     const printed = new Set<string>();
     for (const src of sources) {
-      for (const d of check(withResolvedImports(src), src.file)) {
+      for (const d of check(src.ast, src.file)) {
         const where = d.file ?? src.file;
         const at = d.line === undefined ? where : `${where}:${d.line}:${d.column ?? 1}`;
         const line = `${at}: ${d.severity}: ${d.message} [${d.code}]`;
