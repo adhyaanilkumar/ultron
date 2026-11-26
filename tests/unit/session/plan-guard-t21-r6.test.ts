@@ -836,7 +836,11 @@ describe("round 6: a settings env block may not move where the child reads its c
   it("win32 folds the name's case; other platforms do not", () => {
     const settings = { env: { claude_config_dir: temp("other") } };
     expect(msg({ settings }, "win32")).toContain("CLAUDE_CONFIG_DIR");
-    expect(msg({ settings }, "linux")).toBeUndefined();
+    // Round 7 (decision 60): under linux rules the lower-case key is another name, which is not on SAFE_ENV_NAMES,
+    // so it no longer goes ahead; it is refused as an unlisted name, not as a name that moves the config.
+    const linux = msg({ settings }, "linux");
+    expect(linux).toContain("sets claude_config_dir,");
+    expect(linux).not.toContain("it moves where the child reads its config");
   });
 
   it("a user settings file with such a block is refused when the user source is read, by both checks", () => {
@@ -853,9 +857,13 @@ describe("round 6: a settings env block may not move where the child reads its c
     expect(spawnMsg(request({ args: [...SDK_ARGS, "--setting-sources=", flag] }))).toContain("ANTHROPIC_CONFIG_DIR");
   });
 
-  it("other names in an env block still go ahead (decision 54 is a list of billing names)", () => {
-    const env = { FOO: "1", ANTHROPIC_MODEL: "x", DISABLE_TELEMETRY: "1", PATH: "/bin", TEMP: "t" };
-    expect(msg({ settings: { env } })).toBeUndefined();
+  // Round 7 (decision 60) replaces "other names in an env block still go ahead (decision 54 is a list of billing
+  // names)": only listed names go ahead now. The names this test let through before are refused by name.
+  it("other listed names in an env block go ahead; a name off the list no longer does (decision 60)", () => {
+    expect(msg({ settings: { env: { PATH: "/bin", TEMP: "t" } } })).toBeUndefined();
+    for (const name of ["FOO", "ANTHROPIC_MODEL", "DISABLE_TELEMETRY"]) {
+      expect(msg({ settings: { env: { [name]: "1", PATH: "/bin" } } }), name).toContain(`sets ${name},`);
+    }
   });
 });
 
