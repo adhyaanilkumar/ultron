@@ -99,7 +99,7 @@ describe("decision 55 (a): executableArgs", () => {
   });
 
   it("unrelated entries proceed; a value that is not a list of strings is refused", () => {
-    expect(msg({ cwd: temp("c"), settingSources: [], executableArgs: ["--no-warnings"] })).toBeUndefined();
+    expect(msg({ cwd: temp("c"), settingSources: [], executableArgs: ["--max-old-space-size=4096"] })).toBeUndefined();
     expect(msg({ cwd: temp("c"), settingSources: [], executableArgs: "--settings" })).toContain("executableArgs");
   });
 });
