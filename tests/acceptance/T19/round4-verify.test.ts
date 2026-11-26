@@ -238,14 +238,19 @@ describe("T19 round 4: case, Unicode look-alikes and whitespace (refuse, or the 
 });
 
 describe("T19 round 4: the checked env is the env query() gets", () => {
-  it("SdkDriver hands query() the very options.env object it checked, with nothing added", async () => {
+  // Decision 56 (a), owner 2026-11-26: query() gets an equal frozen copy of options.env, never the caller's
+  // object (this replaced the round-4 identity rule `expect(passed).toBe(env)`).
+  it("SdkDriver hands query() an equal frozen copy of options.env, not the caller's object, nothing added", async () => {
     const env = { FOO: "1" };
     const q = stubQuery();
     const r = await settle(new SdkDriver({ query: q as never }), req({ env }));
     expect(r.error).toBeUndefined();
     expect(q).toHaveBeenCalledTimes(1);
     const passed = (q.mock.calls[0]?.[0]?.options as { env?: unknown } | undefined)?.env;
-    expect(passed).toBe(env);
+    expect(passed).toEqual(env);
+    expect(Object.keys(passed as object)).toEqual(["FOO"]);
+    expect(passed).not.toBe(env);
+    expect(Object.isFrozen(passed)).toBe(true);
     expect(Object.keys(env)).toEqual(["FOO"]);
   });
 

@@ -481,8 +481,13 @@ describe("SdkDriver with an injected stub query()", () => {
     expect(query).toHaveBeenCalledTimes(1);
     const arg = query.mock.calls[0]?.[0] as { prompt: unknown; options: Record<string, unknown> };
     expect(arg.prompt).toBe("review it");
-    expect(arg.options).toEqual(options);
-    expect(Object.keys(arg.options).sort()).toEqual(Object.keys(options).sort());
+    // Decision 56 (b), owner 2026-11-26: the same keys plus a pinned `env` (a frozen copy of process.env, since
+    // the caller passed none) and an absolute `cwd` (the caller's cwd here is already absolute, so unchanged).
+    expect(arg.options).toEqual({ ...options, env: { ...process.env } });
+    expect(Object.keys(arg.options).sort()).toEqual([...Object.keys(options), "env"].sort());
+    expect(arg.options.cwd).toBe(options.cwd);
+    expect(Object.isFrozen(arg.options.env)).toBe(true);
+    expect(arg.options.env).not.toBe(process.env);
     expect(arg.options.hooks).toBe(hooks);
     expect((arg.options.hooks as typeof hooks).PreToolUse[0]?.hooks[0]).toBe(hook);
     // The caller's object is not mutated.

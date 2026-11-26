@@ -186,7 +186,12 @@ describe("fail-closed guard: SdkDriver", () => {
     const options = { cwd: tempCwd(), hooks };
     await drain(new SdkDriver({ query: query as never }).run({ key: "W.w", prompt: "p", options }));
     expect(query).toHaveBeenCalledTimes(1);
-    expect(query.mock.calls[0]?.[0].options).toEqual(options);
+    // Decision 56 (b), owner 2026-11-26: the same keys plus a pinned `env` (a frozen copy of process.env, since
+    // the caller passed none); the caller's cwd is already absolute, so it is unchanged.
+    const passed = query.mock.calls[0]?.[0].options as Record<string, unknown>;
+    expect(passed).toEqual({ ...options, env: { ...process.env } });
+    expect(Object.keys(passed).sort()).toEqual([...Object.keys(options), "env"].sort());
+    expect(Object.isFrozen(passed.env)).toBe(true);
   });
 
   it("a session with no hooks at all still runs (nothing to fail open)", async () => {
