@@ -839,12 +839,13 @@ describe("T21 round 7 verify: [over-refusal] ordinary sessions still start", () 
     }
   });
 
-  it("[over-refusal] model, permissions, hooks and MCP servers with their own env in options and the user file: proceeds", async () => {
+  // Round 9: `hooks` dropped from this content, since decision 62 (a) refuses a settings `hooks` key
+  // (tests/acceptance/T21/round9.test.ts pins that); the rest still proceeds.
+  it("[over-refusal] model, permissions and MCP servers (the SDK option) with their own env in options and the user file: proceeds (settings hooks: decision 62, round 9)", async () => {
     const cfg = dir("cfg");
     const content = {
       model: "sonnet",
       permissions: { allow: ["Read"], deny: ["Bash"] },
-      hooks: { PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "echo hi" }] }] },
       env: { TZ: "UTC" },
     };
     put(join(cfg, "settings.json"), json(content));

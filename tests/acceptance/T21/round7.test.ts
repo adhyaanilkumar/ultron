@@ -992,11 +992,12 @@ describe("T21 round 7, decision 60: [consumer] the real bundled CLI against a lo
 // ================================================================== over-refusal
 
 describe("T21 round 7, decision 60: [over-refusal] ordinary settings still proceed", () => {
-  it("[over-refusal] model, permissions and hooks with no env block, in every source: proceeds", async () => {
+  // Round 9: `hooks` dropped from this content, since decision 62 (a) refuses a settings `hooks` key
+  // (tests/acceptance/T21/round9.test.ts pins that); the rest still proceeds.
+  it("[over-refusal] model and permissions with no env block, in every source: proceeds (settings hooks: decision 62, round 9)", async () => {
     const plain = {
       model: "sonnet",
       permissions: { allow: ["Read"], deny: ["Bash"] },
-      hooks: { PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "echo hi" }] }] },
     };
     for (const s of SOURCES) expectProceeds(await runSdk(s.place(plain).options), `${s.name} (plain)`);
   });

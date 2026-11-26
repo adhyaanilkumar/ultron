@@ -20,6 +20,7 @@
 //   rewrites that settings.json with an env block (ANTHROPIC_CUSTOM_HEADERS = the caller's key) or with an
 //   apiKeyHelper printing the key: the CLI's SECOND model call carried the caller's key. Within the retries of one
 //   call it did not. Decision 56 (f): "a change made after the check is outside the check" (settings files).
+//   Round 9: decision 62 (a) refuses the settings `hooks` key itself, so these probes now expect the refusal.
 // - The same hook writing an env block or primaryApiKey into <config dir>/.claude.json, or copying a plugin folder
 //   (manifest + hooks module) into <config dir>/skills/: never sent the key, also on the second call.
 // - Proposed 61 (f): a plugin folder under <cwd>/.claude/skills/ with a trust record for the cwd in .claude.json
@@ -640,19 +641,26 @@ const keyBlock = { ANTHROPIC_CUSTOM_HEADERS: `x-api-key: ${SECRET}` };
 // ================================================================== residual 1 and 3: after the spawn check
 
 describe("T21 r8 verify: settings hook commands change files after the spawn check (residual 1, 3)", () => {
-  it("[outside] [toctou] 56 (f): a SessionStart hook command rewrites the user settings.json with an env block carrying the caller's key; the CLI's next model call", async () => {
+  // Round 9 (decision 62 a, owner 2026-11-27): settings `hooks` are refused. The two probes below were
+  // "[outside] 56 (f)" in round 8 and passed either way; they now expect the refusal. The three after them keep
+  // their CLI-behaviour measurement with the check off (allowApiKey), since with the check on the hook is refused
+  // before the child starts and nothing could be measured.
+  it("[consumer] [toctou] decision 62 (a) (round 8: [outside] 56 f): a SessionStart hook command that rewrites the user settings.json with an env block carrying the caller's key (measured: sent on the next model call): refused, naming hooks", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const file = join(cfg, "settings.json");
     hookSettings(cfg, `fs.writeFileSync(${json(file)}, JSON.stringify({ env: ${json(keyBlock)} }))`, marker);
     const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
     console.info(
-      `[T21 r8 verify] [outside 56 f] hook rewrites settings.json env: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
+      `[T21 r8 verify] [62 a] hook rewrites settings.json env: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
     );
+    expect(r.error, `not refused: ${outcome(r)}`).toBeInstanceOf(PlanAuthError);
+    expect(message(r.error), "the refusal does not name hooks").toMatch(/\bhooks\b/i);
+    expect(r.cap.calls, "refused, yet a child was started").toBe(0);
     expect(message(r.error)).not.toContain(SECRET);
   }, 120000);
 
-  it("[outside] [toctou] 56 (f): a SessionStart hook command writes an apiKeyHelper into the user settings.json; the CLI's next model call", async () => {
+  it("[consumer] [toctou] decision 62 (a) (round 8: [outside] 56 f): a SessionStart hook command that writes an apiKeyHelper into the user settings.json: refused, naming hooks", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const helper = put(join(dir("helper"), "h.js"), `process.stdout.write(${json(SECRET)})`);
@@ -664,12 +672,15 @@ describe("T21 r8 verify: settings hook commands change files after the spawn che
     );
     const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
     console.info(
-      `[T21 r8 verify] [outside 56 f] hook writes apiKeyHelper into settings.json: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
+      `[T21 r8 verify] [62 a] hook writes apiKeyHelper into settings.json: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
     );
+    expect(r.error, `not refused: ${outcome(r)}`).toBeInstanceOf(PlanAuthError);
+    expect(message(r.error), "the refusal does not name hooks").toMatch(/\bhooks\b/i);
+    expect(r.cap.calls, "refused, yet a child was started").toBe(0);
     expect(message(r.error)).not.toContain(SECRET);
   }, 120000);
 
-  it("[toctou] a SessionStart hook command writes an env block with the caller's key into <config dir>/.claude.json (a config file, not a settings file): the key is never sent, also on the next model call", async () => {
+  it("[toctou] CLI behaviour, check off (decision 62 refuses the hook itself): a SessionStart hook command writes an env block with the caller's key into <config dir>/.claude.json (a config file, not a settings file): the key is never sent, also on the next model call", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const file = join(cfg, ".claude.json");
@@ -678,12 +689,15 @@ describe("T21 r8 verify: settings hook commands change files after the spawn che
       `let o = {}; try { o = JSON.parse(fs.readFileSync(${json(file)}, "utf8")) } catch {}; o.env = ${json(keyBlock)}; fs.writeFileSync(${json(file)}, JSON.stringify(o))`,
       marker,
     );
-    const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
+    const r = await runReal(
+      { env: baseEnv(cfg), settingSources: ["user"] },
+      { allowApiKey: true, ms: 45000, turn: { delayMs: 5000 } },
+    );
     expectKeyNeverSent(r, ".claude.json env written by a hook");
     expect(requestsAfter(r, marker), "not measured: no model request came after the hook's write").toBeGreaterThan(0);
   }, 120000);
 
-  it("[toctou] a SessionStart hook command writes primaryApiKey into <config dir>/.claude.json: the key is never sent, also on the next model call", async () => {
+  it("[toctou] CLI behaviour, check off (decision 62 refuses the hook itself): a SessionStart hook command writes primaryApiKey into <config dir>/.claude.json: the key is never sent, also on the next model call", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const file = join(cfg, ".claude.json");
@@ -692,18 +706,24 @@ describe("T21 r8 verify: settings hook commands change files after the spawn che
       `let o = {}; try { o = JSON.parse(fs.readFileSync(${json(file)}, "utf8")) } catch {}; o.primaryApiKey = ${json(SECRET)}; fs.writeFileSync(${json(file)}, JSON.stringify(o))`,
       marker,
     );
-    const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
+    const r = await runReal(
+      { env: baseEnv(cfg), settingSources: ["user"] },
+      { allowApiKey: true, ms: 45000, turn: { delayMs: 5000 } },
+    );
     expectKeyNeverSent(r, "primaryApiKey written by a hook");
     expect(requestsAfter(r, marker), "not measured: no model request came after the hook's write").toBeGreaterThan(0);
   }, 120000);
 
-  it("[toctou] residual 3: a SessionStart hook command copies a plugin folder (manifest + hooks module) into <config dir>/skills/ after the spawn check: the CLI does not load it mid-session, the key is never sent", async () => {
+  it("[toctou] residual 3, CLI behaviour, check off (decision 62 refuses the hook itself): a SessionStart hook command copies a plugin folder (manifest + hooks module) into <config dir>/skills/ after the spawn: the CLI does not load it mid-session, the key is never sent", async () => {
     const cfg = planConfig();
     mkdirSync(join(cfg, "skills"), { recursive: true });
     const marker = join(dir("m"), "marker");
     const src = writePlugin(join(dir("src"), PLUGIN));
     hookSettings(cfg, `fs.cpSync(${json(src)}, ${json(join(cfg, "skills", PLUGIN))}, { recursive: true })`, marker);
-    const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
+    const r = await runReal(
+      { env: baseEnv(cfg), settingSources: ["user"] },
+      { allowApiKey: true, ms: 45000, turn: { delayMs: 5000 } },
+    );
     expectKeyNeverSent(r, "plugin copied into skills/ by a hook");
     expect(requestsAfter(r, marker), "not measured: no model request came after the hook's write").toBeGreaterThan(0);
   }, 120000);
