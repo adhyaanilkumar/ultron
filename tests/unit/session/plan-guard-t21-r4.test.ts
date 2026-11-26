@@ -1,0 +1,323 @@
+// T21 round 4 unit tests (developer): the value checked and the value handed to query() is one inert,
+// runtime-built, frozen snapshot (decision 55 e; proposed decision 56). Never reads the real home, Program
+// Files or registry: HOME, USERPROFILE and CLAUDE_CONFIG_DIR point at a temp dir, every check passes a temp
+// cwd, and a stub managed-policy probe is installed for every test.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { types } from "node:util";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  type AssertPlanAuthOptions,
+  assertPlanAuth,
+  type ManagedPolicyProbe,
+  PlanAuthError,
+  setManagedPolicyProbe,
+  snapshotOptions,
+  withPlanGuard,
+} from "../../../src/session/plan-guard.js";
+import { SdkDriver } from "../../../src/session/sdk-driver.js";
+import type { AgentDriver, DriverEvent, SessionRequest } from "../../../src/session/types.js";
+
+const KEY = "ANTHROPIC_API_KEY";
+const TOUCHED = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", KEY, "T21_R4_MARK"];
+const SECRET = "t21-r4-unit-secret";
+const NONE: ManagedPolicyProbe = { files: () => [], registryKeyExists: () => false };
+const saved = new Map<string, string | undefined>();
+const dirs: string[] = [];
+
+function temp(label: string): string {
+  const d = mkdtempSync(join(tmpdir(), `ultron-t21r4-${label}-`));
+  dirs.push(d);
+  return d;
+}
+
+beforeEach(() => {
+  for (const v of TOUCHED) {
+    saved.set(v, process.env[v]);
+    delete process.env[v];
+  }
+  const home = temp("home");
+  process.env.HOME = home;
+  process.env.USERPROFILE = home;
+  process.env.CLAUDE_CONFIG_DIR = join(home, ".claude");
+  setManagedPolicyProbe(NONE);
+});
+
+afterEach(() => {
+  setManagedPolicyProbe(undefined);
+  for (const v of TOUCHED) {
+    const s = saved.get(v);
+    if (s === undefined) delete process.env[v];
+    else process.env[v] = s;
+  }
+  for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+/** True when `v` is inert data: primitives, or frozen non-Proxy arrays/null-prototype records of data properties. */
+function inert(v: unknown): boolean {
+  if (typeof v === "function") return false;
+  if (typeof v !== "object" || v === null) return true;
+  if (types.isProxy(v) || !Object.isFrozen(v)) return false;
+  const proto = Object.getPrototypeOf(v);
+  if (Array.isArray(v) ? proto !== Array.prototype : proto !== null) return false;
+  for (const key of Reflect.ownKeys(v)) {
+    const d = Object.getOwnPropertyDescriptor(v, key);
+    if (d === undefined || !("value" in d) || !inert(d.value)) return false;
+  }
+  return true;
+}
+
+const AUTH = ["env", "settings", "settingSources", "cwd", "extraArgs", "executableArgs"];
+
+type Got = { prompt: unknown; options: Record<string, unknown> };
+
+/** A stub query that records its argument and ends with one success result. */
+function stubQuery(seen: Got[], onCall?: () => void) {
+  return vi.fn((a: Got) => {
+    onCall?.();
+    seen.push(a);
+    return (async function* () {
+      yield { type: "result", subtype: "success", session_id: "s", total_cost_usd: 0, num_turns: 1 };
+    })();
+  });
+}
+
+async function settle(d: AgentDriver, req: SessionRequest): Promise<unknown> {
+  try {
+    for await (const _ of d.run(req)) void _;
+    return undefined;
+  } catch (e) {
+    return e;
+  }
+}
+
+const req = (options: Record<string, unknown>): SessionRequest => ({ key: "A.m", prompt: "p", options });
+
+describe("round 4: snapshotOptions builds inert data", () => {
+  it("a plain env is copied, never kept by identity, and later caller writes do not show", () => {
+    const env: Record<string, string> = { PATH: "/bin" };
+    const s = snapshotOptions({ env });
+    expect(s.env).not.toBe(env);
+    expect(s.env).toEqual({ PATH: "/bin" });
+    env[KEY] = SECRET;
+    expect(s.env).toEqual({ PATH: "/bin" });
+  });
+
+  it("the snapshot and every auth field in it are frozen, null-prototype, accessor-free data", () => {
+    const settings = { model: "m", permissions: { allow: ["Read"] } };
+    const o = {
+      env: Object.assign(Object.create({ INHERITED: "1" }), { PATH: "/bin" }),
+      settings,
+      settingSources: ["user"],
+      cwd: "c",
+      extraArgs: { debug: null },
+      executableArgs: ["--no-warnings"],
+      maxTurns: 2,
+    };
+    const s = snapshotOptions(o);
+    expect(Object.isFrozen(s)).toBe(true);
+    expect(Object.getPrototypeOf(s)).toBeNull();
+    for (const k of AUTH) expect(inert(s[k]), k).toBe(true);
+    expect(s.env).toEqual({ PATH: "/bin", INHERITED: "1" });
+    expect(s.settings).toEqual(settings);
+    expect(s.settings).not.toBe(settings);
+    settings.permissions.allow.push("Bash");
+    expect(s.settings).toEqual({ model: "m", permissions: { allow: ["Read"] } });
+  });
+
+  it("env values become the string the child reads, once: toString wins, toJSON plays no part", () => {
+    let reads = 0;
+    const env = {
+      A: { toJSON: () => undefined, toString: () => "a" },
+      get B() {
+        reads += 1;
+        return reads === 1 ? "first" : "later";
+      },
+      N: 5,
+      U: undefined,
+    };
+    const s = snapshotOptions({ env });
+    expect(s.env).toEqual({ A: "a", B: "first", N: "5" });
+    expect(reads).toBe(1);
+    expect(inert(s.env)).toBe(true);
+  });
+
+  it("a snapshot of a snapshot is the same object", () => {
+    const s = snapshotOptions({ env: { PATH: "/bin" }, settingSources: [] });
+    expect(snapshotOptions(s)).toBe(s);
+  });
+
+  it("pinEnv: an omitted env becomes a frozen copy of process.env taken now", () => {
+    process.env.T21_R4_MARK = "before";
+    const s = snapshotOptions({ settingSources: [] }, { pinEnv: true });
+    process.env.T21_R4_MARK = "after";
+    process.env[KEY] = SECRET;
+    const env = s.env as Record<string, string>;
+    expect(inert(env)).toBe(true);
+    expect(env.T21_R4_MARK).toBe("before");
+    expect(KEY in env).toBe(false);
+  });
+
+  it("pinEnv keeps a given env and does not add process.env to it", () => {
+    process.env.T21_R4_MARK = "x";
+    const s = snapshotOptions({ env: { PATH: "/bin" } }, { pinEnv: true });
+    expect(s.env).toEqual({ PATH: "/bin" });
+  });
+
+  it("unchecked: one frozen top-level copy that keeps the caller's values", () => {
+    const managedSettings = { model: "m" };
+    const env = { PATH: "/bin" };
+    const s = snapshotOptions({ managedSettings, env }, { unchecked: true, pinEnv: true });
+    expect(Object.isFrozen(s)).toBe(true);
+    expect(s.managedSettings).toBe(managedSettings);
+    expect(s.env).toBe(env);
+  });
+
+  it("an unchecked snapshot is not trusted by a later check", () => {
+    const env: Record<string, unknown> = {};
+    const s = snapshotOptions({ env, settingSources: [], cwd: temp("c") }, { unchecked: true });
+    env[KEY] = SECRET;
+    expect(() => assertPlanAuth(s as AssertPlanAuthOptions)).toThrow(PlanAuthError);
+  });
+});
+
+describe("round 4: SdkDriver hands query() the checked snapshot", () => {
+  it("query() gets inert auth fields, an equal env that is not the caller's object, and non-auth identity", async () => {
+    const seen: Got[] = [];
+    const env = { FOO: "1" };
+    const canUseTool = async () => ({ behavior: "allow" as const, updatedInput: {} });
+    const options = { env, settings: { model: "m" }, settingSources: [], cwd: temp("c"), canUseTool };
+    expect(await settle(new SdkDriver({ query: stubQuery(seen) as never }), req(options))).toBeUndefined();
+    const got = seen[0]?.options ?? {};
+    expect(Object.isFrozen(got)).toBe(true);
+    for (const k of AUTH) expect(inert(got[k]), k).toBe(true);
+    expect(got.env).toEqual({ FOO: "1" });
+    expect(got.env).not.toBe(env);
+    expect(got.canUseTool).toBe(canUseTool);
+    expect(() => assertPlanAuth(got as AssertPlanAuthOptions)).not.toThrow();
+  });
+
+  it("env omitted: query() gets a pinned copy of process.env, so a later process.env write cannot reach it", async () => {
+    const seen: Got[] = [];
+    process.env.T21_R4_MARK = "pinned";
+    const q = stubQuery(seen, () => {
+      process.env[KEY] = SECRET; // as late as possible: inside query(), where the SDK would read process.env
+    });
+    const error = await settle(new SdkDriver({ query: q as never }), req({ settingSources: [], cwd: temp("c") }));
+    expect(error).toBeUndefined();
+    const env = seen[0]?.options.env as Record<string, string>;
+    expect(inert(env)).toBe(true);
+    expect(env.T21_R4_MARK).toBe("pinned");
+    expect(KEY in env).toBe(false);
+  });
+
+  it("writes to the caller's env after run() starts never show in what query() got", async () => {
+    const seen: Got[] = [];
+    const env: Record<string, unknown> = {};
+    const q = stubQuery(seen, () => {
+      env[KEY] = SECRET;
+    });
+    expect(
+      await settle(new SdkDriver({ query: q as never }), req({ env, settingSources: [], cwd: temp("c") })),
+    ).toBeUndefined();
+    expect(KEY in (seen[0]?.options.env as object)).toBe(false);
+  });
+
+  it("a hooks getter that plants a toString-only value or an accessor in the env: refused, or the child reads blank", async () => {
+    const plants: ((env: Record<string, unknown>) => void)[] = [
+      (env) => {
+        env[KEY] = { toJSON: () => undefined, toString: () => SECRET };
+      },
+      (env) => {
+        let reads = 0;
+        Object.defineProperty(env, KEY, {
+          enumerable: true,
+          get: () => {
+            reads += 1;
+            return reads <= 2 ? "" : SECRET;
+          },
+        });
+      },
+    ];
+    for (const plant of plants) {
+      const seen: Got[] = [];
+      const env: Record<string, unknown> = {};
+      const hooks = {
+        get PreToolUse() {
+          plant(env);
+          return [];
+        },
+      };
+      const options = { env, hooks, settingSources: [], cwd: temp("c") };
+      const error = await settle(new SdkDriver({ query: stubQuery(seen) as never }), req(options));
+      if (error !== undefined) {
+        expect(error).toBeInstanceOf(PlanAuthError);
+        expect(seen).toHaveLength(0);
+        continue;
+      }
+      const got = seen[0]?.options.env as Record<string, string>;
+      expect(inert(got)).toBe(true);
+      expect((got[KEY] ?? "").trim()).toBe("");
+    }
+  });
+
+  it("a hooks getter that sets a key in process.env (env omitted) is refused", async () => {
+    const seen: Got[] = [];
+    const hooks = {
+      get PreToolUse() {
+        process.env[KEY] = SECRET;
+        return [];
+      },
+    };
+    const options = { hooks, settingSources: [], cwd: temp("c") };
+    const error = await settle(new SdkDriver({ query: stubQuery(seen) as never }), req(options));
+    expect(error).toBeInstanceOf(PlanAuthError);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("the prompt is read before the check, so a prompt getter cannot run between the check and query()", async () => {
+    const seen: Got[] = [];
+    const env: Record<string, unknown> = {};
+    const r = {
+      key: "A.m",
+      options: { env, settingSources: [], cwd: temp("c") },
+      get prompt() {
+        env[KEY] = SECRET;
+        process.env[KEY] = SECRET;
+        return "p";
+      },
+    };
+    const error = await settle(new SdkDriver({ query: stubQuery(seen) as never }), r);
+    if (error !== undefined) expect(error).toBeInstanceOf(PlanAuthError);
+    else expect(KEY in (seen[0]?.options.env as object)).toBe(false);
+  });
+
+  it("allowApiKey: the caller's values reach query() as given", async () => {
+    const seen: Got[] = [];
+    const managedSettings = { model: "m" };
+    const env = { [KEY]: SECRET };
+    const d = new SdkDriver({ query: stubQuery(seen) as never, allowApiKey: true });
+    expect(await settle(d, req({ env, managedSettings }))).toBeUndefined();
+    expect(seen[0]?.options.managedSettings).toBe(managedSettings);
+    expect(seen[0]?.options.env).toBe(env);
+  });
+});
+
+describe("round 4: withPlanGuard hands the inner driver the checked snapshot", () => {
+  it("the inner driver gets frozen, inert auth fields; a later caller write does not show", async () => {
+    const got: Record<string, unknown>[] = [];
+    const inner: AgentDriver = {
+      async *run(r: SessionRequest): AsyncIterable<DriverEvent> {
+        got.push(r.options);
+        yield { type: "result", result: { sessionId: "s", subtype: "success", errors: [], costUsd: 0, turns: 1 } };
+      },
+    };
+    const env: Record<string, unknown> = { FOO: "1" };
+    expect(await settle(withPlanGuard(inner), req({ env, settingSources: [], cwd: temp("c") }))).toBeUndefined();
+    env[KEY] = SECRET;
+    expect(Object.isFrozen(got[0])).toBe(true);
+    for (const k of AUTH) expect(inert(got[0]?.[k]), k).toBe(true);
+    expect(got[0]?.env).toEqual({ FOO: "1" });
+  });
+});
