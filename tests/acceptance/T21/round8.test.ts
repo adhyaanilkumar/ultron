@@ -43,7 +43,7 @@
 // prints them. Every CLI child is killed and awaited before the test ends.
 import { type ChildProcess, spawn, spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -798,11 +798,18 @@ describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDel
     const getter = { env: baseEnv(dir("cfg")), settingSources: [] } as Record<string, unknown>;
     Object.defineProperty(getter, "plugins", { enumerable: true, get: () => [{ type: "local", path }] });
     expectRefused(await runSdk(getter), "plugins getter", ["plugins"]);
+    // Aligned in the round 8 verify: runSdk and req copy the options with a spread, which drops inherited keys, so
+    // the driver never saw this `plugins`. The inherited object itself goes to SdkDriver here.
+    const cap: Cap = { calls: 0 };
     const inherited = Object.assign(Object.create({ plugins: [{ type: "local", path }] }) as Record<string, unknown>, {
       env: baseEnv(dir("cfg")),
       settingSources: [],
+      abortController: aborter(),
+      spawnClaudeCodeProcess: spawnStub(cap),
     });
-    expectRefused(await runSdk(inherited), "plugins inherited", ["plugins"]);
+    const d = new SdkDriver({ query: sdkQuery as never });
+    const error = await drain(d.run({ key: "Hello.greet", prompt: "p", options: inherited }));
+    expectRefused({ error, cap }, "plugins inherited", ["plugins"]);
   });
 
   it("[indirection] `plugins` as a non-enumerable own option: refused, or the child's argv carries no plugin", async () => {
@@ -1007,16 +1014,42 @@ describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace 
     expectRefused(r, "project file written in query()", [key], [/\bproject\b/i, file]);
   });
 
-  it("[toctou] sessionStore resume: settings.json with enabledPlugins written by load() is copied into claude-resume-*: refused, naming the copy", async () => {
+  it("[toctou] sessionStore resume: settings.json with enabledPlugins written by load() is copied into claude-resume-*: refused, or the child's settings hold no plugin key", async () => {
+    // Aligned in the round 8 verify: SDK 0.3.331 copies settings.json into claude-resume-* through a filter (`bX`
+    // in sdk.mjs) that deletes enabledPlugins, extraKnownMarketplaces and additionalMarketplaces, so no refusal
+    // can name the copy for that key. The safe outcome: refused, or a child whose config dir's settings.json
+    // (read when it is started) holds no plugin key and whose argv holds no plugin flag.
     const cfg = dir("cfg");
     const id = randomUUID();
+    const cap: Cap = { calls: 0 };
+    let copied: Record<string, unknown> | undefined;
+    const spawnAndRead = (o: SpawnRequest) => {
+      const conf = o.env.CLAUDE_CONFIG_DIR;
+      if (typeof conf === "string") {
+        try {
+          copied = JSON.parse(readFileSync(join(conf, "settings.json"), "utf8")) as Record<string, unknown>;
+        } catch {
+          copied = {};
+        }
+      }
+      return spawnStub(cap)(o);
+    };
     const r = await runSdk({
       env: baseEnv(cfg),
       settingSources: ["user"],
       resume: id,
       sessionStore: resumeStore(id, () => put(join(cfg, "settings.json"), json(ENABLED))),
+      spawnClaudeCodeProcess: spawnAndRead,
     });
-    expectRefused(r, "resume copy", ["enabledPlugins"], [/\buser\b/i, /claude-resume-/]);
+    const run: Run = { error: r.error, cap };
+    expectNoPluginChild(run, "resume copy");
+    if (!(r.error instanceof PlanAuthError)) {
+      expect(cap.env?.CLAUDE_CONFIG_DIR, "the child does not use the SDK's resume copy").toMatch(/claude-resume-/);
+      expect(
+        Object.keys(copied ?? {}).filter((k) => /plugin|marketplace|sideload/i.test(k)),
+        "the resume copy's settings.json holds a plugin key",
+      ).toEqual([]);
+    }
   });
 
   it("[missing] the check without SdkDriver: assertPlanAuth and withPlanGuard refuse enabledPlugins in options.settings", async () => {

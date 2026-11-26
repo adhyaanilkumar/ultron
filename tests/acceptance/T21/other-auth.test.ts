@@ -542,7 +542,22 @@ describe("T21 apiKeyHelper: each source is refused", () => {
 });
 
 describe("T21 apiKeyHelper: blank or not loaded proceeds", () => {
-  it.each(["", "   "])("a blank apiKeyHelper %j in every source proceeds", async (blank) => {
+  // Decision 61 (b) (owner, 2026-11-26): only "" is unset; white space is set. Measured by the round 8 tester
+  // with CLI 2.1.331: a user settings `apiKeyHelper: "   "` makes `claude auth status` say `api_key_helper`, and
+  // the child's model requests carry no plan bearer. So "   " moved from "proceeds" to the refusal below.
+  it("a whitespace-only apiKeyHelper (three spaces) in a settings source is refused (decision 61 b)", async () => {
+    const cwd = temp("cwd");
+    const b = { [HELPER_KEY]: "   " };
+    writeJson(join(cwd, ".claude", "settings.json"), b);
+    expectRefusal(check({ cwd, settings: { ...b } }), HELPER_KEY);
+    expectRefusal(check({ cwd, settings: JSON.stringify(b) }), HELPER_KEY);
+    const q = stubQuery();
+    const r = await settle(new SdkDriver({ query: q as never }), { key: "Hello.greet", prompt: "p", options: { cwd } });
+    expectRefusal(r.error, HELPER_KEY);
+    expect(q).not.toHaveBeenCalled();
+  });
+
+  it.each([""])("a blank apiKeyHelper %j in every source proceeds", async (blank) => {
     const cwd = temp("cwd");
     const b = { [HELPER_KEY]: blank };
     writeJson(join(home, ".claude", "settings.json"), b);
