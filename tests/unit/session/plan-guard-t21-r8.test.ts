@@ -355,6 +355,8 @@ const OTHER_PLUGIN_KEYS = [
   "pluginTrustMessage",
   "allowedChannelPlugins",
   "syncClaudeAiPlugins",
+  // the one plugin key of CLI 2.1.331 whose name holds neither word: it is about the plugin flags ("sideload")
+  "disableSideloadFlags",
 ];
 
 describe("decision 61 (a): a plugin or marketplace key in a settings source is refused, naming key and source", () => {
