@@ -360,7 +360,7 @@ describe("T04 typeRefSchema (method params, results, state)", () => {
 });
 
 describe("T04 examples: every emitted schema compiles in Ajv", () => {
-  it.each(["hello.vis", "reviewers.vis"])("%s", (file) => {
+  it.each(["hello.ult", "reviewers.ult"])("%s", (file) => {
     const ast = parseOk(readFileSync(join(REPO, "examples", file), "utf8"));
     const set = compileSchemas(ast);
     expect(set.diagnostics).toEqual([]);

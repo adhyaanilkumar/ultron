@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`T05 reviewers.ult compiles > snapshot: ClassIR, ProgramIR, contracts and cards > cards 1`] = `
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > cards 1`] = `
 {
   "CriticGate": {
     "capabilities": {
@@ -148,7 +148,7 @@ exports[`T05 reviewers.ult compiles > snapshot: ClassIR, ProgramIR, contracts an
 }
 `;
 
-exports[`T05 reviewers.ult compiles > snapshot: ClassIR, ProgramIR, contracts and cards > classes 1`] = `
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > classes 1`] = `
 [
   {
     "abstract": true,
@@ -544,7 +544,7 @@ exports[`T05 reviewers.ult compiles > snapshot: ClassIR, ProgramIR, contracts an
 ]
 `;
 
-exports[`T05 reviewers.ult compiles > snapshot: ClassIR, ProgramIR, contracts and cards > contracts 1`] = `
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > contracts 1`] = `
 {
   "CriticGate": {
     "class": "CriticGate",
@@ -667,7 +667,7 @@ exports[`T05 reviewers.ult compiles > snapshot: ClassIR, ProgramIR, contracts an
 }
 `;
 
-exports[`T05 reviewers.ult compiles > snapshot: ClassIR, ProgramIR, contracts and cards > program 1`] = `
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > program 1`] = `
 {
   "binds": [
     {
