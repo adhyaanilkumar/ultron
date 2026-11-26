@@ -166,3 +166,110 @@ No detection, no re-check. The runtime **builds** the value the SDK gets:
 
 ### MCPs used
 None. Read `node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs` (0.3.331) for the option flow.
+
+## Round 5 (2026-11-26): check where the child starts, and an allow list (decisions 57, 58)
+Developer: Claude Fable 5.2, xhigh effort. Tests: tester's `tests/acceptance/T21/round5.test.ts` (d6cc2e4; 62 of 74 red) and the 3 red `[toctou]` probes of `round4-verify.test.ts`.
+
+### What failed in round 4
+The check read the caller's options. But the child's real input is built later, inside the SDK's `query()`: a plain env object that inherits `Object.prototype` (a key put there by a getter the SDK reads reaches the child), names an OpenTelemetry propagator writes into it, and on a sessionStore resume a config dir chosen after `store.load()` and copied to a `claude-resume-*` temp dir. Node flags in `executableArgs` (`--env-file`, `--require`) passed the deny list.
+
+### What this round does differently from rounds 1-4
+Rounds 1-4 all checked a model of what the SDK would build. Round 5 adds a second check on the thing itself: the `{command, args, cwd, env}` the SDK hands to the function that starts the child. One rule set (`planAuthReasons`), two places it runs:
+1. **First check (kept, the fast refusal before `query()`):** the frozen snapshot of the options, as in round 4, plus decision 58's allow list.
+2. **Spawn check (new, decision 57):** `SdkDriver` gives `query()` its own `spawnClaudeCodeProcess`. When the SDK calls it, and before any child exists, it reads the SDK's request once into inert text (`command`, every arg, `cwd`, every env name and value), checks that, and starts the child with exactly that.
+
+### Design
+**Spawn check (`assertSpawnPlanAuth` in `plan-guard.ts`).** Input: the SDK's spawn request. It builds a "child view" from it and runs the same reasons collector as the first check:
+- *Env:* every `for...in` key of the SDK's env object (own and inherited), each value read once and turned into its string once (as Node's spawn does). Names are read as the child reads them (cut at the first `=`, upper-cased on win32, every candidate value). `process.env` plays no part: the child gets only this block. The child's env is a new frozen null-prototype record of exactly these names.
+- *Argv:* the real args, each turned into text once. Any token that starts with `-` is a flag (SDK 0.3.331 writes values that start with `-` in the `--name=value` form). `--settings` (attached or next token): its value is resolved like `options.settings` (JSON object text, or a file read now) and checked for helpers and auth `env` blocks. `--setting-sources`: none = all three sources; exactly one `--setting-sources=<list>` of `user`/`project`/`local` = that list; any other form is refused and all three are read. `--project-config-root`, `--managed-settings`, `--managed-settings-in-initialize`, and `--initialize-fields` naming `settings` are refused.
+- *Files, re-read at this moment:* the user files (`settings.json`, `cowork_settings.json`) under each `CLAUDE_CONFIG_DIR` value in the child's env (the SDK's `claude-resume-*` copy on a resume); when it is unset or blank, under `<home>/.claude` (see sub-point 2); the project and local files under the spawn `cwd`; on POSIX the local file under the git root; the managed files and policy keys.
+- A failure throws `PlanAuthError`. The driver also keeps it, so the caller of `run()` gets that error whatever the SDK does with a throw from the spawn function. Then it closes the query, so the SDK deletes its `claude-resume-*` copy.
+- `allowApiKey: true`: no wrapper at all. `query()` gets the caller's options and the stock SDK path.
+
+**Starting the child (`spawn-guard.ts`).** The caller's `spawnClaudeCodeProcess` is read once with the other options and called once with the checked request. A truthy value that is not a function is a `TypeError` before `query()` (the stock SDK throws there too). With no caller function, the wrapper does what SDK 0.3.331 `ProcessTransport.spawnLocalProcess` does: `spawn(command, args, { cwd, stdio: ["pipe","pipe","pipe"], signal, env, windowsHide: true })`; stderr decoded as UTF-8 and passed to the caller's `stderr` callback (always drained, so the child cannot block on a full pipe); `exit` delivered after stderr closes or 200 ms; the same returned shape (`stdin`, `stdout`, `killed`, `exitCode`, `signalCode`, `kill`, `on`, `once`, `off`). The SDK's internal `hostSpawn` and `onProcessSpawned` options are honoured the same way. One more thing a set `spawnClaudeCodeProcess` changes in SDK 0.3.331: on `resume`/`continue` with the bundled CLI it stops passing `--await-initialize`. Ultron resumes a session on every method call, so the wrapper adds that flag back under the SDK's own condition (resume or continue, no caller program path, no caller spawn function). A unit test compares the wrapper's spawn call with the stock SDK's, so an SDK upgrade that changes the default path turns it red.
+
+**Every auth field is an own key.** The SDK reads most options from a plain copy of the options object, after it has run caller getters (`systemPrompt.append`). A field the caller left out (`extraArgs`, `executableArgs`, `projectConfigRoot`, ...) would be read from `Object.prototype` if such a getter put it there. The snapshot `SdkDriver` hands over now holds every auth field as an own key (`undefined` when not given), plus the driver's `spawnClaudeCodeProcess`.
+
+**Allow list (decision 58).** `SAFE_CLI_FLAGS: ReadonlyMap<string, string>` in `plan-guard.ts`, five flags (reasons in the code):
+| Flag | Why it cannot load settings, env or code |
+|---|---|
+| `model` | Claude CLI: the model name, never a path. Node has no such flag and exits before it runs anything |
+| `max-old-space-size` | V8 heap limit, a number. The Claude CLI does not know it |
+| `debug` | Claude CLI: debug logging, optional category filter. Node rejects it at startup |
+| `debug-to-stderr` | Claude CLI: debug log to stderr, no value. Node has no such flag |
+| `verbose` | Claude CLI: verbose output; the SDK passes it on every run. Node has no such flag |
+
+Rules (the same list for both options; enforcement reads a private frozen copy, so a write to the exported Map changes nothing):
+- `extraArgs`: `undefined`, or a record whose keys are exactly listed names (no dashes, no `=`, exact case). A value is `null`, or text for a flag that takes its value from the next argument (`model`, `debug`). Anything else (a string, a number, an unknown key) is refused.
+- `executableArgs`: `undefined`, or a list of text entries. An entry that starts with `-` must be `--<listed>` or `--<listed>=<value>`. An entry that does not start with `-` is accepted only directly after a bare `--model` or `--debug`, and only when the program is the native CLI (a `.js`/`.mjs`/`.ts`/`.tsx`/`.jsx` program path, or a path that is not text, means a JS runtime gets these args, where a stray entry is the script to run). Every other entry is refused.
+- Messages name the option and the flag as written before any `=` (`executableArgs (--require is not a known-safe flag)`), never a value: a flag name that is not letters, digits and dashes, and every entry that is not a flag, is described, not printed.
+- `settingsDelivery: "initialize"` is refused (see sub-point 4).
+
+### Spec gaps the tester flagged: proposed sub-points for the owner
+1. **57 (a), sources.** The spawn check follows the sources the child will really get: the `--setting-sources` flag in its argv, never the option. No flag = all three (the CLI default); a flag in any form but `--setting-sources=<list of user, project, local>` is refused. So ultron's own sessions (`--setting-sources=`) read no user, project or local file, and a user-level helper still does not block `ultron run` (T21's accepted behaviour). The stricter reading (always read the user files, whatever the flag says) was not built: it would refuse every ultron session for an owner whose user settings hold a helper or an auth env block.
+2. **57 (b), home fallback.** With no non-blank `CLAUDE_CONFIG_DIR` in the child's env, the check reads `<home>/.claude` for every home the child can resolve: every `HOME` and `USERPROFILE` value in its env (both names on every platform), and, when the name its platform reads is missing or blank, the home the OS gives such a child (win32: this process's `USERPROFILE`, which libuv copies into the child, else the account profile; POSIX: the account's passwd home). A relative home is resolved against the child's cwd; a blank one also reads `<cwd>/.claude`.
+3. **58 (a), positionals.** An `executableArgs` entry that is not a flag is refused, except the value directly after `--model` or `--debug` for the native CLI.
+4. **57 (c), settings over stdin.** `settingsDelivery: "initialize"` (and `--initialize-fields` naming settings in the child's argv) is refused: those settings reach the child over stdin after it starts, where the spawn check cannot see them.
+
+### Caller-to-child paths and how each is closed after round 5
+"L1" = first check on the snapshot. "L2" = spawn check on the SDK's request.
+| # | Path | Closed by |
+|---|---|---|
+| 1 | The options object (getter, Proxy, inherited keys) | L1: read once into a frozen null-prototype snapshot (round 4) |
+| 2 | `env` given (object, Proxy, getters, `=` names, value objects) | L1: inert copy (round 4). L2: the env the SDK built is read once more and replaced by a frozen null-prototype copy |
+| 3 | `env` omitted (`process.env` changes later) | L1: pinned copy (round 4). L2 as row 2 |
+| 4 | A key on `Object.prototype` that the SDK's plain env object inherits (round 4 fail) | L2: `for...in` reads inherited names; refused, or passed on as an own key of a null-prototype env |
+| 5 | Names an OpenTelemetry propagator writes into the SDK's env object | L2 |
+| 6 | Any other change the SDK or caller code makes to the env object inside `query()` | L2 |
+| 7 | sessionStore resume: config dir picked after `store.load()`, copied to `claude-resume-*` (round 4 fail) | L2: reads the settings under the child's `CLAUDE_CONFIG_DIR` |
+| 8 | `CLAUDE_CONFIG_DIR` unset: home fallback (round 4 fail) | L2: sub-point 2 |
+| 9 | User, project, local or `--settings` file written after L1 and before the spawn | L2 reads them again |
+| 10 | `settings` option (toJSON, getters, Proxy) | L1: one JSON round trip into frozen data. L2: the `--settings` value in the real argv is parsed and checked |
+| 11 | `sandbox` merged into `--settings` by the SDK (through `JSON.stringify` of a plain object, so a polluted `Object.prototype.toJSON` could rewrite it) | L2: checks the JSON in the real argv |
+| 12 | `settingSources` | L1: frozen list of exact names. L2: reads the argv flag |
+| 13 | `cwd` | L1: pinned absolute. L2: reads files under the spawn `cwd` and passes that absolute path on |
+| 14 | `projectConfigRoot`, `managedSettings` | L1: refused. L2: their flags in the argv are refused |
+| 15 | Auth fields the caller left out, read by the SDK from `Object.prototype` | Snapshot holds each as an own key. L2 backs it up for the settings flags and the env |
+| 16 | `extraArgs` (any CLI flag: `--settings`, `--plugin-dir`, `--sdk-url`, ...) | L1: allow list |
+| 17 | `executableArgs` to a JS runtime (`--env-file`, `--require`, `--import`, `--loader`, `--inspect`, `-e`, `-r`) | L1: allow list |
+| 18 | A positional in `executableArgs` (a JS runtime runs it as the script) | L1: refused |
+| 19 | `settingsDelivery: "initialize"` | L1: refused. L2: `--initialize-fields` naming settings refused |
+| 20 | The caller's `spawnClaudeCodeProcess` (getter, Proxy, called twice, not a function) | Read once, called once with the checked request; not a function: `TypeError` before `query()` |
+| 21 | No caller spawn: the SDK's own spawn (plain env to `child_process.spawn`) | Replaced by the wrapper's copy of it, started with the checked env |
+| 22 | The time between L1 and the child's start (the SDK import, hook getters, option getters, `store.load()`) | L2 runs at the start itself; nothing awaits between L2 and `spawn()` |
+| 23 | `allowApiKey` truthy but not `true` | Both checks stay on |
+
+### Files
+| File | Change |
+|---|---|
+| `src/session/plan-guard.ts` | `SAFE_CLI_FLAGS` and the allow list; the reasons collector split into "build a child view" and "collect"; `assertSpawnPlanAuth` (the spawn check); `snapshotOptions` own keys and `spawn` |
+| `src/session/spawn-guard.ts` (new) | the driver's `spawnClaudeCodeProcess`: check, then the caller's spawn or a copy of the SDK's own |
+| `src/session/sdk-driver.ts` | builds the wrapper, hands it to `query()`, rethrows a spawn refusal, closes the query |
+| `src/session/index.ts` | exports `SAFE_CLI_FLAGS` |
+| `tests/unit/session/plan-guard-t21-r5.test.ts`, `spawn-guard-t21-r5.test.ts` (new) | TDD unit tests |
+| `tests/unit/session/plan-guard-t21-r3.test.ts`, `-r4.test.ts` | `--no-warnings` (not on the list) replaced by a listed flag |
+
+### Order
+1. This plan. 2. Failing unit tests. 3. The fix; build, lint, T21 + T19 + T06 + T26 acceptance, full test, stress.
+
+### Risks
+- **Acceptance conflict (4 assertions in 2 tests, not edited, reported for the tester):** `tests/acceptance/T06/drivers.test.ts` lines 486-487 and `tests/acceptance/T06/round1.test.ts` lines 192-193 expect `query()`'s options to equal the caller's plus `env`, with exactly those keys. Decision 57 says `SdkDriver` always gives `query()` its own `spawnClaudeCodeProcess`, and the SDK only sees an enumerable own key (it copies the options with a rest pattern), so the key list must grow. The own `undefined` auth keys add to the same two key-list assertions.
+- **The wrapper stands in for the SDK's own spawn.** Known differences from the stock default path: no `--debug-file` from the SDK's own debug mode (`DEBUG_CLAUDE_AGENT_SDK`); the SDK's exit error no longer carries the stderr tail (it is internal to the transport; stderr still reaches the caller's `stderr` callback); a one-time `DeprecationWarning` when external MCP servers are passed without `mcpServersDelivery`. `--await-initialize` is restored (above).
+- **Real home on POSIX:** a child whose env has no `HOME` uses the passwd home, so the spawn check reads `<passwd home>/.claude/settings.json` there. Tests that pass an env without `HOME` and leave the user source on read it on POSIX (on win32 libuv copies the test's `USERPROFILE`, so they stay in the temp home).
+- **Over-refusal:** any flag outside the five; `settingsDelivery: "initialize"`. Ultron's own sessions pass no `extraArgs` or `executableArgs`.
+- **Cost:** on win32 the default probe runs `reg.exe` twice more per session (the spawn check).
+
+### Residual paths (open; for the next tester and the owner)
+- Billing names outside the decisions' list in the env (for example `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `CLAUDE_CODE_REMOTE_SETTINGS_PATH`, `CLAUDE_CODE_PROVIDER_MANAGED_BY_HOST`, the workload-identity names `ANTHROPIC_FEDERATION_RULE_ID`/`ANTHROPIC_ORGANIZATION_ID`/`ANTHROPIC_SERVICE_ACCOUNT_ID`, cloud SDK credentials). The check is still a list of names.
+- Other files in the child's config dir: `.claude.json` (`primaryApiKey`) and `.credentials.json` are not read by the check.
+- What the SDK writes to the child's stdin after it starts (the `initialize` request, later control requests). In-process code that replaces built-ins (`Object.prototype.toJSON`, `JSON.stringify`, `child_process.spawn`, `String.prototype.trim`) can change those or the check itself.
+- Callbacks that hand the child credentials: `getHostAuthToken` (the SDK sets `CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH`), `getOAuthToken`.
+- A caller's own `spawnClaudeCodeProcess`, `hostSpawn`, `pathToClaudeCodeExecutable` or `executable`: they choose the program (decision 56 e). The caller's function gets the checked env; what it starts is its own.
+- Files changed between the spawn check and the child's own read (decision 56 f); `plugins`, `additionalDirectories`, `mcpServers` (not auth inputs).
+- Bun and Deno as `executable`: the reasons for the five flags were checked against Node 22 only.
+
+### Proof
+`npm run build`, `npm run lint`, `npx vitest run tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26`, `npm test`, `npm run test:stress`.
+
+### MCPs used
+None. Read `node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs` (0.3.331): `iP` (query), `r5e`/`vX` (sessionStore resume), `ProcessTransport.initialize` and `spawnLocalProcess`.
