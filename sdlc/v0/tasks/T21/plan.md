@@ -618,7 +618,9 @@ Measured by the developer (scratch script, not committed: the stock SDK `query()
 | D | An empty `.claude-plugin` folder (no `plugin.json`), `hooks/hooks.json`, a `SKILL.md` | not loaded, key never sent |
 | E0 | The plugin under `<cwd>/.claude/skills/p/`, project source on, no trust record (the tester's case) | not loaded |
 | E | E0 plus `{"projects": {"<cwd>": {"hasTrustDialogAccepted": true}}}` in `<config dir>/.claude.json` | **key sent** on 4 of 4; the debug log says `Loaded 1 skills-as-plugins` |
-| F | E0 plus the SDK option `workspaceTrust: {accepted: true, directory: <cwd>}` | not loaded in 45 s and 7 requests |
+| E2 | The plugin under `<git root>/.claude/skills/p/`, the cwd `<git root>/sub`, both recorded as trusted, project source on | not loaded (no `skills-as-plugins` line in the debug log); with the plugin under `<git root>/sub/.claude/skills/p/` instead, the log says `Loaded 1 skills-as-plugins` |
+| E3 | The same with a plain parent folder (no git) | not loaded |
+| F | E0 plus the SDK option `workspaceTrust: {accepted: true, directory: <cwd>}` | not loaded in 45 s and 7 requests (no `skills-as-plugins` line) |
 | G | `apiKeyHelper` in the user settings file, `claude auth status --json`: `""`, a number, `true`, `null`, a list, an object | `authMethod: claude.ai` (the plan login) |
 | G | The same with `" "`, `"   "` or a tab | **`authMethod: api_key_helper`, `apiKeySource: apiKeyHelper`** |
 | H | `options.settings` with `hooks` commands (`SessionStart`, `UserPromptSubmit`) that print an `env` key and try `CLAUDE_ENV_FILE` | the command ran as a child of the CLI; `env` ignored ("unrecognized keys"), no env file offered; key never sent in 7 requests |
@@ -654,7 +656,7 @@ Listed names keep any value. Three kinds of text are *not* "unset by blank" and 
 
 **(d) Config-file `env` blocks.** Built in round 7; it gets (b) and (c) through the one judge.
 
-**Proposed 61 (f): skills folders of the project (own commits, L2 only).** Row E is the same door as (e) on the project side. At the spawn, when the project source is on and a config file the check reads there holds a trust record (any `projects.<path>.hasTrustDialogAccepted` that is truthy), `<cwd>/.claude/skills` itself and every entry of it are judged like the user folder's entries. Without a trust record the CLI does not load them (row E0, and the tester's over-refusal test at `round8.test.ts` 1110-1119 stays green). Any trusted path counts: the check does not copy how the CLI spells the path of a project. L1 does not do this: it does not read the config files (round 6). It is two commits that revert cleanly, as 60 (g) was.
+**Proposed 61 (f): skills folders of the project (own commits, L2 only).** Row E is the same door as (e) on the project side. At the spawn, when the project source is on and a config file the check reads there holds a trust record (any `projects.<path>.hasTrustDialogAccepted` that is truthy), `<cwd>/.claude/skills` itself and every entry of it are judged like the user folder's entries. Only the cwd's own folder: the CLI does not take plugins from a git root or a parent above the cwd (rows E2, E3). Without a trust record the CLI does not load them (row E0, and the tester's over-refusal test at `round8.test.ts` 1110-1119 stays green). Any trusted path counts: the check does not copy how the CLI spells the path of a project. L1 does not do this: it does not read the config files (round 6). It is two commits that revert cleanly, as 60 (g) was.
 
 **`allowApiKey: true`.** Unchanged: no check.
 
@@ -736,7 +738,7 @@ Round 7's list stands. Newly seen or re-read this round; "after start" means aft
 - **Plugins the CLI loads with no setting from the caller:** its built-in plugins (four hooks modules seen in the debug log), plugins synced from the claude.ai account of the plan login, and `<config dir>/plugins/` state. Not caller code; not refused.
 - **A plugin-shaped folder that appears after the spawn check** (written by a hook command, a tool call, or another process): the CLI watches its skills and plugin folders. Decision 56 (f).
 - **The project's skills folders without proposed (f)**, and with it: a trust record the check cannot see (`workspaceTrust` over stdin did not load the plugin in row F; other ways to trust a folder were not searched).
-- **Folders the CLI may scan that the check does not:** `<cwd>/.claude/skills` is read under the spawn cwd; the CLI may use a project root above it (a git root). Managed skills (`C:\Program Files\ClaudeCode\.claude\skills`).
+- **Folders the CLI may scan that the check does not:** managed skills (`C:\Program Files\ClaudeCode\.claude\skills`, seen in the debug log; not read by the check). For plain skills (not plugins) the CLI also walks up from the cwd and, in the developer's runs, loaded the `.claude/skills` of a folder above the temp cwd; plugin folders it took from the cwd alone (rows E2, E3).
 - **Flags the SDK writes for other options planted inside `query()`** (`--mcp-config`, `--add-dir`, `--agents`): as round 5; only the plugin ones are refused.
 - **Not measured on POSIX or macOS:** everything above is win32.
 

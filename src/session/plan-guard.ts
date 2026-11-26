@@ -230,22 +230,40 @@ const PLUGIN_MARK = ".claude-plugin";
  * manifest that names the hooks file elsewhere is loaded too, and a hooks file without the entry is not). So the
  * entry is the test, in any letter case, whatever else the folder holds. A plain skill has no such entry. A
  * folder that exists but cannot be listed is refused; a missing one, or a file, is nothing.
+ * `itself` (the project's folder, proposed 61 f): `skillsDir` is judged as a candidate too, since the CLI may take
+ * a project's skills folder as one.
  */
-function pluginFolders(skillsDir: string): string[] {
+function pluginFolders(skillsDir: string, itself = false): string[] {
   const top = listFolder(skillsDir);
   if (top === "none") return [];
   if (top === "unreadable") return [`skills folder ${skillsDir} (cannot be listed)`];
   const out: string[] = [];
-  for (const name of top) {
-    const folder = join(skillsDir, name);
-    const names = listFolder(folder);
-    if (names === "none") continue;
+  const judge = (folder: string, names: string[] | "none" | "unreadable"): void => {
+    if (names === "none") return;
     if (names === "unreadable") out.push(`skills folder ${folder} (cannot be listed)`);
     else if (names.some((n) => n.toLowerCase() === PLUGIN_MARK)) {
       out.push(`skills folder ${folder} (it holds a ${PLUGIN_MARK} entry, so the Claude process loads it as a plugin)`);
     }
-  }
+  };
+  if (itself) judge(skillsDir, top);
+  for (const name of top) judge(join(skillsDir, name), listFolder(join(skillsDir, name)));
   return out;
+}
+
+/**
+ * Proposed 61 (f): true when a config file of the CLI records a trusted project: an entry of its `projects` whose
+ * `hasTrustDialogAccepted` is truthy. CLI 2.1.331 loads a plugin-shaped folder under `<cwd>/.claude/skills/` only
+ * for a workspace it trusts, and asks `projects[<path>].hasTrustDialogAccepted === true` (measured: with that
+ * record the plugin's hooks module ran; without it, it did not). Any path counts and any truthy value: the check
+ * does not copy how the CLI spells the path of a project.
+ */
+function recordsTrust(config: Record<string, unknown>): boolean {
+  const projects = config.projects;
+  if (typeof projects !== "object" || projects === null) return false;
+  return Object.values(projects).some(
+    (entry) =>
+      typeof entry === "object" && entry !== null && Boolean((entry as Record<string, unknown>).hasTrustDialogAccepted),
+  );
 }
 
 /** A JSON object (not an array, not null), as a settings source must be. */
@@ -1349,6 +1367,8 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
  * SDK's own record at the spawn), a plugin or marketplace key at the top level of every settings source read
  * above, and, with the user source on, each folder under the child's `skills/` that the CLI would load as a
  * plugin (see pluginFolders). The config files are not settings sources and are not read for plugin keys.
+ * The spawn check also judges the folders under `<cwd>/.claude/skills/` when the project source is on and a
+ * config file it reads records a trusted project (proposed 61 f; see recordsTrust).
  * `tokens`: decision 61 (c). The OAuth token name in the child's env (every candidate value) and in every
  * `env` block judged below.
  * `blocks`: decision 60 (a). The `env` block of every settings source read above goes through judgeEnvBlock,
@@ -1401,10 +1421,12 @@ function collectReasons(v: ChildView): Reasons {
   // settings block, also with no settings source in use (measured).
   const configBlocks: [label: string, env: unknown][] = [];
   if (atSpawn) {
+    let trusted = false;
     for (const file of configFiles(places)) {
       const read = readConfigFile(file);
       if (read.kind === "bad") unread.push(`config file ${file} (not UTF-8 JSON)`);
       if (read.kind !== "json" || !isJsonObject(read.value)) continue;
+      trusted ||= recordsTrust(read.value);
       // Decision 59 (i): the CLI takes any truthy value as a key; only a missing key or "" goes ahead here.
       if (Object.hasOwn(read.value, "primaryApiKey") && read.value.primaryApiKey !== "") {
         bill.push(`primaryApiKey (config file ${file})`);
@@ -1413,6 +1435,11 @@ function collectReasons(v: ChildView): Reasons {
     }
     for (const dir of profileStores(places)) {
       if (holdsProfile(dir)) bill.push(`an Anthropic profile sign-in (profile store ${dir})`);
+    }
+    // Proposed 61 (f): the project's skills folders. The CLI loads a plugin-shaped one only for a trusted
+    // workspace, and the trust record lives in the config files, which only this check reads.
+    if (trusted && v.sources.includes("project")) {
+      plugins.push(...pluginFolders(join(v.cwd, ".claude", "skills"), true));
     }
   }
   // Every `env` block the child would apply, by the label of its source: the settings sources (decision 60), then
