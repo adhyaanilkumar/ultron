@@ -149,11 +149,18 @@ describe("decision 54: env blocks and managed settings", () => {
     expect(m).toMatch(/ANTHROPIC_AUTH_TOKEN \(env in local settings /);
   });
 
-  it("blank values and other keys proceed; case folds only under win32", () => {
+  // Round 7 (decision 60) replaces "blank values and other keys proceed": only listed names may be set in a
+  // block. `FOO` is `TZ` now, and under linux rules the lower-case key, which is another name than the billing
+  // one, no longer goes ahead: it is refused as a name off the list, not as the billing name.
+  it("blank values and other listed keys proceed; case folds only under win32", () => {
     const c = temp("c");
-    expect(msg({ cwd: c, settings: { env: { ANTHROPIC_API_KEY: " ", FOO: "1" } } })).toBeUndefined();
-    expect(msg({ cwd: c, settings: { env: { anthropic_api_key: SECRET } } }, "linux")).toBeUndefined();
-    expect(msg({ cwd: c, settings: { env: { anthropic_api_key: SECRET } } }, "win32")).toContain("ANTHROPIC_API_KEY");
+    expect(msg({ cwd: c, settings: { env: { ANTHROPIC_API_KEY: " ", TZ: "UTC" } } })).toBeUndefined();
+    const linux = msg({ cwd: c, settings: { env: { anthropic_api_key: SECRET } } }, "linux");
+    expect(linux).toContain("sets anthropic_api_key,");
+    expect(linux).not.toContain("would bill per call");
+    expect(msg({ cwd: c, settings: { env: { anthropic_api_key: SECRET } } }, "win32")).toContain(
+      "ANTHROPIC_API_KEY (env in options.settings) is set, so this session would bill per call",
+    );
   });
 
   it("a cowork_settings.json user file is read too", () => {

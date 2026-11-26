@@ -651,10 +651,11 @@ const isBlank = (text: string): boolean => text.trim() === "";
 /**
  * The env names the check finds the child's config by: the config dir, the homes, and the three names that move
  * the Anthropic profile store. In the child's own env they are read (or, the last three, never passed on). A
- * settings `env` block that sets one is refused, set at all: CLI 2.1.331 applies such a block after it has
- * started and then reads its user settings and sign-in from the new place (measured: a user or `--settings`
- * block with `CLAUDE_CONFIG_DIR`, in any case on win32 and blank too, made the CLI use an `apiKeyHelper` from the
- * other folder's settings.json; `ANTHROPIC_CONFIG_DIR` and `APPDATA` moved the profile store).
+ * settings `env` block that sets one is refused, set at all (see judgeEnvBlock): CLI 2.1.331 applies such a block
+ * after it has started and then reads its user settings and sign-in from the new place (measured: a user or
+ * `--settings` block with `CLAUDE_CONFIG_DIR`, in any case on win32 and blank too, made the CLI use an
+ * `apiKeyHelper` from the other folder's settings.json; `ANTHROPIC_CONFIG_DIR` and `APPDATA` moved the profile
+ * store).
  */
 const PLACE_NAMES: readonly string[] = Object.freeze([
   CONFIG_DIR,
@@ -664,6 +665,49 @@ const PLACE_NAMES: readonly string[] = Object.freeze([
   "APPDATA",
   "XDG_CONFIG_HOME",
 ]);
+
+/** The names a settings `env` block is refused for with the billing text: decisions 24, 27 and 55, and 54's path. */
+const BLOCK_BILLING_NAMES: readonly string[] = Object.freeze([...PLAN_AUTH_VARS, MANAGED_PATH]);
+
+/** What one settings `env` block sets that refuses a session; see judgeEnvBlock. */
+interface BlockVerdict {
+  /** Billing names with a value that is not blank, as BLOCK_BILLING_NAMES spells them. */
+  billing: string[];
+  /** The PLACE_NAMES the block sets at all, as that list spells them. */
+  places: string[];
+  /** Every other name that is not on SAFE_ENV_NAMES and has a value that is not blank, as a refusal shows it. */
+  unlisted: string[];
+}
+
+/**
+ * Decision 60: one settings `env` block, judged name by name by the rules `options.env` follows. The CLI applies
+ * such a block to its own env after it has started, so the check can leave nothing out of it: a name that may
+ * not be set refuses the session. Each key of the block is one name, matched whole (win32 folds case, as
+ * sortName does):
+ * - a billing name, or the managed-settings path, with a value that is not blank keeps the billing refusal (60 c);
+ * - a name the check finds the child's config by (PLACE_NAMES) is refused when set at all, blank too, whether it
+ *   is on the list or not (round 6);
+ * - a name on SAFE_ENV_NAMES goes ahead;
+ * - any other name with a value that is not blank is refused (60 a). An empty key and a key that holds '=' are
+ *   never on the list (CLI 2.1.331 does not apply them; refused all the same).
+ * Blank (60 b) is a string that is empty or all white space. Every other JSON value counts as set: the CLI
+ * applies the text of a list, a number or a boolean, and may apply or skip an object or null (fail closed).
+ */
+function judgeEnvBlock(platform: NodeJS.Platform, block: Record<string, unknown>): BlockVerdict {
+  const fold = folder(platform);
+  const keys = Object.keys(block);
+  const isSet = (key: string): boolean => {
+    const value = block[key];
+    return !(typeof value === "string" && isBlank(value));
+  };
+  /** The keys that spell `name`: one on POSIX, any case of it on win32. */
+  const keysFor = (name: string): string[] => keys.filter((key) => fold(key) === fold(name));
+  const billing = BLOCK_BILLING_NAMES.filter((name) => keysFor(name).some(isSet));
+  const places = PLACE_NAMES.filter((name) => keysFor(name).length > 0);
+  const judged = new Set([...BLOCK_BILLING_NAMES, ...PLACE_NAMES].flatMap(keysFor));
+  const unlisted = keys.filter((key) => !judged.has(key) && isSet(key) && sortName(platform, key) !== "listed");
+  return { billing, places, unlisted: [...new Set(unlisted.map(shownEnvName))] };
+}
 
 /**
  * win32: true for `X:name`, a drive letter with no slash after it. Windows resolves such a path against a hidden
@@ -1154,6 +1198,9 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
  * Both checks refuse, under win32 rules, a cwd, config dir or home with a part that Windows may cut for the child
  * (cutByWindows): everything above is read under the path as written.
  * `unlisted`: decision 59 (b), from the view.
+ * `blocks`: decision 60 (a). The `env` block of every settings source read above goes through judgeEnvBlock,
+ * here and nowhere else, so the first check of every entry point and the spawn check judge it alike: its billing
+ * names go to `bill`, the names that move the config to `unread`, and its other names off SAFE_ENV_NAMES here.
  */
 function collectReasons(v: ChildView): Reasons {
   const { platform, env } = v;
@@ -1201,26 +1248,29 @@ function collectReasons(v: ChildView): Reasons {
       if (holdsProfile(dir)) bill.push(`an Anthropic profile sign-in (profile store ${dir})`);
     }
   }
+  // The `env` block of every settings source that was read (decision 60): the one place a block is judged.
   const envBlocks: string[] = [];
+  const blocks = new Map<string, string[]>();
   for (const [label, content] of found) {
     for (const key of helpersIn(content)) bill.push(`${key} (${label})`);
-    const block = content.env;
-    if (!isJsonObject(block)) continue;
-    for (const name of PLAN_AUTH_VARS) {
-      const set = Object.keys(block).some(
-        (k) => fold(k) === fold(name) && !(typeof block[k] === "string" && (block[k] as string).trim() === ""),
-      );
-      if (set) envBlocks.push(`${name} (env in ${label})`);
-    }
+    // No block, or an `env` that is no record: it can name no variable, and the CLI refuses those settings.
+    if (!isJsonObject(content.env)) continue;
+    const verdict = judgeEnvBlock(platform, content.env);
+    for (const name of verdict.billing) envBlocks.push(`${name} (env in ${label})`);
     // The CLI applies a settings env block to its own env after it has started. A block that sets a name the
     // check finds the child's config by would move that config to a place the check did not read.
-    for (const name of PLACE_NAMES) {
-      if (Object.keys(block).some((k) => fold(k) === fold(name))) {
-        unread.push(`${name} (env in ${label}: it moves where the child reads its config, after the check)`);
-      }
+    for (const name of verdict.places) {
+      unread.push(`${name} (env in ${label}: it moves where the child reads its config, after the check)`);
     }
+    if (verdict.unlisted.length === 0) continue;
+    blocks.set(label, [...new Set([...(blocks.get(label) ?? []), ...verdict.unlisted])]);
   }
-  return { bill: [...new Set([...bill, ...envBlocks])], unread: [...new Set(unread)], unlisted: v.unlisted };
+  return {
+    bill: [...new Set([...bill, ...envBlocks])],
+    unread: [...new Set(unread)],
+    unlisted: v.unlisted,
+    blocks: [...blocks],
+  };
 }
 
 /** Why a session is refused: see collectReasons. */
@@ -1228,13 +1278,16 @@ interface Reasons {
   bill: string[];
   unread: string[];
   unlisted: string[];
+  /** Decision 60 (a): per settings source (its label), the names off SAFE_ENV_NAMES that its `env` block sets. */
+  blocks: [label: string, names: string[]][];
 }
 
 /**
  * Throws PlanAuthError, unless allowApiKey is true, when the session could bill per call: a PLAN_AUTH_VARS
  * name set (non-blank) in the effective child env (see effectiveChildEnv), managed settings, a helper setting
- * or an auth `env` block in a settings source the child would load, or an option or settings file the check
- * cannot fully read (see optionsView and collectReasons). One message names every reason, never a value. Only the
+ * in a settings source the child would load, an `env` block in such a source that sets a billing name or any
+ * other name that is not on SAFE_ENV_NAMES (decision 60), or an option or settings file the check cannot fully
+ * read (see optionsView and collectReasons). One message names every reason, never a value. Only the
  * AssertPlanAuthOptions fields are read; the platform is always the host's.
  */
 export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
@@ -1287,8 +1340,9 @@ export function assertSnapshotPlanAuthOn(platform: NodeJS.Platform, snapshot: Re
 
 /** Throws one PlanAuthError that names every reason, never a value; returns when there is none. */
 function refuse(reasons: Reasons, lead = ""): void {
-  const { bill, unread, unlisted } = reasons;
-  if (bill.length === 0 && unread.length === 0 && unlisted.length === 0) return;
+  const { bill, unread, unlisted, blocks } = reasons;
+  const blockNames = blocks.reduce((count, [, names]) => count + names.length, 0);
+  if (bill.length === 0 && unread.length === 0 && unlisted.length === 0 && blockNames === 0) return;
   const parts: string[] = [];
   if (bill.length > 0) {
     parts.push(`${bill.join(" and ")} ${bill.length === 1 ? "is" : "are"} set, so this session would bill per call.`);
@@ -1302,7 +1356,16 @@ function refuse(reasons: Reasons, lead = ""): void {
       `options.env sets ${unlisted.join(" and ")}, which ${many ? "are" : "is"} not on the list of env names known to be safe for the Claude process (SAFE_ENV_NAMES), so ${many ? "they" : "it"} would be left out.`,
     );
   }
-  const one = bill.length + unread.length + unlisted.length === 1;
+  if (blockNames > 0) {
+    const many = blockNames > 1;
+    const sets = blocks.map(
+      ([label, names], i) => `${i === 0 ? "The" : "the"} env block of ${label} sets ${names.join(" and ")}`,
+    );
+    parts.push(
+      `${sets.join(", and ")}, which ${many ? "are" : "is"} not on the list of env names known to be safe for the Claude process (SAFE_ENV_NAMES), and that process would apply ${many ? "them" : "it"}.`,
+    );
+  }
+  const one = bill.length + unread.length + unlisted.length + blockNames === 1;
   throw new PlanAuthError(
     `${lead}${parts.join(" ")} Unset ${one ? "it" : "them"} to use your Claude plan, or pass --allow-api-key.`,
   );

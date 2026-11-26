@@ -546,6 +546,7 @@ Rows 1-38 stand, with these changes (new text in bold):
 | `tests/unit/session/plan-guard-t21-r7.test.ts` (new) | TDD unit tests for decision 60 on the settings sources, both checks |
 | `tests/unit/session/plan-guard-t21-r7-config.test.ts` (new) | TDD unit tests for the config files' `env` block (proposed 60 g) |
 | `tests/unit/session/plan-guard-t21-r6.test.ts` | Two round 6 assertions that pinned the rule decision 60 replaces ("other names in an env block still go ahead"; a lower-case place name "goes ahead" under linux rules) now state the new rule |
+| `tests/unit/session/plan-guard-t21-r2.test.ts` | One round 2 assertion of the same kind (`FOO` in a block and a lower-case billing name under linux rules "proceed"), found when the fix ran against the older unit tests: aligned in the fix commit |
 
 No change to `spawn-guard.ts`, `sdk-driver.ts`, `index.ts` or `SAFE_ENV_NAMES`.
 
