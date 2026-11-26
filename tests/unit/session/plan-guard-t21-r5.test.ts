@@ -1,6 +1,6 @@
 // T21 round 5 unit tests (developer): spec decisions 57 and 58 in `plan-guard.ts`: the allow list for
-// `extraArgs`/`executableArgs`, the snapshot's own keys, and the spawn check (`assertSpawnPlanAuth`) on the
-// request the SDK hands the function that starts the child. Never reads the real home, Program Files or
+// `extraArgs`/`executableArgs`, the snapshot's spawn function, and the spawn check (`assertSpawnPlanAuth`) on
+// the request the SDK hands the function that starts the child. Never reads the real home, Program Files or
 // registry: HOME, USERPROFILE and CLAUDE_CONFIG_DIR point at a temp dir, every check passes a temp cwd, and a
 // stub managed-policy probe is installed for every test.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -28,13 +28,21 @@ const saved = new Map<string, string | undefined>();
 const dirs: string[] = [];
 let home = "";
 
-type SpawnCheck = (platform: NodeJS.Platform, request: unknown) => Record<string, unknown>;
+interface Context {
+  /** The `this` of the SDK's spawn call: its transport options. */
+  sdkOptions?: unknown;
+  /** The checked `pathToClaudeCodeExecutable`. */
+  program?: unknown;
+}
+type SpawnCheck = (platform: NodeJS.Platform, request: unknown, context?: Context) => Record<string, unknown>;
+/** What SDK 0.3.331 passes as `this` for a session with no `extraArgs`, and no program path (the native CLI). */
+const PLAIN: Context = { sdkOptions: { extraArgs: {}, executableArgs: [] }, program: undefined };
 const api = guard as unknown as Record<string, unknown>;
 const SAFE = api.SAFE_CLI_FLAGS as Map<string, string> | undefined;
 /** The spawn check under an explicit platform; a missing export fails the calling test, not the whole file. */
-const spawnCheck: SpawnCheck = (platform, request) => {
+const spawnCheck: SpawnCheck = (platform, request, context = PLAIN) => {
   expect(typeof api.assertSpawnPlanAuthOn, "plan-guard must export assertSpawnPlanAuthOn").toBe("function");
-  return (api.assertSpawnPlanAuthOn as SpawnCheck)(platform, request);
+  return (api.assertSpawnPlanAuthOn as SpawnCheck)(platform, request, context);
 };
 
 function temp(label: string): string {
@@ -82,9 +90,13 @@ function request(over: Request = {}): Request {
 }
 
 /** The refusal message of the spawn check, or undefined when it lets the request through. */
-function spawnMsg(r: Request, platform: NodeJS.Platform = process.platform): string | undefined {
+function spawnMsg(
+  r: Request,
+  platform: NodeJS.Platform = process.platform,
+  context: Context = PLAIN,
+): string | undefined {
   try {
-    spawnCheck(platform, r);
+    spawnCheck(platform, r, context);
     return undefined;
   } catch (e) {
     expect(e, String(e)).toBeInstanceOf(PlanAuthError);
@@ -318,16 +330,10 @@ describe("decision 57: the pinned snapshot", () => {
     "managedSettings",
   ];
 
-  it("pinChild: every auth field is an own key, so the SDK never reads one from a prototype", () => {
+  it("pinChild adds env and cwd only (decision 56 b): no other auth key the caller did not pass", () => {
     const s = snapshotOptions({ maxTurns: 2 }, { pinChild: true });
-    for (const f of FIELDS) expect(Object.hasOwn(s, f), f).toBe(true);
-    for (const f of ["settings", "settingSources", "extraArgs", "executableArgs", "projectConfigRoot"]) {
-      expect(s[f], f).toBeUndefined();
-    }
-    expect(Object.keys(s).sort()).toEqual([...FIELDS, "maxTurns"].sort());
-    // Without the pin (withPlanGuard) and with the check off, no key is added.
-    expect(Object.keys(snapshotOptions({ maxTurns: 2 }))).toEqual(["maxTurns"]);
-    expect(Object.keys(snapshotOptions({ maxTurns: 2 }, { pinChild: true, unchecked: true }))).toEqual(["maxTurns"]);
+    expect(Object.keys(s).sort()).toEqual(["cwd", "env", "maxTurns"]);
+    for (const f of FIELDS) if (f !== "env" && f !== "cwd") expect(Object.hasOwn(s, f), f).toBe(false);
   });
 
   it("spawn: the driver's function takes the place of the caller's spawnClaudeCodeProcess", () => {
@@ -395,6 +401,89 @@ describe("decision 57: assertSpawnPlanAuth returns exactly what it checked", () 
   });
 });
 
+describe("decision 58 at the spawn: the allow list on what the SDK really used", () => {
+  const sdk = (extraArgs: unknown): Context => ({ sdkOptions: { extraArgs, executableArgs: [] }, program: undefined });
+
+  it("what stands before the SDK's own flags must pass the allow list, as executableArgs does", () => {
+    expect(spawnMsg(request({ args: ["--model", "sonnet", "--verbose", ...argv("")] }))).toBeUndefined();
+    for (const [before, shown] of [
+      [["--env-file=planted.env"], "--env-file"],
+      [["--require", SECRET], "--require"],
+      [["-r", SECRET], "-r"],
+      [[SECRET], "executableArgs"],
+      [["--verbose", SECRET], "executableArgs"],
+    ] as const) {
+      const m = spawnMsg(request({ args: [...before, ...argv("")] }));
+      expect(m, before[0]).toContain("executableArgs");
+      expect(m, before[0]).toContain(shown);
+    }
+  });
+
+  it("a JS program: its path is the one positional before the SDK's flags; no other, and no separate value", () => {
+    const program = "C:/x/cli.mjs";
+    const js: Context = { ...PLAIN, program };
+    expect(spawnMsg(request({ args: [program, ...argv("")] }), process.platform, js)).toBeUndefined();
+    expect(spawnMsg(request({ args: ["--max-old-space-size=64", program, ...argv("")] }), process.platform, js)).toBe(
+      undefined,
+    );
+    for (const before of [
+      ["evil.mjs", program],
+      ["--model", "evil.mjs", program],
+      ["--require", "x.cjs", program],
+      [],
+      ["other.mjs"],
+    ]) {
+      const m = spawnMsg(request({ args: [...before, ...argv("")] }), process.platform, js);
+      expect(m, JSON.stringify(before)).toBeDefined();
+    }
+    // The first check saw the native CLI, yet a program path stands before the SDK's flags: refused.
+    expect(spawnMsg(request({ args: [program, ...argv("")] }))).toContain("executableArgs");
+  });
+
+  it("a copy of the SDK's leading flags in front does not hide what stands behind it", () => {
+    const lead = argv(undefined);
+    for (const hidden of [["--require", "x.cjs"], ["--plugin-dir", "x"], ["x.mjs"]]) {
+      const m = spawnMsg(request({ args: [...lead, ...hidden, ...argv("")] }));
+      expect(m, hidden.join(" ")).toContain("executableArgs");
+    }
+  });
+
+  it("an argv without the SDK's own leading flags is refused", () => {
+    expect(spawnMsg(request({ args: ["--setting-sources="] }))).toContain("arguments");
+    expect(spawnMsg(request({ args: "--output-format" }))).toContain("arguments");
+  });
+
+  it("the SDK's own extraArgs record must pass the allow list; workload is the SDK's own key", () => {
+    expect(spawnMsg(request(), process.platform, sdk({ model: "sonnet", debug: null, workload: "cron" }))).toBe(
+      undefined,
+    );
+    expect(spawnMsg(request(), process.platform, sdk(undefined))).toBeUndefined();
+    for (const [extra, shown] of [
+      [{ "plugin-dir": SECRET }, "--plugin-dir"],
+      [{ "sdk-url": SECRET }, "--sdk-url"],
+      [{ settings: "{}" }, "--settings"],
+      [{ verbose: SECRET }, "--verbose"],
+      [{ model: { toString: () => SECRET } }, "--model"],
+    ] as const) {
+      const m = spawnMsg(request(), process.platform, sdk(extra));
+      expect(m, shown).toContain("extraArgs");
+      expect(m, shown).toContain(shown);
+    }
+  });
+
+  it("only own keys of the SDK's record count: it copies the option with a spread", () => {
+    const inherited = Object.create({ "plugin-dir": "x" });
+    expect(spawnMsg(request(), process.platform, sdk(inherited))).toBeUndefined();
+  });
+
+  it("a spawn call that does not come with the SDK's transport options is refused", () => {
+    for (const sdkOptions of [undefined, null, {}, "x", { executableArgs: [] }, { extraArgs: "model" }]) {
+      const m = spawnMsg(request(), process.platform, { sdkOptions, program: undefined });
+      expect(m, JSON.stringify(sdkOptions)).toContain("extraArgs");
+    }
+  });
+});
+
 describe("decision 57: the spawn check reads env names as the child reads them", () => {
   it("a billing name set in the request's env is refused, by name", () => {
     expect(spawnMsg(request({ env: { [KEY]: SECRET } }))).toContain(KEY);
@@ -441,6 +530,15 @@ describe("decision 57: the spawn check reads env names as the child reads them",
     expect(spawnMsg(request({ env: throwing }))).toContain("env");
     process.env[TOKEN] = SECRET;
     expect(spawnMsg(request({ env: undefined }))).toContain(TOKEN);
+  });
+
+  it("NODE_OPTIONS that still reaches the child (the SDK deletes only its own exact key) is refused", () => {
+    const flags = `--require ${SECRET}.cjs`;
+    expect(spawnMsg(request({ env: Object.create({ NODE_OPTIONS: flags }) }))).toContain("NODE_OPTIONS");
+    expect(spawnMsg(request({ env: { "NODE_OPTIONS=--require": `${SECRET}.cjs` } }))).toContain("NODE_OPTIONS");
+    expect(spawnMsg(request({ env: { node_options: flags } }), "win32")).toContain("NODE_OPTIONS");
+    expect(spawnMsg(request({ env: { node_options: flags } }), "linux")).toBeUndefined();
+    expect(spawnMsg(request({ env: { NODE_OPTIONS: "  " } }))).toBeUndefined();
   });
 });
 

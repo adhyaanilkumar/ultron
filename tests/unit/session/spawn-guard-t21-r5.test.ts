@@ -20,7 +20,7 @@ const KEY = "ANTHROPIC_API_KEY";
 const SECRET = "t21-r5-spawn-secret-value";
 const HELPER = "t21-r5-spawn-helper.sh";
 const TOUCHED = ["HOME", "USERPROFILE", "CLAUDE_CONFIG_DIR", KEY, "DEBUG_CLAUDE_AGENT_SDK"];
-const PLANTED = ["extraArgs", "executableArgs", "projectConfigRoot", "toJSON", KEY];
+const PLANTED = ["extraArgs", "executableArgs", "projectConfigRoot", "toJSON", KEY, "NODE_OPTIONS"];
 const NONE: ManagedPolicyProbe = { files: () => [], registryKeyExists: () => false };
 const proto = Object.prototype as Record<string, unknown>;
 const saved = new Map<string, string | undefined>();
@@ -187,12 +187,13 @@ describe("round 5: SdkDriver gives query() its own spawnClaudeCodeProcess", () =
     expect(got.signal).toBeInstanceOf(AbortSignal);
   });
 
-  it("no caller spawn: query() still gets a function, and every auth field as an own key", async () => {
+  it("no caller spawn: query() still gets a function, and no auth key the caller did not pass", async () => {
     const hostSpawn = vi.fn(() => fakeChild());
     const r = await runDriver({ hostSpawn });
     expect(typeof r.passed?.spawnClaudeCodeProcess).toBe("function");
-    for (const f of ["env", "settings", "settingSources", "cwd", "extraArgs", "executableArgs", "projectConfigRoot"]) {
-      expect(Object.hasOwn(r.passed ?? {}, f), f).toBe(true);
+    expect(hostSpawn).toHaveBeenCalledTimes(1);
+    for (const f of ["settings", "extraArgs", "executableArgs", "projectConfigRoot", "managedSettings"]) {
+      expect(Object.hasOwn(r.passed ?? {}, f), f).toBe(false);
     }
   });
 
@@ -222,6 +223,55 @@ describe("round 5: SdkDriver gives query() its own spawnClaudeCodeProcess", () =
     expect(refused).toBeInstanceOf(PlanAuthError);
     expect(q).not.toHaveBeenCalled();
   });
+
+  it("a refused start is the run's error whatever query() makes of the throw: swallowed, or another error", async () => {
+    const SDK_ARGS = ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"];
+    const result = { type: "result", subtype: "success", session_id: "s", total_cost_usd: 0, num_turns: 1 };
+    for (const after of ["a success result", "another error"] as const) {
+      const close = vi.fn();
+      const mine = vi.fn();
+      // A query() that calls the spawn function as the SDK does, swallows its throw, and carries on.
+      const q = (a: { options: Record<string, unknown> }) => {
+        const start = a.options.spawnClaudeCodeProcess as (this: unknown, request: unknown) => unknown;
+        try {
+          start.call(
+            { extraArgs: {}, executableArgs: [] },
+            { command: "claude", args: [...SDK_ARGS, "--setting-sources="], cwd: temp("cwd"), env: { [KEY]: SECRET } },
+          );
+        } catch {
+          // swallowed
+        }
+        const stream = (async function* () {
+          if (after === "another error") throw new Error("the SDK's own error");
+          yield result;
+        })();
+        return Object.assign(stream, { close });
+      };
+      const e = await settle(
+        new SdkDriver({ query: q as never }).run(req({ ...base(), spawnClaudeCodeProcess: mine })),
+      );
+      expect(e, after).toBeInstanceOf(PlanAuthError);
+      expect((e as Error).message).toContain(KEY);
+      expect(close, "the refused query is closed, so the SDK runs its cleanup").toHaveBeenCalledTimes(1);
+      expect(mine).not.toHaveBeenCalled();
+    }
+  });
+
+  it("an error of the SDK's own, with no refused start, stays that error; no close", async () => {
+    const close = vi.fn();
+    const q = () =>
+      Object.assign(
+        (async function* () {
+          yield { type: "system" };
+          throw new Error("the SDK's own error");
+        })(),
+        { close },
+      );
+    const e = await settle(new SdkDriver({ query: q as never }).run(req(base())));
+    expect(e).not.toBeInstanceOf(PlanAuthError);
+    expect(String((e as Error).message)).toContain("the SDK's own error");
+    expect(close).not.toHaveBeenCalled();
+  });
 });
 
 describe("round 5: the spawn check runs on what the SDK built inside query()", () => {
@@ -241,27 +291,77 @@ describe("round 5: the spawn check runs on what the SDK built inside query()", (
     expect(mine).not.toHaveBeenCalled();
   });
 
-  it("auth fields planted on Object.prototype inside query() never reach the child's argv (own keys)", async () => {
+  it("extraArgs and executableArgs planted on Object.prototype inside query(): the SDK reads them, the spawn check refuses them", async () => {
+    for (const [plant, names] of [
+      [
+        () => {
+          proto.extraArgs = { settings: JSON.stringify({ apiKeyHelper: HELPER }) };
+          proto.executableArgs = ["--env-file=planted.env"];
+          proto.projectConfigRoot = "C:/planted";
+        },
+        ["extraArgs", "executableArgs", "--env-file", "--project-config-root", "apiKeyHelper"],
+      ],
+      [
+        () => {
+          proto.extraArgs = { "plugin-dir": "C:/planted" };
+        },
+        ["extraArgs", "--plugin-dir"],
+      ],
+      [
+        () => {
+          proto.executableArgs = ["planted.mjs"];
+        },
+        ["executableArgs"],
+      ],
+    ] as const) {
+      const seen: SpawnRequest[] = [];
+      const mine = callerSpawn(seen, unplant);
+      const r = await runDriver({ spawnClaudeCodeProcess: mine, systemPrompt: inQuery(plant) });
+      unplant();
+      expect(r.error, names.join(" ")).toBeInstanceOf(PlanAuthError);
+      for (const name of names) expect((r.error as Error).message).toContain(name);
+      expect((r.error as Error).message).not.toContain("C:/planted");
+      expect(mine).not.toHaveBeenCalled();
+    }
+  });
+
+  it("NODE_OPTIONS: the SDK drops the caller's own; one planted on Object.prototype inside query() is refused", async () => {
     const seen: SpawnRequest[] = [];
     const mine = callerSpawn(seen, unplant);
-    const r = await runDriver({
+    const own = await runDriver({
+      spawnClaudeCodeProcess: mine,
+      env: { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, NODE_OPTIONS: "--no-warnings" },
+    });
+    expect(own.error).not.toBeInstanceOf(PlanAuthError);
+    expect(Object.keys(seen[0]?.env ?? {})).not.toContain("NODE_OPTIONS");
+    const planted = await runDriver({
       spawnClaudeCodeProcess: mine,
       systemPrompt: inQuery(() => {
-        proto.extraArgs = { settings: JSON.stringify({ apiKeyHelper: HELPER }) };
-        proto.executableArgs = ["--env-file=planted.env"];
-        proto.projectConfigRoot = "C:/planted";
+        proto.NODE_OPTIONS = "--require planted.cjs";
       }),
     });
     unplant();
-    if (r.error instanceof PlanAuthError) {
-      expect(mine).not.toHaveBeenCalled();
-      return;
-    }
+    expect(planted.error).toBeInstanceOf(PlanAuthError);
+    expect((planted.error as Error).message).toContain("NODE_OPTIONS");
     expect(mine).toHaveBeenCalledTimes(1);
-    const args = (seen[0] as SpawnRequest).args.join(" ");
-    for (const planted of ["--env-file", "--project-config-root", "--settings", HELPER]) {
-      expect(args, planted).not.toContain(planted);
-    }
+  });
+
+  it("a JS program: a script planted before its path inside query() is refused, the program never starts", async () => {
+    const hostSpawn = vi.fn(() => fakeChild());
+    const program = put(join(temp("cli"), "cli.mjs"), "");
+    const r = await runDriver({
+      hostSpawn,
+      pathToClaudeCodeExecutable: program,
+      systemPrompt: inQuery(() => {
+        proto.executableArgs = ["planted.mjs"];
+      }),
+    });
+    unplant();
+    expect(r.error).toBeInstanceOf(PlanAuthError);
+    expect(hostSpawn).not.toHaveBeenCalled();
+    const clean = await runDriver({ hostSpawn, pathToClaudeCodeExecutable: program });
+    expect(clean.error).not.toBeInstanceOf(PlanAuthError);
+    expect(hostSpawn).toHaveBeenCalledTimes(1);
   });
 
   it("Object.prototype.toJSON planted inside query() rewrites the --settings the SDK builds: read from the argv, refused", async () => {
@@ -445,5 +545,24 @@ describe("round 5: with no caller spawn the wrapper does what the SDK's own spaw
     for (let i = 0; i < 60 && !(existsSync(out) && seen()); i++) await new Promise((res) => setTimeout(res, 50));
     expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ foo: "1", key: null });
     expect(chunks.join("")).toContain("t21-r5-stderr-line");
+  }, 15_000);
+
+  it("a real child that fails: the run ends with the SDK's exit error and the exit code, after its stderr was read", async () => {
+    const program = put(
+      join(temp("cli"), "failing-cli.mjs"),
+      'process.stderr.write("t21-r5-last-words\\n");\nprocess.exit(3);\n',
+    );
+    const chunks: string[] = [];
+    const r = await runDriver({
+      pathToClaudeCodeExecutable: program,
+      stderr: (text: string) => {
+        chunks.push(text);
+      },
+    });
+    expect(r.error).toBeInstanceOf(Error);
+    expect(r.error).not.toBeInstanceOf(PlanAuthError);
+    expect(String((r.error as Error).message)).toContain("exited with code 3");
+    // "exit" is reported only once stderr has been read to the end, as the SDK's own spawn does.
+    expect(chunks.join("")).toContain("t21-r5-last-words");
   }, 15_000);
 });

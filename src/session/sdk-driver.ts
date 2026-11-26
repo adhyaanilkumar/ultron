@@ -1,9 +1,11 @@
 // SdkDriver: wraps the Claude Agent SDK `query()`. The options are read once into an inert, frozen snapshot
-// built here, with the child's env and cwd pinned (decision 55 e, round 4); the Max-plan guard checks that snapshot and
-// `query()` gets that same object, in one synchronous step.
+// built here, with the child's env and cwd pinned (decision 55 e, round 4); the Max-plan guard checks that
+// snapshot and `query()` gets that same object, in one synchronous step. The snapshot also carries the driver's
+// own `spawnClaudeCodeProcess` (decision 57): the guard checks again what the SDK built, where the child starts.
 import type { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { prepareFailClosedHooks } from "./hooks.js";
 import { assertSnapshotPlanAuth, readOptionsOnce, snapshotOptions } from "./plan-guard.js";
+import { guardSpawn } from "./spawn-guard.js";
 import {
   type AgentDriver,
   type DriverEvent,
@@ -42,28 +44,65 @@ export class SdkDriver implements AgentDriver {
     } catch (error) {
       hookError = { error };
     }
-    const options = snapshotOptions(top, { pinChild: true, unchecked: this.allowApiKey });
+    // Decision 57: with the check on, query() always gets the driver's own spawn function, which wraps the
+    // caller's (read once, above). With allowApiKey both checks are off and query() gets the caller's options.
+    const guard = this.allowApiKey ? undefined : guardSpawn(top);
+    const options = snapshotOptions(top, {
+      pinChild: true,
+      unchecked: this.allowApiKey,
+      ...(guard ? { spawn: guard.spawn } : {}),
+    });
     if (!this.allowApiKey) assertSnapshotPlanAuth(options);
     if (hookError) throw hookError.error;
+    const callerSpawn = top.spawnClaudeCodeProcess;
+    if (guard && callerSpawn && typeof callerSpawn !== "function") {
+      throw new TypeError("SdkDriver: options.spawnClaudeCodeProcess is not a function");
+    }
     let last: Record<string, unknown> | undefined;
     let limited = false;
-    const stream = query({ prompt, options: options as Parameters<QueryFn>[0]["options"] });
-    for await (const msg of stream as AsyncIterable<unknown>) {
-      if (typeof msg !== "object" || msg === null) continue;
-      const m = msg as Record<string, unknown>;
-      if (m.type === "result") {
-        last = m;
-        continue;
+    let stream: unknown;
+    try {
+      stream = query({ prompt, options: options as Parameters<QueryFn>[0]["options"] });
+      for await (const msg of stream as AsyncIterable<unknown>) {
+        if (typeof msg !== "object" || msg === null) continue;
+        const m = msg as Record<string, unknown>;
+        if (m.type === "result") {
+          last = m;
+          continue;
+        }
+        const status = rateLimitStatus(m);
+        if (status !== undefined) limited = status === "rejected"; // a later allowed event lifts it (round 3)
+        // T10 round 2: every other message is progress, so the session manager's stall watchdog sees activity.
+        yield { type: "progress", sdkType: typeof m.type === "string" ? m.type : "unknown" };
       }
-      const status = rateLimitStatus(m);
-      if (status !== undefined) limited = status === "rejected"; // a later allowed event lifts it (round 3)
-      // T10 round 2: every other message is progress, so the session manager's stall watchdog sees activity.
-      yield { type: "progress", sdkType: typeof m.type === "string" ? m.type : "unknown" };
+    } catch (error) {
+      // A start the spawn check refused: the caller gets that PlanAuthError, whatever the SDK made of the throw.
+      const refusal = guard?.refusal();
+      if (refusal === undefined) throw error;
+      closeQuery(stream);
+      throw refusal;
+    }
+    const refusal = guard?.refusal();
+    if (refusal !== undefined) {
+      closeQuery(stream);
+      throw refusal;
     }
     if (!last) throw new Error(`SdkDriver: query() for "${key}" ended without a result message`);
     const result = mapResult(last);
     if (limited && result.subtype !== "success") result.usageLimit = true;
     yield { type: "result", result };
+  }
+}
+
+/**
+ * Closes a query whose child was refused, so the SDK runs its cleanup (on a sessionStore resume it deletes its
+ * `claude-resume-*` copy of the config dir). A stream with no `close` (a test stub) is left alone.
+ */
+function closeQuery(stream: unknown): void {
+  try {
+    (stream as { close?: () => void } | undefined)?.close?.();
+  } catch {
+    // already closed
   }
 }
 

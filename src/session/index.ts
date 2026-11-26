@@ -22,6 +22,7 @@ export {
   assertPlanAuth,
   PlanAuthError,
   type PlanGuardOptions,
+  SAFE_CLI_FLAGS,
   withPlanGuard,
 } from "./plan-guard.js";
 export { mapResult, type QueryFn, SdkDriver, type SdkDriverOptions } from "./sdk-driver.js";
