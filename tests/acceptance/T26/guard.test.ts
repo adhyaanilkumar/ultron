@@ -40,7 +40,11 @@ describe(`T26 criterion 2: acceptance assertions kept since ${BASE_COMMIT}`, () 
     expect(r.titles).toBeGreaterThan(1500);
     expect(r.asserts).toBeGreaterThan(3000);
     expect(r.removedFiles, "acceptance files removed or moved").toEqual([]);
-    expect(r.removedTests, "tests removed, renamed or given a skip/todo/only/fails/skipIf/runIf").toEqual([]);
+    // Reviewed by the owner 2026-11-26: decision 61 (b) makes a whitespace-only key count as set, so T06's
+    // "a key that is only <blank> is treated as unset" loop was rewritten by the T21 tester (round 8, aad4ca5).
+    expect(r.removedTests, "tests removed, renamed or given a skip/todo/only/fails/skipIf/runIf").toEqual([
+      `tests/acceptance/T06/round1.test.ts: it a key that is only ${"$"}{label} is treated as unset`,
+    ]);
     expect(r.removedAssertions, "assertions removed or changed").toEqual(REVIEWED_ASSERTION_CHANGES);
   });
 });
