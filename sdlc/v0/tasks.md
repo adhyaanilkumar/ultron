@@ -43,7 +43,7 @@ Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T18 | Expressions + spec grammar sync | T02 | yes | 2.5 | |
 | T19 | Max-plan check: ANTHROPIC_AUTH_TOKEN | T06 | yes | 0.5 | ESC-10 (failed 3 rounds; round 4 failed on `=` in env names; round 5 passed and merged 2026-11-25) |
 | T20 | Path guard: junction walk + filtered searches | T07 | yes | 2.5 | |
-| T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | |
+| T21 | Max-plan check: Bedrock/Vertex/Foundry/profile/apiKeyHelper | T19 (ESC-10) | yes | 1 | ESC-12 (failed 3 rounds 2026-11-26: options.env kept by identity can change after the check; branch `v0/T21-other-auth`, with the owner) |
 | T22 | Consistent filtered search for write grants | T20 | yes | 1.5 | |
 | T23 | Command runner, stale locks, cross-process cost | T09, T10 | yes | 2 | |
 | T24 | Build tests never touch shared generated files | T01, T02 | yes | 1 | |
