@@ -74,7 +74,7 @@ describe("T14 HumanGate: approve and reject come back as a Decision (spec 4, 6.2
     });
   });
 
-  it("`ask` is optional (sdlc.ult calls `await approval(out, by: by)` with no ask)", async () => {
+  it("`ask` is optional (sdlc.vis calls `await approval(out, by: by)` with no ask)", async () => {
     const { w, gate, subject } = await setup(scripted("approve\n\n"));
     expect(await w.approve(gate, { subject })).toEqual({ verdict: "approve", comment: "" });
     expect(w.out.text()).toContain("public/spec.md");

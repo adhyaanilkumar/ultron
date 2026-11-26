@@ -57,7 +57,7 @@ describe("T11 helpers proof: sources", () => {
     expect(b.enums.Verdict).toEqual(["approve", "changes", "reject", "sendBack"]);
   });
 
-  it("hello.ult and reviewers.ult (with the std stub and LenientCritic) compile", () => {
+  it("hello.vis and reviewers.vis (with the std stub and LenientCritic) compile", () => {
     const h = build(helloSource(), { pkg: "examples" });
     expect(h.program.name).toBe("Hello");
     const r = build(reviewersSource(LENIENT), { pkg: "examples" });

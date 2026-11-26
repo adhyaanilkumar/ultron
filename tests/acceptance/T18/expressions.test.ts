@@ -344,7 +344,7 @@ function specGrammarBlock(): string {
   return m?.[1] ?? "";
 }
 
-describe("T18 spec §3.2 grammar matches ultron.langium", () => {
+describe("T18 spec §3.2 grammar matches vision.langium", () => {
   const grammar = readFileSync(join(root, "src", "language", "ultron.langium"), "utf8");
   const real = ruleNames(grammar);
 
@@ -353,12 +353,12 @@ describe("T18 spec §3.2 grammar matches ultron.langium", () => {
     expect(real.has("Expr")).toBe(true);
     expect(real.size).toBeGreaterThan(40);
   });
-  it("every rule in ultron.langium is defined in the spec block", () => {
+  it("every rule in vision.langium is defined in the spec block", () => {
     const spec = ruleNames(specGrammarBlock());
     const missing = [...real].filter((r) => !spec.has(r));
     expect(missing, `missing from spec §3.2: ${missing.join(", ")}`).toEqual([]);
   });
-  it("the spec block defines no rule that ultron.langium lacks", () => {
+  it("the spec block defines no rule that vision.langium lacks", () => {
     const spec = ruleNames(specGrammarBlock());
     const stale = [...spec].filter((r) => !real.has(r));
     expect(stale, `stale in spec §3.2: ${stale.join(", ")}`).toEqual([]);

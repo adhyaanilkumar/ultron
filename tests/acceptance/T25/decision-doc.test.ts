@@ -43,7 +43,7 @@ async function gateFile(answers: string): Promise<{ path: string; text: string; 
   return { path, text: readFileSync(path, "utf8"), dir: gate.dir, decision };
 }
 
-describe("T25 doc DecisionDoc in std/core.ult (decision 35)", () => {
+describe("T25 doc DecisionDoc in std/core.vis (decision 35)", () => {
   it("is a closed doc schema: verdict (Verdict), optional to (text), comment (text)", () => {
     const d = decisionDoc();
     expect(d.type).toBe("object");

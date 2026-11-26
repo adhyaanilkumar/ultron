@@ -144,7 +144,7 @@ describe("T09 state templates", () => {
     expect(existsSync(at("private/findings.md"))).toBe(false);
   });
 
-  it("reviewers.ult: StyleCritic gets protected/findings.md from Critic", async () => {
+  it("reviewers.vis: StyleCritic gets protected/findings.md from Critic", async () => {
     const root = tempRoot();
     const ref = await api.newObject({
       root,
@@ -221,7 +221,7 @@ describe("T09 constructor prompt through SessionRunner", () => {
 });
 
 describe("T09 abstract classes are refused at runtime (defence in depth)", () => {
-  it("new on reviewers.ult Critic and on SOURCE Base is refused and writes nothing", async () => {
+  it("new on reviewers.vis Critic and on SOURCE Base is refused and writes nothing", async () => {
     for (const name of ["Critic", "Base"]) {
       const root = tempRoot();
       const runner = new FakeRunner();

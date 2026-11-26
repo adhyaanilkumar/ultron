@@ -41,7 +41,7 @@ async function human(
 
 const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms));
 
-describe("GAP (REAL): concurrent HumanGate calls on one stdin (sdlc.ult gates inside `parallel for`)", () => {
+describe("GAP (REAL): concurrent HumanGate calls on one stdin (sdlc.vis gates inside `parallel for`)", () => {
   // spec 3.6: `gated(stage: dev, out: dev.planWork(), by: owner)` runs inside `parallel for t in wave.tasks
   // (max: 3)`, so two HumanGate questions can be open at once on the one terminal. Each must get its own
   // whole answer (verdict + comment), in question order, and neither may hang.
@@ -144,13 +144,13 @@ describe("PROBE: Decision doc writes stay in the gate's own folder", () => {
   });
 });
 
-describe("PROBE: ErrorKind parity and core.ult with the examples", () => {
+describe("PROBE: ErrorKind parity and core.vis with the examples", () => {
   it("ErrorKind equals T15's ERROR_KINDS (which T10's session errors use)", () => {
     const values = compileOk(readCore()).schemas.types.ErrorKind?.enum;
     expect(values).toEqual([...ERROR_KINDS]);
   });
 
-  it("core.ult + hello.ult and core.ult + reviewers.ult compile with zero errors", () => {
+  it("core.vis + hello.vis and core.vis + reviewers.vis compile with zero errors", () => {
     for (const ex of ["hello.ult", "reviewers.ult"]) {
       compileOk(`${readCore()}\n${readFileSync(join(REPO, "examples", ex), "utf8")}`);
     }

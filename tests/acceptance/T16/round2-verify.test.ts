@@ -59,7 +59,7 @@ const RETURN_RED = `program P() {
 
 describe("r2: imports resolve relative to the importing file", () => {
   it(
-    "nested: main -> a/lib.ult -> ../b/types.ult; the imported enum value is usable",
+    "nested: main -> a/lib.vis -> ../b/types.vis; the imported enum value is usable",
     async () => {
       const proj = project();
       proj.write("b/types.ult", "enum Color { red, blue }\n");
@@ -95,7 +95,7 @@ describe("r2: imports resolve relative to the importing file", () => {
     async () => {
       const proj = project();
       proj.write("Lib Dir/types.ult", "enum Color { red, blue }\n");
-      const file = proj.write("main.ult", `import "Lib Dir/types.ult"\nimport "lib dir/TYPES.VIS"\n${RETURN_RED}`);
+      const file = proj.write("main.ult", `import "Lib Dir/types.ult"\nimport "lib dir/TYPES.ULT"\n${RETURN_RED}`);
       const r = await main(["check", file]);
       expect(r.code, shown(r)).toBe(0);
     },

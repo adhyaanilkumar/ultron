@@ -82,7 +82,7 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     });
   }
 
-  it("hello.ult has the declarations in order, with the prompt body and {{path}} kept", async () => {
+  it("hello.vis has the declarations in order, with the prompt body and {{path}} kept", async () => {
     const { ast } = (await parse(join(root, "examples/hello.ult"))) as { ast: Node };
     expect((ast.decls as Node[]).map((d) => d.$type)).toEqual(["Enum", "TypeDecl", "Agent", "Program"]);
     expect(named(ast, "Enum", "Tone").values).toEqual(["plain", "formal"]);
@@ -96,7 +96,7 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     expect(state?.name).toBe("notes");
   });
 
-  it("reviewers.ult: abstract agent, extends, implements, named constructor, override, ensures", async () => {
+  it("reviewers.vis: abstract agent, extends, implements, named constructor, override, ensures", async () => {
     const { ast } = (await parse(join(root, "examples/reviewers.ult"))) as { ast: Node };
     expect(named(ast, "Agent", "Critic").abstract).toBe(true);
     expect(named(ast, "Agent", "StyleCritic").abstract).toBeFalsy();
@@ -118,7 +118,7 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     expect(ofType(ast, "Raise")).toHaveLength(1);
   });
 
-  it("sdlc.ult: import, binds, fn, parallel for with max, try/escalate, exec", async () => {
+  it("sdlc.vis: import, binds, fn, parallel for with max, try/escalate, exec", async () => {
     const { ast } = (await parse(join(root, "examples/sdlc/sdlc.ult"))) as { ast: Node };
     expect((ast.imports as Node[]).map((i) => i.path)).toEqual(["std/sdlc.ult"]);
     const prog = named(ast, "Program", "Sdlc");
@@ -143,7 +143,7 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
     expect(ofType(ast, "Agent")).toHaveLength(6);
   });
 
-  it("every std/*.ult that exists parses with no diagnostics (spec 6.2)", async () => {
+  it("every std/*.vis that exists parses with no diagnostics (spec 6.2)", async () => {
     let files: string[] = [];
     try {
       files = readdirSync(join(root, "std")).filter((f) => f.endsWith(".ult"));
@@ -157,7 +157,7 @@ describe("T02 criterion 1: the spec examples parse with zero diagnostics", () =>
   });
 });
 
-describe("T02 criterion 2: each tests/fixtures/bad/syntax-*.ult gives its expected diagnostic and line", () => {
+describe("T02 criterion 2: each tests/fixtures/bad/syntax-*.vis gives its expected diagnostic and line", () => {
   const bad = readdirSync(badDir).filter((f) => /^syntax-.*\.ult$/.test(f));
 
   it("there are at least 8 syntax fixtures", () => {

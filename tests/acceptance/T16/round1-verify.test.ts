@@ -148,7 +148,7 @@ describe("r1: GatePaused anywhere in the cause chain exits 75; a cyclic chain do
 
 describe("r1: deps.check sees the user's own module and lines", () => {
   it(
-    "the module has the user's decls and none of std/core.ult; a checker line N prints as line N of the file",
+    "the module has the user's decls and none of std/core.vis; a checker line N prints as line N of the file",
     async () => {
       const proj = project();
       const file = proj.write("hello.ult", helloSource());
@@ -208,7 +208,7 @@ describe("r1: the default resume is T12's (since T17)", () => {
 
 describe("r1: the project root is the cwd", () => {
   it(
-    "a .ult outside the cwd fails with package-outside-root (exit 2) and writes nothing",
+    "a .vis outside the cwd fails with package-outside-root (exit 2) and writes nothing",
     async () => {
       const proj = project();
       const outside = join(proj.root, "..", "elsewhere dir", "e.ult");

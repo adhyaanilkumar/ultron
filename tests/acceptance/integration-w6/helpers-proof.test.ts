@@ -25,7 +25,7 @@ function temp(): string {
 }
 
 describe("wave 6 helpers proof", () => {
-  it("std/core.ult doc Escalation compiles, and a doc with an object validates today", async () => {
+  it("std/core.vis doc Escalation compiles, and a doc with an object validates today", async () => {
     const d = temp();
     const r = await writeEscalationDoc({
       runDir: d,

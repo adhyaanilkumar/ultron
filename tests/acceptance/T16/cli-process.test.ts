@@ -254,7 +254,7 @@ describe("T16 --arg k=v", () => {
 
 describe("T16 ultron check", () => {
   it(
-    "hello.ult and reviewers.ult (std/core.ult implicit) check clean with exit 0 and write nothing",
+    "hello.vis and reviewers.vis (std/core.vis implicit) check clean with exit 0 and write nothing",
     async () => {
       const proj = project();
       const h = proj.write("hello.ult", helloSource());
@@ -347,7 +347,7 @@ describe("T16 ultron check", () => {
 
 describe("T16 ultron build", () => {
   it(
-    "hello.ult builds with exit 0 into <cwd>/.ultron/build/",
+    "hello.vis builds with exit 0 into <cwd>/.ultron/build/",
     async () => {
       const proj = project();
       const file = proj.write("hello.ult", helloSource());
@@ -379,7 +379,7 @@ describe("T16 ultron build", () => {
 
 describe("T16 ultron run on fake fixtures: exit codes", () => {
   it(
-    "hello.ult: exit 0, one result: line with the Summary, a run: id whose run dir exists, a build",
+    "hello.vis: exit 0, one result: line with the Summary, a run: id whose run dir exists, a build",
     async () => {
       const proj = project();
       const { file, fx } = hello(proj);
@@ -397,7 +397,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
   );
 
   it(
-    "reviewers.ult, gate approves: exit 0 with the gate's Decision",
+    "reviewers.vis, gate approves: exit 0 with the gate's Decision",
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);
@@ -414,7 +414,7 @@ describe("T16 ultron run on fake fixtures: exit codes", () => {
   );
 
   it(
-    "reviewers.ult, gate rejects: the uncaught Rejected is a runtime error, exit 1, named on stderr",
+    "reviewers.vis, gate rejects: the uncaught Rejected is a runtime error, exit 1, named on stderr",
     async () => {
       const proj = project();
       writeDoc(proj.root, DOC_REF);

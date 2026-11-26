@@ -232,12 +232,12 @@ describe("T03 verify 4: qualified match labels (decision 38)", () => {
 });
 
 describe("T03 verify 4: no regression against the real std/", () => {
-  it.each(["core.ult", "sdlc.ult"])("std/%s checks clean against itself", async (f) => {
+  it.each(["core.vis", "sdlc.vis"])("std/%s checks clean against itself", async (f) => {
     const ds = await (await checker()).checkFile(join(realStd, f), { stdDir: realStd });
     expect(ds, show(ds)).toEqual([]);
   });
 
-  it.each(["hello.ult", join("sdlc", "sdlc.ult")])("examples/%s checks clean against the real std/", async (f) => {
+  it.each(["hello.vis", join("sdlc", "sdlc.vis")])("examples/%s checks clean against the real std/", async (f) => {
     const ds = await (await checker()).checkFile(join(root, "examples", f), { stdDir: realStd });
     expect(ds, show(ds)).toEqual([]);
   });

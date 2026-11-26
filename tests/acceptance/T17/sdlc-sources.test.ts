@@ -65,7 +65,7 @@ function srcPathRoot(): string {
   return srcPath(".");
 }
 
-describe("T17 std/sdlc.ult: the SDLC datatypes as library code (spec 3.3, 3.6, 5.6)", () => {
+describe("T17 std/sdlc.vis: the SDLC datatypes as library code (spec 3.3, 3.6, 5.6)", () => {
   it("exists, parses with zero diagnostics and passes lint-chars", () => {
     const file = requireSrc(SDLC_STD);
     const text = readFileSync(file, "utf8");
@@ -73,7 +73,7 @@ describe("T17 std/sdlc.ult: the SDLC datatypes as library code (spec 3.3, 3.6, 5
     expect(scanText(text)).toEqual([]);
   });
 
-  it("compiles together with std/core.ult with zero errors", async () => {
+  it("compiles together with std/core.vis with zero errors", async () => {
     const { l } = await loadSdlcStd();
     expect(l.errors).toEqual([]);
     expect(l.built).toBeDefined();
@@ -114,7 +114,7 @@ describe("T17 std/sdlc.ult: the SDLC datatypes as library code (spec 3.3, 3.6, 5
   });
 });
 
-describe("T17 std/core.ult: Escalator, FileEscalator, JiraEscalator (spec 5.1; wave 7 review note)", () => {
+describe("T17 std/core.vis: Escalator, FileEscalator, JiraEscalator (spec 5.1; wave 7 review note)", () => {
   const SRC = `program Esc() {
   bind Escalator to JiraEscalator
   let esc = new Escalator(project: "ESC", epic: "ESC-1")
@@ -125,7 +125,7 @@ describe("T17 std/core.ult: Escalator, FileEscalator, JiraEscalator (spec 5.1; w
 }
 `;
 
-  it("core.ult declares interface Escalator; FileEscalator and JiraEscalator implement it and take project/epic", async () => {
+  it("core.vis declares interface Escalator; FileEscalator and JiraEscalator implement it and take project/epic", async () => {
     const core = readFileSync(join(REPO, "std", "core.ult"), "utf8");
     const ast = parseString(core).ast as unknown as { decls: { $type: string; name: string }[] };
     expect(
@@ -171,13 +171,13 @@ describe("T17 std/core.ult: Escalator, FileEscalator, JiraEscalator (spec 5.1; w
   );
 });
 
-describe("T17 examples/sdlc/sdlc.ult compiles (spec 3.6)", () => {
+describe("T17 examples/sdlc/sdlc.vis compiles (spec 3.6)", () => {
   it("exists and passes lint-chars", () => {
     const file = requireSrc(SDLC_VIS);
     expect(scanText(readFileSync(file, "utf8"))).toEqual([]);
   });
 
-  it("compiles (with its std/sdlc.ult import) to a program plus the five stage classes", async () => {
+  it("compiles (with its std/sdlc.vis import) to a program plus the five stage classes", async () => {
     p = makeSdlcProject();
     const l = await loadProject(p.root, join(p.root, ...SDLC_VIS.split("/")));
     expect(l.errors).toEqual([]);
@@ -216,7 +216,7 @@ describe("T17 examples/sdlc/sdlc.ult compiles (spec 3.6)", () => {
   });
 
   it(
-    "`ultron check examples/sdlc/sdlc.ult` exits 0 as a child process",
+    "`ultron check examples/sdlc/sdlc.vis` exits 0 as a child process",
     async () => {
       p = makeSdlcProject();
       const r = await ultron(p, ["check", SDLC_VIS]);

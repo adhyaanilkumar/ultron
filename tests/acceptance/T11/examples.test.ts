@@ -36,7 +36,7 @@ function appendOf(options: Record<string, unknown> | undefined): string {
   return typeof sp?.append === "string" ? sp.append : "";
 }
 
-describe("T11 examples/hello.ult end to end", () => {
+describe("T11 examples/hello.vis end to end", () => {
   it("constructs Summarizer(tone: plain), calls summarize, returns the Summary", async () => {
     const api = await loadInterpreter();
     world = makeWorld();
@@ -66,7 +66,7 @@ describe("T11 examples/hello.ult end to end", () => {
   });
 });
 
-describe("T11 examples/reviewers.ult end to end", () => {
+describe("T11 examples/reviewers.vis end to end", () => {
   async function runReview(verdict: string, extra = "", binds?: Record<string, string>, critic = "StyleCritic") {
     const api = await loadInterpreter();
     world = makeWorld();

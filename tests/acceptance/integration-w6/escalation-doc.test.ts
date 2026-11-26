@@ -34,7 +34,7 @@ function frontmatter(path: string): unknown {
 }
 
 describe("wave 6: Escalation doc schema", () => {
-  it("a doc without an object (bare program raise) validates against std/core.ult doc Escalation", async () => {
+  it("a doc without an object (bare program raise) validates against std/core.vis doc Escalation", async () => {
     world = makeWorld();
     const r = await writeEscalationDoc(input(world.runDir));
     const fm = frontmatter(r.path);

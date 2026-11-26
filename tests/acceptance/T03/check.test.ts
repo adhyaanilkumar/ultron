@@ -201,7 +201,7 @@ describe("T03 criterion 2: the three examples check clean", () => {
     expect(ds, show(ds)).toEqual([]);
   });
 
-  it("check(ast, {path, stdDir}) is synchronous and agrees with checkFile on reviewers.ult", async () => {
+  it("check(ast, {path, stdDir}) is synchronous and agrees with checkFile on reviewers.vis", async () => {
     const f = examples[1] as string;
     const { check } = await checker();
     const res = check((await parse(f)).ast, { path: f, stdDir });

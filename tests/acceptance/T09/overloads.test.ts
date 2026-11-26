@@ -45,7 +45,7 @@ describe("T09 overload choice by shape", () => {
     expect(choose("Writer", { tone: "formal", level: 2 })).toEqual({ index: 2 });
   });
 
-  it("reviewers.ult: StyleCritic(rulesFile:) picks fromFile by shape, StyleCritic(rules:) the unnamed one", () => {
+  it("reviewers.vis: StyleCritic(rulesFile:) picks fromFile by shape, StyleCritic(rules:) the unnamed one", () => {
     expect(choose("StyleCritic", { rulesFile: "file:///rules.md" })).toEqual({ index: 1, name: "fromFile" });
     expect(choose("StyleCritic", { rules: "no passive voice" })).toEqual({ index: 0 });
   });

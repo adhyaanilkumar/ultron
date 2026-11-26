@@ -52,7 +52,7 @@ describe("T09 helpers", () => {
     expect(c.Twin?.constructors.map((k) => k.name ?? null)).toEqual([null, "other"]);
   });
 
-  it("reviewers.ult compiles with the std stub; StyleCritic has rules and fromFile", () => {
+  it("reviewers.vis compiles with the std stub; StyleCritic has rules and fromFile", () => {
     const r = reviewersClasses();
     expect(r.Critic?.abstract).toBe(true);
     expect(r.StyleCritic?.constructors.map((k) => k.name ?? null)).toEqual([null, "fromFile"]);

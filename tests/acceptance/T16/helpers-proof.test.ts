@@ -77,7 +77,7 @@ const noRunner = {
   },
 };
 
-describe("T16 proof: sources parse and compile with std/core.ult", () => {
+describe("T16 proof: sources parse and compile with std/core.vis", () => {
   const clean: [string, string][] = [
     ["hello.ult", helloSource()],
     ["reviewers.ult", reviewersSource()],

@@ -213,7 +213,7 @@ describe("T04 unknown type names", () => {
 });
 
 describe("T04 nested lists", () => {
-  it("text[][] is not valid ultron syntax (the grammar allows one [] per TypeRef)", async () => {
+  it("text[][] is not valid Vision syntax (the grammar allows one [] per TypeRef)", async () => {
     const { parseString } = await import("../../../src/language/parse.js");
     expect(parseString("type G {\n  cells: text[][]\n}\n").diagnostics.length).toBeGreaterThan(0);
   });

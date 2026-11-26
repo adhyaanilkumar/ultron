@@ -132,7 +132,7 @@ describe("T14 AutoGate with a configured verdict", () => {
     });
   }
 
-  it('new AutoGate(name: ...) and new AutoGate() construct (sdlc.ult: `new Gate(name: "owner")`)', async () => {
+  it('new AutoGate(name: ...) and new AutoGate() construct (sdlc.vis: `new Gate(name: "owner")`)', async () => {
     const { w } = await setup();
     await expect(make(w.root, w.c, "AutoGate", { name: "owner" }, "a2")).resolves.toBeDefined();
     await expect(make(w.root, w.c, "AutoGate", {}, "a3")).resolves.toBeDefined();

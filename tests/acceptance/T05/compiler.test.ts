@@ -87,7 +87,7 @@ agent GrandChild extends Child {
 }
 `;
 
-describe("T05 reviewers.ult compiles", () => {
+describe("T05 reviewers.vis compiles", () => {
   it("compiles with no error diagnostics and one ClassIR per agent", () => {
     expect(errorsOf(reviewers), JSON.stringify(reviewers.diagnostics)).toEqual([]);
     expect(reviewers.classes.map((c) => c.name)).toEqual(["Critic", "StyleCritic", "CriticGate"]);
@@ -101,7 +101,7 @@ describe("T05 reviewers.ult compiles", () => {
     expect(reviewers.cards).toMatchSnapshot("cards");
   });
 
-  it("hello.ult compiles too (no std needed)", () => {
+  it("hello.vis compiles too (no std needed)", () => {
     const hello = api.compile(parseOk(readFileSync(join(REPO, "examples", "hello.ult"), "utf8")));
     expect(errorsOf(hello), JSON.stringify(hello.diagnostics)).toEqual([]);
     const s = cls(hello, "Summarizer");
