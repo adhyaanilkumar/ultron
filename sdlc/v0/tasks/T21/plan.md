@@ -283,3 +283,154 @@ Rules (the same list for both options; enforcement reads a private frozen copy, 
 
 ### MCPs used
 None. Read `node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs` (0.3.331): `iP` (query), `r5e`/`vX` (sessionStore resume), `ProcessTransport.initialize` and `spawnLocalProcess`.
+
+## Round 6 (2026-11-26): the child's env is an allow list (decision 59)
+Developer: Claude Fable 5.2, max effort. Tests: tester's `tests/acceptance/T21/round6.test.ts` (7acad0d; 61 of 85 red), `round5-verify.test.ts` (12 red), and one red test each in `round5.test.ts` and `round4-verify.test.ts`.
+
+### What failed in round 5
+The spawn check still judged the child's env by a list of forbidden names. `BUN_OPTIONS=--preload` (the native CLI is a Bun program) ran caller code inside the CLI, and the residual list of round 5 named more of the same kind. Two inputs were not env names at all: a `primaryApiKey` in the CLI's own config file (`.claude.json`), and the SDK option `hostSpawn`, which the runtime's spawn called after the check.
+
+### What this round does differently from rounds 1-5
+Rounds 1-5 listed what the child must not get. Round 6 lists what it may get. The child's env is built by the runtime from names on one list, `SAFE_ENV_NAMES`; everything else is left out, so a name nobody thought of cannot reach the child. The billing lists stay, but only to give a clear refusal. The spawn check also reads the two config files the CLI takes a Console key from, and nothing the caller passes is called between the check and the child's start.
+
+### Ground truth (measured on win32 with the bundled CLI 2.1.331, `claude auth status --json`, in an isolated home; and read in the binary)
+- **Config file.** The CLI reads one global config file. With `CLAUDE_CONFIG_DIR=C` in its env: `C/.config.json` (legacy) when that is a non-empty file, else `C/.claude.json`. Without it: `<home>/.claude/.config.json` when non-empty, else `<home>/.claude.json` (not `<home>/.claude/.claude.json`, not `<home>/.config.json`). A relative `C` is resolved against the child's cwd. A blank `C` gives `<home>/.claude.json` and `<cwd>/.config.json` (blank is refused since decision 53). The home is `USERPROFILE` on win32 (`HOME` and `HOMEDRIVE`+`HOMEPATH` are not used for it) and `HOME`, else the passwd home, on POSIX. A file name with a suffix (`.claude-custom-oauth.json`, ...) is used only with an OAuth-override env name, and none of those is listed.
+- **Key.** `primaryApiKey` is a key when it is truthy: any non-empty string (whitespace too), a number other than 0, `true`, an object, an array. `""`, `null`, `0`, `false` and a nested key are not. Decision 59 (i) is stricter than the CLI: only a missing key or `""` goes ahead.
+- **Content.** UTF-8 with or without a BOM is read; the last of a repeated key wins; an empty or whitespace-only file and JSON that is not an object (`[]`, `"x"`, `7`, `null`) give no key; UTF-16, comments, NUL bytes or trailing text make the CLI stop ("is corrupted"). A legacy file that is a directory is skipped. Backups (`backups/.claude.json.backup.*`) are never loaded by themselves.
+- **`CLAUDE_SECURESTORAGE_CONFIG_DIR`** moves only the stored sign-in (`.credentials.json`): a config file, settings file or helper in that folder is not read.
+- **`.env` and `bunfig.toml`** in the cwd or the home are not loaded by the bundled CLI (checked: no key, no preload).
+- **Anthropic profile store (not in decision 59; found while reading the binary).** With no env name at all the CLI uses a Console or federation sign-in from `<profile dir>/configs/<name>.json`, where `<name>` is the text of `<profile dir>/active_config` or `default`. The profile dir is `ANTHROPIC_CONFIG_DIR`, else on win32 `%APPDATA%\Anthropic`, else `%USERPROFILE%\AppData\Roaming\Anthropic`; on POSIX `$XDG_CONFIG_HOME/anthropic`, else `$HOME/.config/anthropic`. Measured: a `default.json` with `authentication.type` `oidc_federation` (or `user_oauth` plus a credentials file) under the isolated home makes `auth status` report `loggedIn: true, authMethod: "oauth_token"`. `ANTHROPIC_PROFILE` (decision 27) selects such a profile by name; this is the same auth without the name.
+- **Node and Windows add names themselves.** On win32 libuv gives every child `HOMEDRIVE`, `HOMEPATH`, `LOGONSERVER`, `PATH`, `SYSTEMDRIVE`, `SYSTEMROOT`, `TEMP`, `USERDOMAIN`, `USERNAME`, `USERPROFILE` and `WINDIR` from this process when the env block lacks them. Node's `spawn` copies `NODE_V8_COVERAGE` from this process into the env object it is given (and throws a `TypeError` when that object is frozen, which round 5's was).
+- **SDK 0.3.331.** `hostSpawn` and `onProcessSpawned` are read from the options object itself; `hostSpawn` is used only by the SDK's own spawn, which the driver's `spawnClaudeCodeProcess` replaces. Names the SDK writes into the child's env: `CLAUDE_CODE_ENTRYPOINT`, `CLAUDE_AGENT_SDK_VERSION`, `CLAUDE_CODE_SDK_READS_SESSION_STATE`, `BUN_ENABLE_CRASH_REPORTING` (always); `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING`, `CLAUDE_CODE_SDK_READS_STARTUP_MARKS`, `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT`, `CLAUDE_CODE_QUESTION_EXTENDED`, `CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS` (by option); `CLAUDE_CONFIG_DIR` and, on win32, `CLAUDE_SECURESTORAGE_CONFIG_DIR` (sessionStore resume); `CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH`, `CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH` (the `getOAuthToken` and `getHostAuthToken` callbacks); `DEBUG` (its own debug switch); and every name an OpenTelemetry propagator sets, upper-cased.
+
+### Design
+One rule set (`collectReasons`), still two places. "L1" = first check on the snapshot before `query()`. "L2" = spawn check on the SDK's request.
+
+**The list (59 a).** `SAFE_ENV_NAMES: ReadonlyMap<string, string>` in `plan-guard.ts`, name to reason. Enforcement reads a private frozen copy, so a write to the exported Map changes nothing. A name is matched as the child reads it: cut at the first `=` (searching from index 1), exact on POSIX; on win32 ASCII letters fold, and a name with a character outside ASCII is never listed (JavaScript folds a few such letters onto ASCII ones; for the billing lists that wide fold stays, since there it can only refuse more).
+
+**Sorting a name (one function, both checks).** In this order: (1) a billing name of decisions 24, 27, 55 (`PLAN_AUTH_VARS`), (2) `CLAUDE_CODE_MANAGED_SETTINGS_PATH` (decision 54), (3) nameless: an empty name or one that starts with `=` (on Windows the hidden per-drive entries; on POSIX an entry with no name; no program reads either by a name), (4) listed, (5) unlisted.
+
+**L1 (59 b, c, f, h).**
+- An env the caller gave: every name in it (own and inherited keys, read once, as round 4) is sorted. Unlisted: refused, and one message names every such name as the caller wrote it (the part before `=`; a name that is not plain printable ASCII is described, not shown; never a value). A billing name: refused when a value is not blank, as before; blank counts as unset (h). Nameless: not refused (T19 round 5 pins that `=`, `==` and `=NAME` are not over-refused); L2 leaves it out.
+- An env the driver pinned from `process.env` (the caller gave none): nothing is refused for being unlisted. The pinned copy stays the full copy (T06 expects `query()`'s `env` to equal `process.env`); L2 filters. The driver marks its pinned copies in a private WeakSet, so the check knows which is which.
+- `hostSpawn` that is neither `undefined` nor `null`: refused, naming it (f). It is read once like the auth fields (a getter, an inherited or a non-enumerable one too; a read that throws is `hostSpawn (unreadable)`).
+
+**L2 (59 a, c, d, e, i).** The SDK's env object is read once (own and inherited keys, each value turned into text once). Then:
+1. *Billing names* are looked for in every entry, own and inherited, with the wide fold: set (not blank) refuses, `CLAUDE_CODE_MANAGED_SETTINGS_PATH` set at all refuses.
+2. *The child's env* is built new, with no prototype: the listed entries only, under the name as written (the part before `=`), with the value the child would read. Several spellings of one name on win32 (`PATH`, `Path`): one entry; an own key wins over an inherited one, then the first in sort order (what Node's spawn keeps). Unlisted, nameless and blank billing entries are left out, silently: at L2 they are inherited from `process.env`, added by the SDK, or planted by code inside `query()` (a name the caller wrote was refused at L1).
+3. *Files are read by that env*, and also by every candidate value in the SDK's object (a superset can only refuse more): the user settings as in round 5; **the config files** (new): for each config dir of the child `<dir>/.claude.json` and `<dir>/.config.json`, and with no config dir (or a blank one) `<home>/.claude.json` and `<home>/.claude/.config.json` for every home the child can resolve (round 5's home rule). On a sessionStore resume the child's config dir is the SDK's `claude-resume-*` copy, so the copied files are the ones read. A file is refused when it holds an own top-level `primaryApiKey` that is not `""` (`primaryApiKey (config file <path>)`), or when it is not UTF-8 JSON (`config file <path> (not UTF-8 JSON)`). Missing, a directory, empty or whitespace-only, or JSON that is not an object: no key. Both files are read even where the CLI would use only one (the legacy file wins there): a key in either is refused.
+4. The NODE_OPTIONS rule of round 5 (sub-point 7) is gone: the name is not listed, so it never reaches the child.
+
+**Starting the child (`spawn-guard.ts`).** `hostSpawn` is never called: the driver's spawn always uses `child_process.spawn`. Node gets a new, unfrozen, null-prototype env with exactly the checked names, plus an own non-enumerable `NODE_V8_COVERAGE: undefined`, which stops Node from copying that name in from this process. The caller's own `spawnClaudeCodeProcess` gets the frozen checked env, as in round 5.
+
+**`allowApiKey: true`.** Unchanged: no wrapper, no filter, `hostSpawn` is the caller's.
+
+**The config files are read at L2 only.** L1's env is a superset of names over two sources; it cannot say which config dir or home the child will use (with `options.env` given and no config dir in it, the child uses its home, while `process.env` may name another dir). L2 knows. Every real child goes through L2; `assertPlanAuth` and `withPlanGuard` alone never start one. This also keeps the many fake-driver tests from reading the real home.
+
+### SAFE_ENV_NAMES (the full table)
+"Doubtful" = listed because a session cannot run without it or because Windows hands it to the child anyway, although its value points at programs or folders. They are called out for the owner in the report.
+| Name | Group | Why it cannot make the CLI or its runtime load auth, settings or code |
+|---|---|---|
+| `CLAUDE_CODE_ENTRYPOINT` | SDK | A label for how the CLI was started (`sdk-ts`). Doubtful in one respect: the CLI branches on some labels (`claude-desktop`, `local-agent`, `remote_*`); every such branch read in 2.1.331 also needs a name that is not listed, and 11 labels measured gave no auth |
+| `CLAUDE_AGENT_SDK_VERSION` | SDK | A version label for the user agent |
+| `CLAUDE_CODE_SDK_READS_SESSION_STATE` | SDK | A flag: session-state events go to the SDK host |
+| `CLAUDE_CODE_SDK_READS_STARTUP_MARKS` | SDK | A flag: startup timing marks go to the SDK host |
+| `CLAUDE_CODE_ENABLE_SDK_FILE_CHECKPOINTING` | SDK | A flag: file checkpoints on |
+| `CLAUDE_CODE_QUESTION_PREVIEW_FORMAT` | SDK | `markdown` or `html` for the AskUserQuestion preview; any other value is ignored |
+| `CLAUDE_CODE_QUESTION_EXTENDED` | SDK | A flag for the AskUserQuestion tool |
+| `CLAUDE_CODE_QUESTION_OPTIONAL_DESCRIPTIONS` | SDK | A flag for the AskUserQuestion tool |
+| `BUN_ENABLE_CRASH_REPORTING` | SDK | The Bun runtime's crash reporter on or off (the SDK sets `0`). Where reports go is another name, not listed |
+| `CLAUDE_CONFIG_DIR` | SDK, checked | Names the config folder. The check reads what the CLI takes auth from there: the settings files of the sources in use and both config files. Blank is refused (decision 53) |
+| `CLAUDE_SECURESTORAGE_CONFIG_DIR` | SDK | Names the folder (or keychain entry) of the stored sign-in only. That store holds OAuth sign-ins, the plan login of 59 (g); measured: a config file, settings file or helper in that folder is not read |
+| `CLAUDE_CODE_OAUTH_TOKEN` | plan login | The plan login itself, not per-call billing (59 g, T19) |
+| `HOME` | home, checked | The home on POSIX. The check reads the config files, the user settings and the profile store under every home the child can resolve |
+| `USERPROFILE` | home, checked | The home on Windows; as `HOME`. Windows gives it to every child anyway |
+| `PATH` | programs, **doubtful** | Where programs are found; nothing runs without it. It chooses the programs the CLI starts by bare name (git, a shell), which run as its children and cannot change the CLI's own env or auth. On macOS a planted `security` could answer for the keychain (see residual) |
+| `SYSTEMROOT` | Windows, **doubtful** | The Windows folder; networking fails without it and Windows gives it to every child anyway. A false value can make Windows load system libraries from another folder (native code, like a caller-chosen program, decision 56 e). The CLI finds `reg.exe` for the policy keys through the kernel's own path, not this name |
+| `WINDIR` | Windows, **doubtful** | As `SYSTEMROOT` (the older name); Windows gives it to every child anyway |
+| `SYSTEMDRIVE` | Windows | The drive letter of Windows; given to every child anyway. The CLI uses it for one sandbox path |
+| `TEMP` | temp folder, **doubtful** | Where scratch files go; Windows gives it to every child anyway. Not auth or settings; a folder the caller chooses could be watched or pre-filled by the caller |
+| `TMP` | temp folder, **doubtful** | As `TEMP` (some programs read this name first) |
+| `TMPDIR` | temp folder, **doubtful** | As `TEMP`, on POSIX |
+| `HOMEDRIVE` | Windows | Given to every child anyway. Measured: the CLI's home is `USERPROFILE`, never this. Git reads it for its own config |
+| `HOMEPATH` | Windows | As `HOMEDRIVE` |
+| `USERNAME` | identity | The account name, a label. Given to every Windows child anyway |
+| `USERDOMAIN` | identity | The account's domain, a label. Given to every Windows child anyway |
+| `LOGONSERVER` | identity | The logon server, a label. Given to every Windows child anyway |
+| `USER` | identity | The account name on POSIX, a label |
+| `LOGNAME` | identity | The login name on POSIX, a label |
+| `LANG` | locale | Language and character set for text. At most it names locale data tables |
+| `LC_ALL` | locale | As `LANG` |
+| `LC_CTYPE` | locale | As `LANG`, for the character set only |
+| `TZ` | time | The time zone. At most it names a zone data file |
+| `TERM` | terminal | The terminal type, a name looked up for screen codes; the child runs without a terminal |
+
+**Left off on purpose** (inherited: left out; written in `options.env`: refused):
+- Proxy names (`HTTP_PROXY`, `HTTPS_PROXY`, `NO_PROXY`, `ALL_PROXY`, lower-case forms) and certificate names (`NODE_EXTRA_CA_CERTS`, `SSL_CERT_FILE`, `SSL_CERT_DIR`, `NODE_TLS_REJECT_UNAUTHORIZED`). A proxy alone cannot change the auth (TLS), but a proxy plus a trusted certificate can rewrite the auth header in transit, which is `ANTHROPIC_BASE_URL` by another road. **For the owner:** a machine that reaches the internet only through a proxy cannot run a session until these are listed; listing the proxy names alone would be safe.
+- Config pointers: `APPDATA` and `XDG_CONFIG_HOME` (they move the Anthropic profile store and other tools' config), `LOCALAPPDATA`, `PROGRAMDATA`, `ALLUSERSPROFILE`, `ProgramFiles`, `XDG_CACHE_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_RUNTIME_DIR`. **For the owner:** tools the child starts (npm, PowerShell modules) may want `APPDATA`/`LOCALAPPDATA`; ultron's agents run no shell in V0.
+- Program choosers that have a working default: `SHELL`, `COMSPEC`, `PATHEXT`.
+- SDK names: `CLAUDE_CODE_SDK_HAS_OAUTH_REFRESH` and `CLAUDE_CODE_SDK_HAS_HOST_AUTH_REFRESH` (with them the child asks the caller's callback for credentials after it starts, where no check sees them; without them it never asks), `DEBUG`, and propagator names (`TRACEPARENT`, `TRACESTATE`, any other).
+- Everything else, among it `BUN_OPTIONS`, `NODE_OPTIONS`, `NODE_PATH`, `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `ANTHROPIC_BASE_URL`, `ANTHROPIC_CUSTOM_HEADERS`, `ANTHROPIC_CONFIG_DIR`, `CLAUDE_CODE_REMOTE_SETTINGS_PATH`, `CLAUDE_CODE_API_KEY_FILE_DESCRIPTOR`, the workload-identity names and cloud SDK credentials of round 5's residual list.
+
+### Spec text proposed for the owner (not in `spec.md`; built as written here)
+- **59 (j), the Anthropic profile store.** The spawn check also refuses when a home the child can resolve holds a profile sign-in the CLI would use with no env name: `<home>/AppData/Roaming/Anthropic` or `<home>/.config/anthropic` (both looked at on every platform) with an `active_config` entry or a `configs/default.json`. The refusal names the folder. Reason: it is `ANTHROPIC_PROFILE` (decision 27) without the name, and it bills a Console account. `APPDATA`, `XDG_CONFIG_HOME` and `ANTHROPIC_CONFIG_DIR` are not listed, so the child has no other place to find one.
+- **59 (b), nameless keys.** A key that is empty or starts with `=` names nothing a program reads by name: it is left out without a refusal (T19 round 5 pins `=`, `==`, `=NAME` as not refused).
+- **59 (b), which names count as written.** Every `for...in` key of a caller-given env, own or inherited, with a value other than `undefined` (Node drops those). A blank value does not excuse an unlisted name; only billing names have the blank rule of (h).
+- **59 (c), managed path.** `CLAUDE_CODE_MANAGED_SETTINGS_PATH` keeps decision 54: set at all, blank too, is refused; (h) covers the billing names of decisions 24, 27 and 55.
+- **59 (e), where.** The config files are read by the spawn check only (see Design).
+- **59 (i), strictness.** `primaryApiKey` of `null`, `0` or `false` is refused although the CLI takes none of them as a key (the decision allows only a missing key or `""`).
+- **59 (f), null.** `hostSpawn: null` counts as not set, as in the SDK.
+- **59 (k), drive-relative paths on win32.** A `CLAUDE_CONFIG_DIR`, home or `--settings` path of the form `X:name` (a drive letter with no slash after it) is refused: Windows resolves it against a hidden per-drive entry of the child's env that the check cannot see.
+- **59 (l), a short Windows home.** A `USERPROFILE` under 3 characters is not a home for the OS; the check then also reads the account's home, as for a blank one.
+
+### Caller-to-child paths and how each is closed after round 6
+Rows 1-23 of round 5 stand, except row 19b (`NODE_OPTIONS`), which row 24 now covers. New or changed:
+| # | Path | Closed by |
+|---|---|---|
+| 24 | Any env name outside the list that reaches the SDK's env object: inherited from `process.env` (env omitted, pinned), inherited from `Object.prototype`, written by a propagator, added by the SDK, any case on win32, behind `=` | L2: not copied into the child's env |
+| 25 | An unlisted name the caller wrote in `options.env` (plain, getter, Proxy, inherited, any case, behind `=`, a value that is not text) | L1: refused, naming it |
+| 26 | A billing name anywhere (59 c): `process.env`, `options.env`, a prototype, a propagator, a settings `env` block | L1 and L2: refused when set; blank is left out of the child's env (h) |
+| 27 | A listed name in two spellings on win32 (`PATH` and `Path`), one of them planted | L2: one entry; own before inherited, then Node's order. The files are read for every candidate value |
+| 28 | A name Node or Windows adds by itself: `NODE_V8_COVERAGE`; the eleven libuv names | The first is blocked at the spawn call; the eleven are on the list, and the home among them is read at the spawn, when libuv copies it |
+| 29 | `primaryApiKey` in `.claude.json` or the legacy `.config.json`: under the child's config dir, under its home, in the SDK's `claude-resume-*` copy, written inside `query()` or by `sessionStore.load()` | L2: both files read at the spawn; any key but `""` refused; unparseable refused |
+| 30 | A profile sign-in in the Anthropic profile store under the child's home | L2: refused (proposed 59 j); the names that move the store are not listed |
+| 31 | `hostSpawn` (function, any other value, getter, inherited, non-enumerable) | L1: refused. The driver's spawn never calls it, so one planted after L1 is never used |
+| 32 | The caller's env reaching Node's spawn through an object Node writes to | The driver hands Node its own new object; the caller's spawn gets a frozen one |
+| 33 | A config dir or home the child resolves differently from the check (a drive-relative path on win32) | L1 and L2: refused (proposed 59 k) |
+
+### Files
+| File | Change |
+|---|---|
+| `src/session/plan-guard.ts` | `SAFE_ENV_NAMES` and the private copy; `sortName`; L1: unlisted names in a caller-given env, `hostSpawn`; L2: the child's env from listed names, the config files, the profile store; pinned-env mark; the `NODE_OPTIONS` rule removed |
+| `src/session/spawn-guard.ts` | `hostSpawn` no longer read or called; a new env object for Node with the `NODE_V8_COVERAGE` block |
+| `src/session/index.ts` | exports `SAFE_ENV_NAMES` |
+| `tests/unit/session/plan-guard-t21-r6.test.ts`, `spawn-guard-t21-r6.test.ts` (new) | TDD unit tests for the above |
+| `tests/unit/session/plan-guard-t21-r5.test.ts`, `spawn-guard-t21-r5.test.ts`, `plan-guard-t21-r4.test.ts`, `plan-guard.test.ts` | Round 5 tests that used `hostSpawn` to watch the runtime's spawn now watch `child_process.spawn`; made-up names in a caller-given env become listed ones or expect the 59 (b) refusal; the `NODE_OPTIONS` refusal becomes "left out" |
+
+### Order
+1. This plan. 2. Failing unit tests. 3. The fix; build, lint, T21 + T19 + T06 + T26 acceptance, full test, stress.
+
+### Risks
+- **Starving a session.** A name a session needs and the list lacks is dropped without a word when it is inherited. Proxy and certificate names are the known case (above). Checked on this Windows machine: the bundled CLI runs `--version` and `auth status` with only listed names, and starts a `stream-json` session in an isolated home.
+- **Over-refusal.** `{ ...process.env, X: "1" }` as `options.env` is refused for every unlisted name in it (that is 59 b); a caller who wants the parent's env passes no `env`. A stale profile sign-in or a `primaryApiKey` under the home refuses every session until it is removed or `--allow-api-key` is passed; where the user also has a plan login the CLI would have used that, so this is stricter than needed.
+- **A config file caught while the CLI rewrites it.** Ultron runs sessions in parallel, and every CLI child rewrites `~/.claude.json`. The CLI writes through a temp file and a rename, so a reader sees the old or the new file; if the rename fails it writes in place. A file that does not parse is read again (3 tries, 40 ms apart) before it is refused.
+- **SDK internals.** As round 5. The list of SDK-added names is for 0.3.331; a new SDK name is dropped until listed (fail closed), and the unit test that compares with the stock SDK's spawn shows it.
+- **Tests that read the real home.** None new: the config files and the profile store are read at L2 only, and every test that reaches L2 isolates its home.
+
+### Residual paths (open; for the next testers and the owner)
+- **Doubtful listed names.** `PATH`: a planted program that the CLI starts by bare name runs as its child; on macOS a planted `security` could hand back a key for the keychain lookup. `SYSTEMROOT`/`WINDIR`: a folder with planted system libraries loads native code into the CLI. `TEMP`/`TMP`/`TMPDIR`: a folder the caller controls. `HOME`/`USERPROFILE`/`CLAUDE_CONFIG_DIR`: the check reads the settings files, the two config files and the profile store there; other files in those folders are not read (next lines).
+- **The stored sign-in is taken as the plan login.** `.credentials.json` (or the Windows credential store, or the folder `CLAUDE_SECURESTORAGE_CONFIG_DIR` names) and `CLAUDE_CODE_OAUTH_TOKEN` are not inspected; an OAuth sign-in of a Console organisation would not be told apart (59 g treats OAuth as the plan).
+- **macOS keychain.** There the Console key of `/login` is kept in the keychain, not in `.claude.json`; the check does not read it. Not testable on this machine.
+- **Other files under the config dir.** The signed `remote-settings.json`, `policy-limits.json` and `state/hybrid-settings*.json` (organisation sign-ins), plugins, and what a project's own `.claude/` folder brings beyond the settings files.
+- **Settings keys.** Only the four helper keys and `env` blocks are looked for in settings (decisions 27, 54, 55); other keys of the CLI's large settings schema are not judged.
+- **`CLAUDE_CODE_ENTRYPOINT` labels.** Not proven for every label that the CLI treats specially.
+- **After the check.** A file written between the spawn check and the child's own read (decision 56 f), also by a program the child starts.
+- **In-process code that replaces built-ins** (`child_process.spawn`, `fs.readFileSync`, `JSON.parse`, `Object.prototype.toJSON`), and what the SDK writes to the child's stdin after it starts.
+- **The caller's own `spawnClaudeCodeProcess`, `pathToClaudeCodeExecutable`, `executable`** (decision 56 e): they choose the program. The caller's spawn gets the checked env; what it starts is its own.
+- **Flags the SDK writes for other options** (`--plugin-dir`, `--mcp-config`, `--add-dir`): as round 5.
+
+### Proof
+`npm run build`, `npm run lint`, `npx vitest run tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26`, `npm test`, `npm run test:stress`.
+
+### MCPs used
+None. Read `sdk.mjs` (0.3.331: `iP`, `vX`, `ProcessTransport`) and the JavaScript text inside the bundled `claude.exe` (2.1.331: the global config path, `primaryApiKey`, the profile store, the env names the CLI reads); measured the rest with `claude auth status --json` in an isolated home.
