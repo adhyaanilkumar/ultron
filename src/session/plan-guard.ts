@@ -2,7 +2,7 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync, realpathSync, statSync } from "node:fs";
 import { homedir, userInfo } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, win32 } from "node:path";
 import type { AgentDriver, DriverEvent, SessionRequest } from "./types.js";
 
 export class PlanAuthError extends Error {
@@ -674,6 +674,28 @@ function driveRelative(platform: NodeJS.Platform, path: string): boolean {
   return platform === "win32" && /^[A-Za-z]:(?![\\/])/.test(path);
 }
 
+/**
+ * win32: true when a part of the absolute `path` (after its root) ends in a dot or a blank. Windows cuts such
+ * endings in places where Node's fs, which the check reads with, takes every part as written:
+ * - the cwd of a new process loses dots and blanks at the end of its last part and one dot at the end of any
+ *   part, also behind the `\\?\` prefix (measured on Windows 11: a child started with cwd `C:\x\proj.` runs in
+ *   `C:\x\proj`, and the bundled CLI used a project `apiKeyHelper` from there);
+ * - CLI 2.1.331 lets Windows resolve a config dir or home that is not drive-absolute (`rel.`, `\x\conf.`), and
+ *   a part then loses one dot at its end (measured: with `CLAUDE_CONFIG_DIR=rel.` the key in
+ *   `rel\.claude.json` was used); a drive-absolute one it reads as written.
+ * The check would read one folder and the child another, so such a path is refused instead of read (CUT_NOTE),
+ * in every form: which forms the child resolves the Windows way is the child's business. No ordinary Windows tool
+ * can make or enter a folder with such a name. '.' and '..' parts are gone from an absolute path.
+ */
+function cutByWindows(platform: NodeJS.Platform, path: string): boolean {
+  if (platform !== "win32") return false;
+  const parts = path.slice(win32.parse(path).root.length).split(/[\\/]/);
+  return parts.some((part) => part.endsWith(".") || part.endsWith(" "));
+}
+
+/** Why a path that cutByWindows flags is refused, as a refusal words it. */
+const CUT_NOTE = "a part of it ends in a dot or a blank, which Windows may cut, so the child could use another folder";
+
 /** Where the child keeps its config, as the check resolves it. */
 interface Places {
   /** The config dirs the child may use (every non-blank `CLAUDE_CONFIG_DIR` candidate), absolute. */
@@ -712,8 +734,12 @@ function placesOf(v: ChildView, needHomes: "never" | "fallback" | "always"): Pla
   const conf = new Set<string>();
   for (const d of named) {
     if (isBlank(d)) continue; // refused by collectReasons (decision 53)
-    if (driveRelative(v.platform, d)) problems.push(`${CONFIG_DIR} (a drive-relative path)`);
-    else for (const form of spellings(d)) conf.add(resolve(v.cwd, form));
+    if (driveRelative(v.platform, d)) {
+      problems.push(`${CONFIG_DIR} (a drive-relative path)`);
+      continue;
+    }
+    if (cutByWindows(v.platform, resolve(v.cwd, d))) problems.push(`${CONFIG_DIR} (${CUT_NOTE})`);
+    for (const form of spellings(d)) conf.add(resolve(v.cwd, form));
   }
   // `child` is the env the child really gets (spawn check); the candidates are a superset of it.
   const own = v.child?.get(fold(CONFIG_DIR));
@@ -726,6 +752,7 @@ function placesOf(v: ChildView, needHomes: "never" | "fallback" | "always"): Pla
         problems.push(`${h.name} (a drive-relative path)`);
         continue;
       }
+      if (cutByWindows(v.platform, resolve(v.cwd, h.value))) problems.push(`${h.name} (${CUT_NOTE})`);
       for (const form of spellings(h.value)) homes.add(resolve(v.cwd, form));
       if (!isBlank(h.value)) for (const form of spellings(h.value.trim())) trimmedHomes.add(resolve(v.cwd, form));
     }
@@ -1124,6 +1151,8 @@ function optionsView(platform: NodeJS.Platform, raw: unknown): ChildView {
  * config files, where any `primaryApiKey` but `""` is refused and a file that is not UTF-8 JSON is refused; and
  * the Anthropic profile stores under the child's homes (proposed 59 j). The first check does not: its env is a
  * superset of names over two sources and cannot say which config dir or home the child will use.
+ * Both checks refuse, under win32 rules, a cwd, config dir or home with a part that Windows may cut for the child
+ * (cutByWindows): everything above is read under the path as written.
  * `unlisted`: decision 59 (b), from the view.
  */
 function collectReasons(v: ChildView): Reasons {
@@ -1150,6 +1179,7 @@ function collectReasons(v: ChildView): Reasons {
   if (v.sourcesUnread !== undefined) unread.push(v.sourcesUnread);
   if ((env.get(fold(CONFIG_DIR)) ?? []).some(isBlank)) unread.push(`${CONFIG_DIR} (blank)`);
   const atSpawn = v.child !== undefined;
+  if (cutByWindows(platform, v.cwd)) unread.push(`${atSpawn ? "the child's cwd" : "cwd"} (${CUT_NOTE})`);
   const places = placesOf(v, atSpawn ? "always" : v.sources.includes("user") ? "fallback" : "never");
   unread.push(...places.problems);
   for (const [source, file] of settingsFiles(v, places)) {
