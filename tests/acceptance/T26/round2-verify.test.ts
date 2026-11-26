@@ -28,6 +28,8 @@ describe(`T26 round 2: since ${START_COMMIT}, only T17's reviewed test changes`,
     const r = guardRepo(REPO, START_COMMIT);
     expect(r.removedFiles).toEqual([]);
     expect(r.removedTests).toEqual([
+      // Reviewed by the owner 2026-11-27: the language rename (see guard.test.ts).
+      'tests/acceptance/T04/types.test.ts: it.each(["hello.vis", "reviewers.vis"]) %s',
       "tests/acceptance/T16/round1-verify.test.ts: describe r1: resume without T12",
       "tests/acceptance/T16/round1-verify.test.ts: it the default resume exits 1 with a message, after a real paused run",
     ]);

@@ -32,7 +32,11 @@ describe(`T26 criterion 2: acceptance assertions kept since ${BASE_COMMIT}`, () 
     expect(r.titles).toBeGreaterThan(1500);
     expect(r.asserts).toBeGreaterThan(3000);
     expect(r.removedFiles, "acceptance files removed or moved").toEqual([]);
-    expect(r.removedTests, "tests removed, renamed or given a skip/todo/only/fails/skipIf/runIf").toEqual([]);
+    // Reviewed by the owner 2026-11-27: the language rename (Vision -> ultron, .vis -> .ult) changes the file
+    // list that T04's it.each loads, which is part of the test's title.
+    expect(r.removedTests, "tests removed, renamed or given a skip/todo/only/fails/skipIf/runIf").toEqual([
+      'tests/acceptance/T04/types.test.ts: it.each(["hello.vis", "reviewers.vis"]) %s',
+    ]);
     expect(r.removedAssertions, "assertions removed or changed").toEqual(REVIEWED_ASSERTION_CHANGES);
   });
 });
