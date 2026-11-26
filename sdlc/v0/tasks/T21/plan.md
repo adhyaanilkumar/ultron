@@ -472,3 +472,105 @@ Rows 1-23 of round 5 stand, except row 19b (`NODE_OPTIONS`), which row 24 now co
 
 ### MCPs used
 None. Read `sdk.mjs` (0.3.331: `iP`, `vX`, `ProcessTransport`) and the JavaScript text inside the bundled `claude.exe` (2.1.331: the global config path, `primaryApiKey`, the profile store, the config home's NFC form, the env names the CLI reads); measured the rest with `claude auth status --json` in an isolated home.
+
+## Round 7 (2026-11-26): settings `env` blocks follow the allow list (decision 60)
+Developer: Claude Fable 5.2, xhigh effort. Tests: tester's `tests/acceptance/T21/round7.test.ts` (5f59c14; 58 of 78 red) and `round6-verify.test.ts` (6 red).
+
+### What failed in round 6
+A settings `env` block was still judged by a list of forbidden names (decision 54 plus round 6's place names). The CLI applies such a block to its own env after it has started, so `ANTHROPIC_CUSTOM_HEADERS` in a block sent the caller's key, and `ANTHROPIC_BASE_URL` in a block sent the plan login to another server. Round 6 named this door in its residual list and left it open.
+
+### What this round does differently from rounds 1-6
+A block is judged the way `options.env` is: by what it may set (`SAFE_ENV_NAMES`), not by what it must not. There is one judge (`judgeEnvBlock`), called from the one place where every settings source ends up (`collectReasons`), so both checks and every entry point (`assertPlanAuth`, `withPlanGuard`, `SdkDriver`, the spawn check) get it. Nothing else moves: the list, the snapshot, the spawn guard and the child's own env are as round 6 left them.
+
+### Ground truth (win32, bundled CLI 2.1.331)
+The tester's measurements (top of `round7.test.ts`), which the rule follows: a string value is applied; an array, a number or a boolean is applied as its text; lower-case and mixed-case names are applied on win32; with two `env` keys, or one name twice, the last wins (as `JSON.parse`); a name that holds `=`, a `__proto__` key whose value is an object, and `permissions.env` are not applied; an `env` that is not a record makes the CLI refuse those settings.
+
+Measured or read this round by the developer (a local server and a dead proxy, an isolated home, a fake key; scripts not committed):
+- **The value schema** in the binary is a record of text to a coercing text type (`Te(r(),uCe.string())`, where `uCe` is `{string, number, boolean}`): values are turned into text, not checked for being text.
+- **A `null` or object value does not stop the block.** With `T21R7_NULL: null` (or an object) beside the header pair, the header was still sent. So such a value is either applied as some text or skipped by itself; the check cannot tell which.
+- **An empty name does not stop the block either.** A name that holds `=` is not applied, with a blank or a set value (`"ANTHROPIC_CUSTOM_HEADERS=x-api-key: <key>": ""` sent nothing; `"ANTHROPIC_BASE_URL=<url>": ""` did not move the requests).
+- **Project and local blocks are applied** in a print-mode run (the header was sent from both), so they are no safer than user blocks.
+- **A top-level `__proto__` that holds an `env` block is not applied** (file and `--settings`).
+- **The CLI's config files carry an `env` block too, and the CLI applies it (found this round).** `.claude.json` under the config dir, `.claude.json` under the home (no config dir) and the legacy `.config.json`: with `{"env": {"ANTHROPIC_BASE_URL": <local>, "ANTHROPIC_CUSTOM_HEADERS": "x-api-key: <key>"}}` the key was sent, also with `--setting-sources=` (no settings source at all, which is how ultron's own sessions run). With `{"env": {"ANTHROPIC_API_KEY": <key>}}` in either file, `claude auth status --json` reports `authMethod: api_key`, `apiKeySource: ANTHROPIC_API_KEY`. The binary calls it the legacy env map and filters it as source `globalConfig`, in the same pass as the settings blocks. The spawn check has read these files since round 6, for `primaryApiKey` only. An `apiKeyHelper` in `.claude.json` is not used (measured).
+- **Read, not measured:** the CLI also reads the `env` block of a settings source that is switched off, and applies the names it treats as opt-outs from it (`optOutOnlySources` in the binary). See the residual list.
+
+### Design
+**The judge (`judgeEnvBlock`, `plan-guard.ts`).** Input: the platform and one `env` block as parsed JSON. Each key is one name, matched whole, sorted by `sortName` (the function `options.env` names go through). In this order:
+1. *A billing name* (`PLAN_AUTH_VARS`, decisions 24, 27, 55) or the managed-settings path (decision 54), with a value that is not blank: refused with the billing text, `NAME (env in <source>) is set, so this session would bill per call` (60 c). Unchanged for the billing names; new for the managed path, which a block could set until now.
+2. *A place name* (`CLAUDE_CONFIG_DIR`, `HOME`, `USERPROFILE`, `ANTHROPIC_CONFIG_DIR`, `APPDATA`, `XDG_CONFIG_HOME`), set at all, blank too: refused as in round 6 (proposed 59 m), same text. Three of them are on the list; in a block they stay refused, since the block moves the config after the check has read it.
+3. *A listed name*: goes ahead.
+4. *Any other name* with a value that is not blank: refused (60 a), `The env block of <source> sets NAME, which is not on the list of env names known to be safe for the Claude process (SAFE_ENV_NAMES), and that process would apply it.` One message names every source and every name. A name is shown as written when it is plain printable ASCII of ordinary length (`shownEnvName`, as for `options.env`), else described. No value is ever shown.
+
+**Blank (60 b).** A string that is empty or all white space (`isBlank`, the test `options.env` uses). It counts as unset for rules 1 and 4.
+
+**Case.** win32 rules fold: the billing and place names with JavaScript's fold (as before), the list with the ASCII fold of round 6. Other platforms match exactly, so `tz` under linux rules is an unlisted name. The message shows the name as the block wrote it.
+
+**The source names** are today's labels: `options.settings` for the option in any form, `the child's --settings` at the spawn, `user settings <path>`, `project settings <path>`, `local settings <path>`; the resume copy is a user file whose path holds `claude-resume-`.
+
+**Where it runs.** `collectReasons` already gathers every settings source the check reads into one list (`found`): at L1 from the snapshot (the `settings` option as object, JSON text or file path; the user, project and local files of the sources in use), at L2 from the real argv and the files under the child's config dir and cwd, read at the spawn. The loop over that list calls the judge. So the rule holds in the bare `assertPlanAuth`, in `withPlanGuard`, in `SdkDriver` before `query()`, and again at the spawn (a block written inside `query()`, or copied into `claude-resume-*`, is read there). Unlike 59 (b), it does not depend on who starts the child: a block is applied by the CLI, never left out, so it is refused wherever it is read.
+
+**The config files (proposed 60 g, own commits).** At L2 the `env` block of each config file the spawn check reads (`.claude.json`, `.config.json`; the same files and places as 59 e) goes through the same judge, with the source `config file <path>`. Only the block: no helper key is looked for there (measured: not used). L1 does not read these files (round 6: it cannot say which config dir or home the child will use), so the bare `assertPlanAuth` and `withPlanGuard` do not see such a block; every real child goes through L2.
+
+**`allowApiKey: true`.** Unchanged: no check, the block is the caller's.
+
+### Fail-closed choices
+- **A value that is not text counts as set**: an array, a number, a boolean (the CLI applies their text), and also an object and `null` (the CLI may apply or skip them; the tests accept either). Also when its text would be blank (`[]`, `[""]`).
+- **Any spelling that is set refuses.** On win32 `{"x_name": "v", "X_NAME": ""}` is refused although the CLI may end with the blank one: the check does not copy the CLI's order between spellings. The same JSON key twice is one key (the last, as `JSON.parse` and the CLI).
+- **A key is matched whole.** An empty key, or one that holds `=`, is never listed, so it is refused when its value is not blank, although the CLI does not apply it. Its name is described, not shown (a value could hide after the `=`).
+- **`__proto__`, `constructor` and the like are names like any other** (own keys of the parsed block): refused when set.
+- **A block in a file the check reads is judged even if the CLI would filter it** (project and local blocks, a config file the legacy file shadows).
+- **Not fail closed, on purpose: an `env` that is not a record** (text, a list, a number, a boolean, `null`) is not refused. It can name no variable (a list's keys are index numbers), and the CLI refuses to load those settings.
+- **Not fail closed, by 60 (b): a blank value goes ahead**, also for the managed-settings path, which decision 54 refuses "set at all" in the child's own env. See the residual list.
+
+### Spec text proposed for the owner (not in `spec.md`; built as written here)
+- **60 (a), the name.** A block's key is matched whole: exactly on POSIX, in any ASCII case on win32. A key that is empty or holds `=` is not on the list.
+- **60 (a), values that are not text.** Every JSON value except a blank string counts as set.
+- **60 (c), the managed-settings path** in a block: refused with the billing text when its value is not blank.
+- **60 (g), the config files.** The `env` block of `.claude.json` and of the legacy `.config.json`, wherever the spawn check reads them (59 e), follows the same rule as a settings block, billing names and place names included; the refusal names the file. Reason: the CLI applies it like a user settings block, even with no settings source, and `ANTHROPIC_API_KEY` there bills per call.
+- **60 (h), an `env` that is not a record** sets no name and is not refused.
+- **Kept from round 6 (59 m):** a block that sets a place name is refused set at all, blank too, although three of those names are on the list.
+
+### Caller-to-child paths: rows changed or added in round 7
+Rows 1-38 stand, with these changes (new text in bold):
+| # | Path | Closed by |
+|---|---|---|
+| 26 | A billing name anywhere (59 c): `process.env`, `options.env`, a prototype, a propagator, a settings `env` block, **the `env` block of a config file** | L1 and L2: refused when set; blank is left out of the child's env (h). **The managed-settings path in a block is refused the same way when set. A config file's block is read at L2** |
+| 35 | A settings `env` block that moves the config home or the profile store after the child has started, **or the block of a config file that does** | L1 and L2: refused (proposed 59 m); **the config file's block at L2** |
+| 39 | A name off the list set by a settings `env` block: the `settings` option (object, JSON text, file path; behind a getter, a Proxy or `toJSON`), `--settings` in the argv, a user, project or local file, the SDK's `claude-resume-*` copy; any JSON value that is not a blank string; any case on win32; a second `env` key; a file written inside `query()` | L1 and L2: refused, naming source and name (decision 60) |
+| 40 | The `env` block of `.claude.json` or `.config.json` under the child's config dir or home (the CLI applies it with no settings source too) | L2: the same judge, naming the file (proposed 60 g) |
+
+### Files
+| File | Change |
+|---|---|
+| `src/session/plan-guard.ts` | `judgeEnvBlock`; `collectReasons` calls it for every settings source and, at the spawn, for the config files' blocks; `Reasons.blocks` and its sentence in `refuse` |
+| `tests/unit/session/plan-guard-t21-r7.test.ts` (new) | TDD unit tests for decision 60 on the settings sources, both checks |
+| `tests/unit/session/plan-guard-t21-r7-config.test.ts` (new) | TDD unit tests for the config files' `env` block (proposed 60 g) |
+| `tests/unit/session/plan-guard-t21-r6.test.ts` | Two round 6 assertions that pinned the rule decision 60 replaces ("other names in an env block still go ahead"; a lower-case place name "goes ahead" under linux rules) now state the new rule |
+
+No change to `spawn-guard.ts`, `sdk-driver.ts`, `index.ts` or `SAFE_ENV_NAMES`.
+
+### Order
+1. This plan. 2. Failing unit tests for decision 60. 3. The fix. 4. Failing unit tests for the config files' block. 5. That fix. 6. Build, lint, T21 + T19 + T06 + T26 acceptance, full test, stress; the result lines go into the round's report. Steps 4 and 5 are their own commits, so the owner can drop 60 (g) by reverting them.
+
+### Risks
+- **Over-refusal, by design of decision 60.** A user, project or local settings file whose `env` block sets any name off the list (`ANTHROPIC_MODEL`, `DISABLE_TELEMETRY`, a proxy) refuses every session that loads that source, until the name is removed or `--allow-api-key` is passed. Ultron's own sessions load no settings source and pass no `settings`.
+- **Over-refusal by 60 (g).** A `.claude.json` (or legacy `.config.json`) under the child's config dir or home whose `env` block sets a name off the list refuses every session on that machine, ultron's own included, since the CLI reads that file with no settings source too. **For the owner:** the first live `ultron run` reads the real `~/.claude.json` at the spawn (as since round 6); this round never read it, so whether it holds an `env` block is not known.
+- **Scope.** 60 (g) is not in the approved text of decision 60, which lists settings sources. It is built because the path was measured (a key sent; `authMethod: api_key`) and the file is one the check already reads; it is two commits that revert cleanly.
+- **Message text.** The new sentence stands beside the three existing ones; a test that matches a whole message would notice. None was found.
+- **Older unit tests.** Developer unit tests of earlier rounds that put a made-up name in a block and expect "goes ahead" are aligned to the new rule, as the tester did for the acceptance tests in 5f59c14.
+
+### Residual paths (open; for the next testers and the owner)
+Round 6's list stands, minus its first entry (settings `env` blocks as a deny list), which this round closes. Still open or newly seen:
+- **A white-space-only value in a block is applied by the CLI as that text.** In `options.env` a blank unlisted name is left out of the child's env; in a block the check cannot leave anything out, and 60 (b) lets it through. Where such a value means something, it is open: on POSIX a file or socket really named with one space in the child's cwd (`ANTHROPIC_UNIX_SOCKET`, `NODE_EXTRA_CA_CERTS`, the managed-settings path if a block can set it there). Not reachable on Windows (no such file name). Closing it needs "only the empty string is blank in a block", which `round7.test.ts` 619-635 pins the other way.
+- **Blocks in sources the check does not read.** The `env` block of a settings source that is switched off: by its code the CLI still applies opt-out names from it (read, not measured). Managed, policy and remote settings (existence of the managed ones is refused; `remote-settings.json` and `state/hybrid-settings*.json` under the config dir are not read). Any `env` a plugin or an MCP config brings.
+- **Listed names in a block.** A block may set `PATH`, `TEMP`, `SYSTEMROOT`, `CLAUDE_CODE_OAUTH_TOKEN`, `CLAUDE_SECURESTORAGE_CONFIG_DIR` and the other listed names (60 f): the doubts round 6 recorded for the child's env hold for a block too, and a block applies them after the check has read the child's env.
+- **How the CLI parses versus how the check parses.** The check reads strict UTF-8 JSON and takes the last of a repeated key. A file the CLI would read differently (comments, another encoding) is refused as unreadable; a difference this round did not find would let a block through.
+- **Config files at L1.** `assertPlanAuth` and `withPlanGuard` alone do not read `.claude.json`, so a block there is seen only at the spawn (as `primaryApiKey`).
+- **Other keys of the config files.** Only `primaryApiKey` and the `env` block are judged; the rest of `.claude.json` (per-project entries, cached state) is not.
+- **Not measured on POSIX or macOS:** everything above is win32 with CLI 2.1.331.
+
+### Proof
+`npm run build`, `npm run lint`, `npx vitest run tests/acceptance/T21 tests/acceptance/T19 tests/acceptance/T06 tests/acceptance/T26`, `npm test`, `npm run test:stress`, at the last commit of the round; the result lines are in the round's report.
+
+### MCPs used
+None. Read the JavaScript text inside the bundled `claude.exe` (2.1.331: the `env` value schema, the legacy env map, the order of env sources) and ran the CLI offline against a local server and with `auth status --json` in an isolated home.
