@@ -351,14 +351,20 @@ describe("decision 57: the pinned snapshot", () => {
 // ================================================================== decision 57: the spawn check
 
 describe("decision 57: assertSpawnPlanAuth returns exactly what it checked", () => {
-  it("the env is a new frozen null-prototype record of strings, inherited names included as own", () => {
-    const env = Object.assign(Object.create({ INHERITED: "i", N: 5 }), { PATH: "/bin", HOME: home, U: undefined });
+  it("the env is a new frozen null-prototype record of strings, inherited listed names included as own", () => {
+    // Round 6 (decision 59 a): only names on SAFE_ENV_NAMES are handed on, so the inherited ones here are listed.
+    const env = Object.assign(Object.create({ LANG: "C", TZ: 5 }), {
+      PATH: "/bin",
+      HOME: home,
+      USERPROFILE: home,
+      U: undefined,
+    });
     const got = spawnCheck(process.platform, request({ env }));
     const out = got.env as Record<string, unknown>;
     expect(out).not.toBe(env);
     expect(Object.getPrototypeOf(out)).toBeNull();
     expect(Object.isFrozen(out)).toBe(true);
-    expect({ ...out }).toEqual({ PATH: "/bin", HOME: home, INHERITED: "i", N: "5" });
+    expect({ ...out }).toEqual({ PATH: "/bin", HOME: home, USERPROFILE: home, LANG: "C", TZ: "5" });
     for (const k of Reflect.ownKeys(out)) expect(typeof out[k as string]).toBe("string");
   });
 
@@ -390,8 +396,9 @@ describe("decision 57: assertSpawnPlanAuth returns exactly what it checked", () 
         return reads === 1 ? "" : SECRET;
       },
     });
+    // Round 6 (decision 59 h): the blank answer that was checked counts as unset, so the name is left out.
     const got = spawnCheck(process.platform, request({ env }));
-    expect((got.env as Record<string, string>)[KEY]).toBe("");
+    expect(Object.keys(got.env as object)).not.toContain(KEY);
     expect(reads).toBe(1);
   });
 
@@ -508,9 +515,10 @@ describe("decision 57: the spawn check reads env names as the child reads them",
     expect(spawnMsg(request({ env }), "linux")).toBeUndefined();
   });
 
-  it("blank billing values proceed and stay blank", () => {
-    const got = spawnCheck(process.platform, request({ env: { [KEY]: "  ", [TOKEN]: "", HOME: home } }));
-    expect((got.env as Record<string, string>)[KEY]).toBe("  ");
+  it("blank billing values proceed and are left out of the child's env (round 6, decision 59 h)", () => {
+    const env = { [KEY]: "  ", [TOKEN]: "", HOME: home, USERPROFILE: home };
+    const got = spawnCheck(process.platform, request({ env }));
+    expect({ ...(got.env as object) }).toEqual({ HOME: home, USERPROFILE: home });
   });
 
   it("process.env plays no part: only the request's env reaches the child", () => {
@@ -532,13 +540,20 @@ describe("decision 57: the spawn check reads env names as the child reads them",
     expect(spawnMsg(request({ env: undefined }))).toContain(TOKEN);
   });
 
-  it("NODE_OPTIONS that still reaches the child (the SDK deletes only its own exact key) is refused", () => {
+  it("NODE_OPTIONS in any form the child would read (the SDK deletes only its own exact key) is left out", () => {
+    // Round 6 (decision 59 a): round 5 refused these; the name is not on SAFE_ENV_NAMES, so it never reaches the child.
     const flags = `--require ${SECRET}.cjs`;
-    expect(spawnMsg(request({ env: Object.create({ NODE_OPTIONS: flags }) }))).toContain("NODE_OPTIONS");
-    expect(spawnMsg(request({ env: { "NODE_OPTIONS=--require": `${SECRET}.cjs` } }))).toContain("NODE_OPTIONS");
-    expect(spawnMsg(request({ env: { node_options: flags } }), "win32")).toContain("NODE_OPTIONS");
-    expect(spawnMsg(request({ env: { node_options: flags } }), "linux")).toBeUndefined();
-    expect(spawnMsg(request({ env: { NODE_OPTIONS: "  " } }))).toBeUndefined();
+    const names = { HOME: home, USERPROFILE: home };
+    for (const [env, platform] of [
+      [Object.assign(Object.create({ NODE_OPTIONS: flags }), names), process.platform],
+      [{ "NODE_OPTIONS=--require": `${SECRET}.cjs`, ...names }, process.platform],
+      [{ node_options: flags, ...names }, "win32"],
+      [{ node_options: flags, ...names }, "linux"],
+      [{ NODE_OPTIONS: "  ", ...names }, process.platform],
+    ] as const) {
+      const got = spawnCheck(platform, request({ env }));
+      expect({ ...(got.env as object) }).toEqual(names);
+    }
   });
 });
 

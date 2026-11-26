@@ -4,6 +4,11 @@
 // started: a stub stands in for the child, except one test that runs a tiny JS program through
 // `pathToClaudeCodeExecutable`. HOME, USERPROFILE and CLAUDE_CONFIG_DIR point at a temp dir, every run passes a
 // temp cwd, and a stub managed-policy probe is installed for every test.
+//
+// Round 6 (decision 59 f): `hostSpawn` is refused under the check, so the runs that watched the runtime's own
+// spawn through it now watch `child_process.spawn` as `spawn-guard.ts` imports it (the SDK's own bundle is not
+// transformed by Vitest, so the stock SDK's spawn is never hooked; the stock runs keep `hostSpawn`). Names the
+// tests write into `options.env` are listed ones (decision 59 b).
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -15,6 +20,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type ManagedPolicyProbe, PlanAuthError, setManagedPolicyProbe } from "../../../src/session/plan-guard.js";
 import { SdkDriver } from "../../../src/session/sdk-driver.js";
 import type { DriverEvent, SessionRequest } from "../../../src/session/types.js";
+
+type SpawnFn = (command: string, args: string[], options: Record<string, unknown>) => unknown;
+
+/** A hook on node:child_process `spawn` as the runtime's own spawn imports it; `fn` unset: the real spawn. */
+const spawnHook = vi.hoisted(() => ({ fn: undefined as SpawnFn | undefined }));
+vi.mock("node:child_process", async (importOriginal) => {
+  const real = await importOriginal<typeof import("node:child_process")>();
+  const realSpawn = real.spawn as unknown as SpawnFn;
+  const spawn = (command: string, args: string[], options: Record<string, unknown>) =>
+    (spawnHook.fn ?? realSpawn)(command, args, options);
+  return { ...real, spawn, default: { ...real, spawn } };
+});
 
 const KEY = "ANTHROPIC_API_KEY";
 const SECRET = "t21-r5-spawn-secret-value";
@@ -58,6 +75,7 @@ beforeEach(() => {
 
 afterEach(() => {
   unplant();
+  spawnHook.fn = undefined;
   for (const c of controllers.splice(0)) c.abort();
   setManagedPolicyProbe(undefined);
   for (const v of TOUCHED) {
@@ -188,10 +206,11 @@ describe("round 5: SdkDriver gives query() its own spawnClaudeCodeProcess", () =
   });
 
   it("no caller spawn: query() still gets a function, and no auth key the caller did not pass", async () => {
-    const hostSpawn = vi.fn(() => fakeChild());
-    const r = await runDriver({ hostSpawn });
+    const nodeSpawn = vi.fn(() => fakeChild());
+    spawnHook.fn = nodeSpawn;
+    const r = await runDriver({});
     expect(typeof r.passed?.spawnClaudeCodeProcess).toBe("function");
-    expect(hostSpawn).toHaveBeenCalledTimes(1);
+    expect(nodeSpawn).toHaveBeenCalledTimes(1);
     for (const f of ["settings", "extraArgs", "executableArgs", "projectConfigRoot", "managedSettings"]) {
       expect(Object.hasOwn(r.passed ?? {}, f), f).toBe(false);
     }
@@ -325,15 +344,18 @@ describe("round 5: the spawn check runs on what the SDK built inside query()", (
     }
   });
 
-  it("NODE_OPTIONS: the SDK drops the caller's own; one planted on Object.prototype inside query() is refused", async () => {
+  it("NODE_OPTIONS: the caller's own is refused by name (59 b); one planted on Object.prototype inside query() is left out", async () => {
+    // Round 6: round 5 let the SDK drop the caller's own key and refused the planted one. The name is not on
+    // SAFE_ENV_NAMES, so writing it in options.env is refused, and a planted one never reaches the child.
     const seen: SpawnRequest[] = [];
     const mine = callerSpawn(seen, unplant);
     const own = await runDriver({
       spawnClaudeCodeProcess: mine,
       env: { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, NODE_OPTIONS: "--no-warnings" },
     });
-    expect(own.error).not.toBeInstanceOf(PlanAuthError);
-    expect(Object.keys(seen[0]?.env ?? {})).not.toContain("NODE_OPTIONS");
+    expect(own.error).toBeInstanceOf(PlanAuthError);
+    expect((own.error as Error).message).toContain("NODE_OPTIONS");
+    expect(mine).not.toHaveBeenCalled();
     const planted = await runDriver({
       spawnClaudeCodeProcess: mine,
       systemPrompt: inQuery(() => {
@@ -341,16 +363,16 @@ describe("round 5: the spawn check runs on what the SDK built inside query()", (
       }),
     });
     unplant();
-    expect(planted.error).toBeInstanceOf(PlanAuthError);
-    expect((planted.error as Error).message).toContain("NODE_OPTIONS");
+    expect(planted.error).not.toBeInstanceOf(PlanAuthError);
     expect(mine).toHaveBeenCalledTimes(1);
+    expect(Object.keys(seen[0]?.env ?? {})).not.toContain("NODE_OPTIONS");
   });
 
   it("a JS program: a script planted before its path inside query() is refused, the program never starts", async () => {
-    const hostSpawn = vi.fn(() => fakeChild());
+    const nodeSpawn = vi.fn(() => fakeChild());
+    spawnHook.fn = nodeSpawn;
     const program = put(join(temp("cli"), "cli.mjs"), "");
     const r = await runDriver({
-      hostSpawn,
       pathToClaudeCodeExecutable: program,
       systemPrompt: inQuery(() => {
         proto.executableArgs = ["planted.mjs"];
@@ -358,10 +380,10 @@ describe("round 5: the spawn check runs on what the SDK built inside query()", (
     });
     unplant();
     expect(r.error).toBeInstanceOf(PlanAuthError);
-    expect(hostSpawn).not.toHaveBeenCalled();
-    const clean = await runDriver({ hostSpawn, pathToClaudeCodeExecutable: program });
+    expect(nodeSpawn).not.toHaveBeenCalled();
+    const clean = await runDriver({ pathToClaudeCodeExecutable: program });
     expect(clean.error).not.toBeInstanceOf(PlanAuthError);
-    expect(hostSpawn).toHaveBeenCalledTimes(1);
+    expect(nodeSpawn).toHaveBeenCalledTimes(1);
   });
 
   it("Object.prototype.toJSON planted inside query() rewrites the --settings the SDK builds: read from the argv, refused", async () => {
@@ -423,6 +445,7 @@ describe("round 5: with no caller spawn the wrapper does what the SDK's own spaw
     options: Record<string, unknown>;
   }
 
+  /** Records a spawn call: the stock SDK's `hostSpawn` hook, or the runtime's `child_process.spawn` (spawnHook). */
   function hostSpawnStub(calls: HostCall[], pid?: number) {
     return (command: string, args: string[], options: Record<string, unknown>) => {
       calls.push({ command, args: [...args], options });
@@ -467,7 +490,8 @@ describe("round 5: with no caller spawn the wrapper does what the SDK's own spaw
       const want = await stock({ ...options, abortController: stockAbort });
       expect(want, "harness: the stock SDK did not reach its default spawn").toBeDefined();
       const calls: HostCall[] = [];
-      const r = await runDriver({ ...options, hostSpawn: hostSpawnStub(calls) });
+      spawnHook.fn = hostSpawnStub(calls);
+      const r = await runDriver(options);
       expect(r.error).not.toBeInstanceOf(PlanAuthError);
       expect(calls).toHaveLength(1);
       const got = calls[0] as HostCall;
@@ -486,27 +510,30 @@ describe("round 5: with no caller spawn the wrapper does what the SDK's own spaw
 
   it("a resumed session keeps --await-initialize, as the stock SDK passes it for its bundled CLI", async () => {
     const calls: HostCall[] = [];
-    await runDriver({ resume: "0b0e1c6e-4a8a-4a55-9a43-0d8c0d1b2a11", hostSpawn: hostSpawnStub(calls) });
+    spawnHook.fn = hostSpawnStub(calls);
+    await runDriver({ resume: "0b0e1c6e-4a8a-4a55-9a43-0d8c0d1b2a11" });
     expect(calls[0]?.args).toContain("--await-initialize");
     const first: HostCall[] = [];
-    await runDriver({ hostSpawn: hostSpawnStub(first) });
+    spawnHook.fn = hostSpawnStub(first);
+    await runDriver({});
     expect(first[0]?.args).not.toContain("--await-initialize");
   });
 
   it("onProcessSpawned gets the pid, as the SDK's own spawn reports it", async () => {
     const calls: HostCall[] = [];
     const onProcessSpawned = vi.fn();
-    await runDriver({ hostSpawn: hostSpawnStub(calls, 4242), onProcessSpawned });
+    spawnHook.fn = hostSpawnStub(calls, 4242);
+    await runDriver({ onProcessSpawned });
     expect(onProcessSpawned).toHaveBeenCalledTimes(1);
     expect(onProcessSpawned.mock.calls[0]?.[0]).toBe(4242);
     expect(typeof (onProcessSpawned.mock.calls[0]?.[1] as { spawnSyncMs?: unknown })?.spawnSyncMs).toBe("number");
   });
 
-  it("a refused start calls neither hostSpawn nor onProcessSpawned", async () => {
+  it("a refused start calls neither spawn nor onProcessSpawned", async () => {
     const calls: HostCall[] = [];
     const onProcessSpawned = vi.fn();
+    spawnHook.fn = hostSpawnStub(calls, 7);
     const r = await runDriver({
-      hostSpawn: hostSpawnStub(calls, 7),
       onProcessSpawned,
       systemPrompt: inQuery(() => {
         proto[KEY] = SECRET;
@@ -525,7 +552,7 @@ describe("round 5: with no caller spawn the wrapper does what the SDK's own spaw
       join(d, "fake-cli.mjs"),
       [
         'import { writeFileSync } from "node:fs";',
-        `writeFileSync(${JSON.stringify(out)}, JSON.stringify({ foo: process.env.T21_R5_FOO ?? null, key: process.env.${KEY} ?? null }));`,
+        `writeFileSync(${JSON.stringify(out)}, JSON.stringify({ foo: process.env.CLAUDE_CODE_ENTRYPOINT ?? null, key: process.env.${KEY} ?? null }));`,
         'process.stderr.write("t21-r5-stderr-line\\n");',
         "process.exit(0);",
         "",
@@ -534,7 +561,8 @@ describe("round 5: with no caller spawn the wrapper does what the SDK's own spaw
     const chunks: string[] = [];
     const r = await runDriver({
       pathToClaudeCodeExecutable: program,
-      env: { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, T21_R5_FOO: "1" },
+      // Round 6 (decision 59 b): a listed name, which SDK 0.3.331 leaves as the caller wrote it (was T21_R5_FOO).
+      env: { PATH: process.env.PATH ?? "", HOME: home, USERPROFILE: home, CLAUDE_CODE_ENTRYPOINT: "t21-r5" },
       stderr: (text: string) => {
         chunks.push(text);
       },
@@ -543,7 +571,7 @@ describe("round 5: with no caller spawn the wrapper does what the SDK's own spaw
     expect(r.error).not.toBe("timeout");
     const seen = () => chunks.join("").includes("t21-r5-stderr-line");
     for (let i = 0; i < 60 && !(existsSync(out) && seen()); i++) await new Promise((res) => setTimeout(res, 50));
-    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ foo: "1", key: null });
+    expect(JSON.parse(readFileSync(out, "utf8"))).toEqual({ foo: "t21-r5", key: null });
     expect(chunks.join("")).toContain("t21-r5-stderr-line");
   }, 15_000);
 

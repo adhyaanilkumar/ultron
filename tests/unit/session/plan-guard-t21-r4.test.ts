@@ -197,14 +197,15 @@ describe("round 4: snapshotOptions builds inert data", () => {
 describe("round 4: SdkDriver hands query() the checked snapshot", () => {
   it("query() gets inert auth fields, an equal env that is not the caller's object, and non-auth identity", async () => {
     const seen: Got[] = [];
-    const env = { FOO: "1" };
+    // Round 6 (decision 59 b): SdkDriver refuses an unlisted name written in options.env, so this one is listed.
+    const env = { LANG: "1" };
     const canUseTool = async () => ({ behavior: "allow" as const, updatedInput: {} });
     const options = { env, settings: { model: "m" }, settingSources: [], cwd: temp("c"), canUseTool };
     expect(await settle(new SdkDriver({ query: stubQuery(seen) as never }), req(options))).toBeUndefined();
     const got = seen[0]?.options ?? {};
     expect(Object.isFrozen(got)).toBe(true);
     for (const k of AUTH) expect(inert(got[k]), k).toBe(true);
-    expect(got.env).toEqual({ FOO: "1" });
+    expect(got.env).toEqual({ LANG: "1" });
     expect(got.env).not.toBe(env);
     expect(got.canUseTool).toBe(canUseTool);
     expect(() => assertPlanAuth(got as AssertPlanAuthOptions)).not.toThrow();
