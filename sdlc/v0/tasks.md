@@ -18,7 +18,8 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 7 | T12, T13, T16, T24, T25 | T11 | 4 + 3 + 2 + 1 + 2 |
 | 8 | T17, T26 | T12–T16, T24 | 5 + 1.5 |
 | 9 | T19 (round 4), T27 | T17 | 1 + 2 |
-Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave.
+| 10 | T28, T29 | T03, T16 | 2 + 0.5 |
+Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -50,6 +51,8 @@ Total ≈ 74.5 h over 9 waves, 27 tasks (T18–T20 added 2026-11-25 from wave 2 
 | T25 | Wave 6 research follow-ups | T11, T14, T23 | yes | 2 | |
 | T26 | Process-heavy tests stable under load | T24 | yes | 1.5 | |
 | T27 | Wave gate shows escalations; `changes` re-runs them | T17 | yes | 2 | |
+| T28 | `ultron check`, `build` and `run` call the T03 checker | T03, T16 | yes | 2 | |
+| T29 | `ultron check std/core.vis` does not load core twice | T16 | yes | 0.5 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -199,3 +202,15 @@ Exec-timeout, tree-kill, crash-probe and temp-dir tests (T11, T23, T25, T24) fai
 In `examples/sdlc/sdlc.vis` (and `std/sdlc.vis` if a doc type is needed), the end-of-wave gate's subject carries the TaskList plus the Escalation docs raised in that wave. `changes` re-runs the wave's escalated tasks (each in a fresh `try (rounds: 3)`), then asks again; `approve` continues; `reject` raises `Rejected`.
 - Fail fixture: the wave gate's subject lists the one escalation; `changes` re-runs that task once, then `approve` finishes. *verify_with: cli-output*
 - Pass fixture unchanged (exit 0); resume after a pause at the wave gate still works. *verify_with: vitest*
+
+### T28 — `ultron check`, `build` and `run` call the T03 checker (bug found 2026-11-27, owner: "do it now")
+`src/cli/bin.ts` starts `main` without a `check` function, so the CLI only parses and compiles; every T03 checker rule (tools narrowing, `new` on an abstract class, Bash or widened tools, overload ambiguity, enum `match` coverage, ...) is silently skipped. `ultron check` printed `ok` for a program the checker rejects. Wire T03's checker into the real command so `check`, `build` and `run` all use it; a program with checker errors exits 2 and `run` starts no session.
+- For each of these fixtures, one per checker rule family (tools widened beyond the parent, `new` on an abstract class, Bash in `tools`, two overloads with the same required names, a non-exhaustive `match` on an enum): the real `ultron check <file>`, run as a child process, prints the checker's diagnostic line with its rule id and exits 2, and `ultron build` and `ultron run --driver fake` exit 2 with the same line and start no session. *verify_with: cli-output*
+- `ultron check` on `examples/hello.vis`, `examples/reviewers.vis` and `examples/sdlc/sdlc.vis` still prints `ok` and exits 0 (if a shipped example now fails a checker rule, fix the example in the same change and list it in `plan.md`; do not weaken a rule). *verify_with: cli-output*
+- `tests/acceptance/T16` and `T03` pass unchanged. *verify_with: vitest*
+
+### T29 — `ultron check std/core.vis` does not load core twice (bug found 2026-11-27, owner: "do it now")
+`std/core.vis` is the implicit prelude of every program (`src/cli/project.ts`). Checking the file directly loads it once as the prelude and once as the user's file, so the checker reports `duplicate-enum`, `duplicate-doc` and `duplicate-type` errors for every declaration in it and exits 2. Checking or building `std/core.vis` (and `std/sdlc.vis`, which imports it) must not load it a second time. This is the same on `v0-lang` before the language rename.
+- `ultron check std/core.vis` prints `ok` and exits 0; `ultron build std/core.vis` exits 0. *verify_with: cli-output*
+- `ultron check std/sdlc.vis` has no duplicate-declaration diagnostics from `std/core.vis`. A file that really declares a name twice still reports it (a two-line fixture). *verify_with: cli-output*
+- If T28 lands first, the checker must still pass on `std/core.vis`. *verify_with: vitest*
