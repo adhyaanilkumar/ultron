@@ -17,7 +17,7 @@ Branch `v0/T21-other-auth` (worktree `C:/git/.ultron-work/v0-T21`, 70 commits ah
 - Round 8: the first tester passed (`c4832dd`); the extra Fable 5.2 tester pass was never run on the final code.
 - Round 7's extra tester failed on a plugin hook module (`1813ccb`); decision 61 closed it, which decision 63 now withdraws as unnecessary.
 - Decision 62 (hooks, MCP servers refused) was written and then withdrawn by 63, never built: it would have made almost every MCP server unusable.
-- The worktree has uncommitted edits from a tester that was stopped mid-rewrite: `tests/acceptance/T21/round7*.test.ts`, `round7-verify2`, `round8*.test.ts`. They convert refusal tests for hooks, plugins and MCP into `[outside 63]` probes. Inspect before using.
+- The worktree `C:/git/.ultron-work/v0-T21` has UNCOMMITTED, never-run, never-linted edits from a tester stopped mid-rewrite, all in `tests/acceptance/T21/`: unstaged `[outside 63]` conversions in `round8.test.ts` (35 tests), `round8-verify.test.ts` (14), `round7-verify2.test.ts` (12), `round7-verify.test.ts` (1); `round7.test.ts`, `round7-verify.test.ts` and `round8-verify.test.ts` also carry staged copies restored to their `34ea807` versions. `round9.test.ts` is back at `3dbc6f7` (decision 62 tests, which decision 63 makes obsolete). Treat all of it as a rough draft: inspect with `git status` and `git diff` before using.
 - The full `npm test` and `npm run test:stress` have NOT passed on this branch since round 6 (one aborted run showed 16 failures in the build-in-a-copy files T01, T02, T24 with no error text; T24 `isolation.test.ts` is flaky under memory load).
 
 ## To resume (about half a day)
