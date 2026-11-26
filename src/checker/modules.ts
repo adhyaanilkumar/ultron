@@ -1,8 +1,8 @@
 import { readFileSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { parseString } from "../language/parse.js";
-import { arr, type Node, nodePos, str } from "./pos.js";
-import type { Diagnostic } from "./types.js";
+import { arr, isNode, type Node, nodePos, str } from "./pos.js";
+import type { Diagnostic, LoadedModule } from "./types.js";
 
 /** One loaded `.ult` file. */
 export interface ModuleInfo {
@@ -123,4 +123,28 @@ export function loadGraph(main: ModuleInfo, stdDir: string): Graph {
     }
   }
   return { imported, diagnostics };
+}
+
+/**
+ * The import closure of `main` from modules the caller already loaded (T28). Nothing is read from disk and no
+ * import path is resolved here: the caller's loader decided both. Same order as loadGraph (a module's imports in
+ * order, then the prelude, breadth first), so the same declaration wins when two modules share a name. A loaded
+ * module is one AST object, so the visited set is by AST; a prelude or import that is `main` itself is skipped.
+ */
+export function linkGraph(main: ModuleInfo, imports: readonly LoadedModule[], prelude?: LoadedModule): Graph {
+  const seen = new Set<unknown>([main.ast]);
+  const imported: ModuleInfo[] = [];
+  const queue: unknown[] = [imports];
+  for (let i = 0; i < queue.length; i++) {
+    const targets: unknown[] = Array.isArray(queue[i]) ? [...(queue[i] as unknown[]), prelude] : [prelude];
+    for (const t of targets) {
+      const mod = (typeof t === "object" && t !== null ? t : {}) as Partial<LoadedModule>;
+      if (!isNode(mod.ast) || seen.has(mod.ast)) continue;
+      seen.add(mod.ast);
+      const path = typeof mod.file === "string" ? mod.file : undefined;
+      imported.push({ path, ast: mod.ast, pkg: packageOf(mod.ast, path) });
+      queue.push(mod.imports);
+    }
+  }
+  return { imported, diagnostics: [] };
 }

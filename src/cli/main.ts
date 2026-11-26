@@ -17,6 +17,7 @@ import {
 } from "../runtime/index.js";
 import type { AgentDriver, FakeStep, SessionRunner } from "../session/index.js";
 import { type Command, parseArgv, type RunFlags, USAGE, UsageError } from "./args.js";
+import { checkModule } from "./checker.js";
 import { EXIT, errorLine, exitCodeOf, gatePauseOf } from "./exit.js";
 import { loadFixtures } from "./fixtures.js";
 import { type OutStream, plainWriter, resultLine } from "./output.js";
@@ -65,7 +66,7 @@ export interface CliDeps {
   sdkDriver?: (o: { allowApiKey: boolean }) => AgentDriver;
   /** T12's resume (default: `journalResume`). Rejects like runProgram: a UltronError (kind) or a GatePaused. */
   resume?: (r: ResumeRequest) => Promise<ResumeOutcome | RunResult>;
-  /** T03's checker (default: none, so only parse and compile diagnostics). */
+  /** T03's checker (default: `checkModule`, the real one, T28). Tests may inject their own. */
   check?: CheckFn;
 }
 
@@ -118,7 +119,7 @@ async function dispatch(ctx: Ctx, c: Command): Promise<number> {
 /** Loads and checks a file; prints diagnostics. Undefined when there were errors (exit 2). */
 async function load(ctx: Ctx, file: string): Promise<{ abs: string; built: Built } | undefined> {
   const abs = resolveSource(ctx.io.cwd, file);
-  const loaded = await loadProject(ctx.io.cwd, abs, ctx.deps.check);
+  const loaded = await loadProject(ctx.io.cwd, abs, ctx.deps.check ?? checkModule);
   for (const w of loaded.warnings) ctx.err.line(w);
   for (const e of loaded.errors) ctx.err.line(e);
   if (!loaded.built) {
