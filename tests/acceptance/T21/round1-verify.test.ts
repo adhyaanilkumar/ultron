@@ -198,7 +198,9 @@ describe("T21 round 1: file formats the CLI loads, and ones it does not", () => 
   });
 
   it("a nested apiKeyHelper is not the setting: proceeds", () => {
-    write(userFile(), json({ permissions: { apiKeyHelper: "h" }, env: { apiKeyHelper: "h" } }));
+    // Round 7 (tester, decision 60): `env: { apiKeyHelper: "h" }` is now refused as an unlisted env name, so the
+    // second nested copy sits under another object.
+    write(userFile(), json({ permissions: { apiKeyHelper: "h" }, sandbox: { apiKeyHelper: "h" } }));
     expect(check({ cwd: dir("c") })).toBeUndefined();
   });
 

@@ -353,9 +353,11 @@ describe("T21 round 2, decision 53: what must still proceed (over-refusal guards
       "settings files present without a helper or auth env in user, project and local",
       () => {
         const c = dir("c");
-        write(userFile(), json({ model: "x", env: { FOO: "1" } }));
+        // Round 7 (tester, decision 60): a settings env block may set only names on SAFE_ENV_NAMES, so the
+        // benign names here are listed ones (FOO and ANTHROPIC_MODEL before).
+        write(userFile(), json({ model: "x", env: { TZ: "UTC" } }));
         write(join(c, ".claude", "settings.json"), json({ permissions: { allow: [] } }));
-        write(join(c, ".claude", "settings.local.json"), json({ env: { ANTHROPIC_MODEL: "x" } }));
+        write(join(c, ".claude", "settings.local.json"), json({ env: { LANG: "C" } }));
         return { cwd: c };
       },
     ],
@@ -468,7 +470,9 @@ describe("T21 round 2, decision 54: an env block that sets an auth variable is r
     });
 
     it(`${s.name}: other env keys proceed`, async () => {
-      await expectAllProceed(() => s.setup({ FOO: "1", ANTHROPIC_MODEL: "x", DISABLE_TELEMETRY: "1" }));
+      // Round 7 (tester, decision 60): only listed names may be set in a settings env block, so "other env
+      // keys" are listed ones now (FOO, ANTHROPIC_MODEL and DISABLE_TELEMETRY before; round7.test.ts refuses those).
+      await expectAllProceed(() => s.setup({ TZ: "UTC", LANG: "C", TERM: "dumb" }));
     });
 
     it(`${s.name}: win32 rules, a lowercase or mixed-case key sets the variable: refused`, () => {

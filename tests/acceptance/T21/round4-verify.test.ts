@@ -1020,7 +1020,8 @@ describe("T21 round 4 verify: time of check versus time of use", () => {
 
   it("[toctou] every auth part query() gets is frozen deep, detached from the caller, and rejects writes", async () => {
     const env = { [FOO]: "1" };
-    const settings = { model: "sonnet", env: { BAR: "2" }, permissions: { allow: ["Read"] } };
+    // Round 7 (tester, decision 60): a settings env block may set only listed names, so `[BAR]`, not "BAR".
+    const settings = { model: "sonnet", env: { [BAR]: "2" }, permissions: { allow: ["Read"] } };
     const settingSources = ["project"];
     const extraArgs = { model: "x" };
     const executableArgs = ["--model", "y"];
