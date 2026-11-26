@@ -52,7 +52,7 @@ Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the READ
 | T26 | Process-heavy tests stable under load | T24 | yes | 1.5 | |
 | T27 | Wave gate shows escalations; `changes` re-runs them | T17 | yes | 2 | |
 | T28 | `ultron check`, `build` and `run` call the T03 checker | T03, T16 | yes | 2 | |
-| T29 | `ultron check std/core.vis` does not load core twice | T16 | yes | 0.5 | |
+| T29 | `ultron check std/core.ult` does not load core twice | T16 | yes | 0.5 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
