@@ -70,7 +70,7 @@ Total ≈ 100 h over 16 waves, 40 tasks plus the T37 owner gate (T38-T39: the de
 | T38 | Demo program "Mini build": agents write a small piece of software and the runtime proves it with tests | T36 | yes | 3 | |
 | T39 | ultron runs on Linux and macOS | T36 | yes | 3 | |
 | T40 | Agent sessions carry no personal context | T31 | yes | 2 | |
-| T41 | A typed `main` entry point next to `program` | wave 14 merged | yes | 3 | |
+| T41 | A plain `main` entry point next to `program` | wave 14 merged | yes | 3 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
