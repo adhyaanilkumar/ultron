@@ -4,13 +4,14 @@
 // never reach a log line, an error line or a journal line raw: a control character can split the line for a line
 // splitter or drive a terminal (ESC, the 8-bit CSI, backspace), a bidi control can reorder what a reader sees.
 //
-// There is one definition of "bad": `classify` in scripts/lint-chars.mjs, the same function `npm run lint` runs
-// over the source. Nothing here (or anywhere in src/) keeps a list of its own; a character added there is cleaned
-// everywhere. Sinks call these functions on the whole line, once, whoever built it:
+// There is one definition of "bad": `classify` in ./char-class.js, the same function `npm run lint` runs over
+// the source (the lint script imports it from src/; the runtime never imports a lint script, so the built dist/
+// needs nothing outside itself: round 3). Nothing else in src/ keeps a list of its own; a character added there
+// is cleaned everywhere. Sinks call these functions on the whole line, once, whoever built it:
 //   logLine  - run.log (cli/run.ts `wire`), the SessionManager's log callback, the CLI's `error:` / `paused:` lines
 //   safeJson - journal.jsonl (runtime/journal.ts), the CLI's `result:` line
 //   badChar  - std/text.ts `cleanText` (gate prompts, Decision docs, the console writer)
-import { type CharClass, classify } from "../scripts/lint-chars.mjs";
+import { type CharClass, classify } from "./char-class.js";
 
 export type BadClass = CharClass | "surrogate";
 
@@ -23,7 +24,7 @@ const PARAGRAPH_SEPARATOR = 0x2029;
 const BACKSLASH = String.fromCodePoint(0x5c);
 
 /**
- * The class of a bad code point, or null. lint-chars' set, plus `surrogate`: a lone UTF-16 surrogate never shows
+ * The class of a bad code point, or null. The shared set, plus `surrogate`: a lone UTF-16 surrogate never shows
  * up in a decoded file (lint-chars sees U+FFFD there), but a string in memory can hold one, and written to a file
  * it turns into U+FFFD. TAB, LF and CR are not bad here (they are fine in a source file); each cleaner has its own
  * rule for them.
