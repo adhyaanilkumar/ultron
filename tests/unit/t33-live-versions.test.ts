@@ -3,11 +3,13 @@
 // ran against, or when that recorded run failed. The installed `claude` program is not started offline (no process
 // in `npm test`); `npm run test:live` compares it. Round 2: the record merge, the parent-session variables and the
 // live folder rule (all pure, in tests/live/versions.ts and tests/live/env.ts).
+import { mkdirSync, realpathSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { billingVars } from "../../src/cli/setup.js";
 import { BILLING_VARS } from "../../src/session/plan-guard.js";
-import { dropParentSessionVars, LIVE_DIR_VAR, liveTempRoot } from "../live/env.js";
+import { dropParentSessionVars, LIVE_DIR_VAR, liveTempRoot, realPathOf } from "../live/env.js";
 import { capOf, MAX_LIVE_CALLS } from "../live/smoke.js";
 import {
   isVersion,
@@ -198,5 +200,125 @@ describe("T33 round 2: the live folder has no spaces", () => {
       expect(liveTempRoot(repo, { [LIVE_DIR_VAR]: bad }).problem, bad).toContain("REFUSED");
     }
     if (win) expect(liveTempRoot(repo, { [LIVE_DIR_VAR]: join(repo.toUpperCase(), "tmp") }).problem).toBeDefined();
+  });
+});
+
+describe("T33 round 3: the live folder rule is checked on real paths", () => {
+  const win = process.platform === "win32";
+  // Next to the checkout, not in the system temp folder (whose real path may hold a space: the user folder).
+  const base = join(REPO, "..", `zz-t33-unit-${process.pid}`);
+  const repo = join(base, "repo");
+  const other = join(base, "other");
+  const spaced = join(base, "zz spaced");
+  const plain = !/\s/.test(realpathSync.native(join(REPO, "..")));
+  const made: string[] = [];
+
+  function link(target: string, name: string): string | undefined {
+    const at = join(base, name);
+    try {
+      symlinkSync(target, at, "junction");
+    } catch {
+      return undefined; // no link possible on this machine
+    }
+    made.push(at);
+    return at;
+  }
+
+  beforeAll(() => {
+    for (const d of [repo, other, spaced]) mkdirSync(d, { recursive: true });
+  });
+  afterAll(() => {
+    for (const l of made) {
+      try {
+        unlinkSync(l); // the link only, never its target
+      } catch {
+        // already gone
+      }
+    }
+    rmSync(base, { recursive: true, force: true });
+  });
+
+  it("realPathOf: an existing folder, a missing tail, and a link that does not resolve", () => {
+    const real = realpathSync.native(base);
+    expect(realPathOf(repo)).toBe(join(real, "repo"));
+    expect(realPathOf(join(repo, "a", "b"))).toBe(join(real, "repo", "a", "b"));
+    const dangling = link(join(base, "zz-missing"), "dangling");
+    if (dangling !== undefined) {
+      expect(realPathOf(dangling)).toBeUndefined();
+      expect(realPathOf(join(dangling, "x"))).toBeUndefined();
+      expect(liveTempRoot(repo, { [LIVE_DIR_VAR]: join(dangling, "x") }).problem).toMatch(/^REFUSED/);
+    }
+  });
+
+  it("[indirection] a link to the repo, to a folder in it, or two links deep: refused as inside the repo", () => {
+    const l1 = link(repo, "to-repo");
+    if (l1 === undefined) return;
+    mkdirSync(join(repo, "sub"), { recursive: true });
+    const l2 = link(join(repo, "sub"), "to-sub");
+    const l3 = link(l1, "to-link");
+    for (const bad of [l1, join(l1, "zz"), join(l1, "zz", "deep"), l2, l2 && join(l2, "zz"), l3 && join(l3, "zz")]) {
+      if (bad === undefined) continue;
+      const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: bad });
+      expect(r.dir, bad).toBeUndefined();
+      expect(r.problem, bad).toMatch(/^REFUSED/);
+      if (plain) expect(r.problem, bad).toContain("inside the repo");
+      expect(r.problem).not.toContain("zz-t33-unit");
+    }
+  });
+
+  it("[indirection] the repo itself named through a link: a folder in the real repo is still refused", () => {
+    const l = link(repo, "repo-alias");
+    if (l === undefined) return;
+    expect(liveTempRoot(l, { [LIVE_DIR_VAR]: join(repo, "zz") }).problem).toMatch(/^REFUSED/);
+    expect(liveTempRoot(l, { [LIVE_DIR_VAR]: join(l, "zz") }).problem).toMatch(/^REFUSED/);
+  });
+
+  it("a link to a folder outside the repo is allowed, and the folder returned is the real one", () => {
+    const l = link(other, "to-other");
+    if (l === undefined || !plain) return;
+    const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: join(l, "zz") });
+    expect(r.problem).toBeUndefined();
+    expect(r.dir).toBe(join(realpathSync.native(other), "zz"));
+  });
+
+  it("[indirection] a link that hides a space: refused on the real path, the path is not shown", () => {
+    const l = link(spaced, "nospace");
+    if (l === undefined) return;
+    const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: join(l, "zz") });
+    expect(r.dir).toBeUndefined();
+    expect(r.problem).toContain("space");
+    expect(r.problem).not.toContain("zz spaced");
+  });
+
+  it("win32: a short (8.3) name is judged by the long name behind it", () => {
+    if (!win) return;
+    const tmp = tmpdir();
+    const real = realpathSync.native(tmp);
+    if (/\s/.test(tmp) || real.toLowerCase() === tmp.toLowerCase()) return; // no short name here: nothing to test
+    const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: join(tmp, "zz-t33-live") });
+    if (/\s/.test(real)) expect(r.problem).toContain("space");
+    else expect(r.dir).toBe(join(real, "zz-t33-live"));
+  });
+
+  it("win32: other letter case, device and network paths, a trailing dot, a file stream: all refused", () => {
+    if (!win) return;
+    const real = realpathSync.native(repo);
+    const B = String.fromCodePoint(0x5c);
+    const unc = `${B}${B}localhost${B}${real[0]}$${real.slice(2)}`;
+    for (const bad of [
+      join(real.toUpperCase(), "zz"),
+      join(real.toLowerCase(), "ZZ"),
+      `${B}${B}?${B}${join(real, "zz")}`,
+      `${B}${B}.${B}${join(real, "zz")}`,
+      join(unc, "zz"),
+      join(`${real}.`, "zz"),
+      join(`${real}..`, "zz"),
+      join(base, "other", "zz."),
+      join(base, "other:zz"),
+    ]) {
+      const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: bad });
+      expect(r.dir, bad).toBeUndefined();
+      expect(r.problem, bad).toMatch(/^REFUSED/);
+    }
   });
 });

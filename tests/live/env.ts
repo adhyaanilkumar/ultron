@@ -1,6 +1,7 @@
-// T33: the environment and the folder of a live run. Not a test file (never selected by `npm test`); pure, so
-// tests/unit/t33-live-versions.test.ts checks it offline. Used by run.live.ts only.
-import { isAbsolute, join, relative, resolve } from "node:path";
+// T33: the environment and the folder of a live run. Not a test file (never selected by `npm test`), so
+// tests/unit/t33-live-versions.test.ts checks it offline (liveTempRoot reads the disk: real paths). Used by run.live.ts only.
+import { lstatSync, realpathSync } from "node:fs";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { BILLING_VARS } from "../../src/session/plan-guard.js";
 
 /**
@@ -33,11 +34,51 @@ export function dropParentSessionVars(env: Record<string, string | undefined>): 
 export const LIVE_DIR_VAR = "ULTRON_LIVE_DIR";
 
 /**
+ * The real path of `path`, which need not exist yet: the real path (`realpathSync.native`: links, junctions,
+ * Windows 8.3 short names, `subst` drives and the letter case on disk are resolved) of its nearest existing
+ * ancestor, plus the missing tail as written. A missing tail holds no link, so the result is where a later
+ * `mkdir` lands. `undefined` when an entry on the way is there but does not resolve (a dangling or looping
+ * link, a folder that may not be read): such a path cannot be checked, so the caller refuses it.
+ */
+export function realPathOf(path: string): string | undefined {
+  let head = resolve(path);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      return join(realpathSync.native(head), ...tail);
+    } catch {
+      try {
+        lstatSync(head);
+        return undefined; // it is there, yet it does not resolve
+      } catch {
+        // missing: go up
+      }
+    }
+    const up = dirname(head);
+    if (up === head) return join(head, ...tail); // not even the root is there: nothing to resolve
+    tail.unshift(basename(head));
+    head = up;
+  }
+}
+
+/**
+ * Windows only: a drive letter, then names with no second colon (a file stream) and none that ends in a dot
+ * (Windows drops a trailing dot when a program is started in the folder, so `repo.` is the repo to the CLI, yet
+ * a missing folder to realPathOf). A network or device path (two leading backslashes) does not match either: it
+ * may name the repo in a way no local check sees.
+ */
+const PLAIN_WIN_PATH = /^[A-Za-z]:(?:[\\/](?:[^\\/:]*[^\\/:.])?)*$/;
+
+/**
  * The folder every live call runs in: `ULTRON_LIVE_DIR` when set (non-blank), else `<repo>/../.ultron-live`.
  * The rule (CLAUDE.md "Things Claude gets wrong": tools break on a path with spaces): the folder must be an
- * absolute path with no white space, outside the repo. There is no silent fallback: a folder that breaks the rule
- * is a refusal that says what to set, so the run never starts in a folder nobody chose. The problem text names
- * the rule and the variable, never the path (the report must not show the home folder).
+ * absolute path with no white space, outside the repo. Every check after "absolute" is made on REAL paths
+ * (`realPathOf`, for the folder and for the repo), never on the text given: a junction, a link, a short name
+ * or another letter case may name a folder inside the repo, or hide a space. The folder returned is that real
+ * path, so the folder used is the folder checked. On Windows it must also be a plain drive path
+ * (PLAIN_WIN_PATH). There is no silent fallback: a folder that breaks the rule is
+ * a refusal that says what to set, so the run never starts in a folder nobody chose. The problem text names the
+ * rule and the variable, never the path (the report must not show the home folder).
  */
 export function liveTempRoot(
   repo: string,
@@ -47,13 +88,18 @@ export function liveTempRoot(
   const chosen = given !== undefined && given.trim() !== "";
   const what = chosen ? LIVE_DIR_VAR : "the default live folder (next to the repo)";
   const fix = `Set ${LIVE_DIR_VAR} to an absolute folder without spaces, outside the repo (for example C:\\git\\.ultron-live).`;
-  if (chosen && !isAbsolute(given)) return { problem: `REFUSED: ${what} is not an absolute path. ${fix}` };
-  const dir = chosen ? resolve(given) : join(repo, "..", ".ultron-live");
-  if (/\s/.test(dir)) return { problem: `REFUSED: ${what} has a space in its path. ${fix}` };
-  const win = process.platform === "win32";
-  const rel = relative(win ? resolve(repo).toLowerCase() : resolve(repo), win ? dir.toLowerCase() : dir);
-  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) {
-    return { problem: `REFUSED: ${what} is inside the repo. ${fix}` };
-  }
+  const refuse = (why: string) => ({ problem: `REFUSED: ${what} ${why}. ${fix}` });
+  if (chosen && !isAbsolute(given)) return refuse("is not an absolute path");
+  const text = chosen ? resolve(given) : join(repo, "..", ".ultron-live");
+  if (/\s/.test(text)) return refuse("has a space in its path");
+  const dir = realPathOf(text);
+  const home = realPathOf(repo);
+  if (dir === undefined || home === undefined) return refuse("cannot be checked (a link in its path does not resolve)");
+  if (/\s/.test(dir)) return refuse("has a space in its real path (behind a link or a short name)");
+  if (process.platform === "win32" && !PLAIN_WIN_PATH.test(dir)) return refuse("is not a plain local drive path");
+  // Windows and macOS names are case-insensitive; the missing tail keeps the case it was written in.
+  const fold = (p: string) => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
+  const rel = relative(fold(home), fold(dir));
+  if (rel === "" || (!rel.startsWith("..") && !isAbsolute(rel))) return refuse("is inside the repo");
   return { dir };
 }
