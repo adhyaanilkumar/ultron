@@ -189,6 +189,8 @@ export interface FakeMode {
   denialsValue?: unknown;
   /** Error texts carry these synthetic secrets (the report must never echo them). */
   secretErrors?: boolean;
+  /** Error texts also echo these variables of the session env (as a CLI debug line might). */
+  echoEnv?: string[];
 }
 
 export interface FakeCli {
@@ -245,11 +247,14 @@ export function fakeCli(mode: FakeMode = {}): FakeCli {
       const errorText = mode.secretErrors
         ? `request failed for ${SYN.email} with key ${SYN.key} ${ESC}[31mred${ESC}[0m\r`
         : "fake CLI error";
+      const env = isRecord(options.env) ? options.env : {};
+      const echoed = (mode.echoEnv ?? []).map((n) => `${n}=${String(env[n] ?? process.env[n] ?? "")}`).join(" ");
+      const fullError = echoed === "" ? errorText : `${errorText} ${echoed}`;
       const fail = (why: string) => ({
         type: "result",
         subtype: "error_during_execution",
         is_error: true,
-        errors: [`${why}: ${errorText}`],
+        errors: [`${why}: ${fullError}`],
         permission_denials: [],
         session_id: sessionId,
         total_cost_usd: 0,
@@ -258,7 +263,7 @@ export function fakeCli(mode: FakeMode = {}): FakeCli {
       if (mode.allError || (schema && mode.refuseSchema?.(schema))) {
         call.outcome = "error";
         yield fail(mode.allError ? "fake failure" : "the CLI refused the output schema");
-        throw new Error(`Claude Code returned an error result: ${errorText}`);
+        throw new Error(`Claude Code returned an error result: ${fullError}`);
       }
       let turns = 1;
       const target = outsidePath(prompt, cwd);
