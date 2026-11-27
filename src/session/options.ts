@@ -69,7 +69,8 @@ export function isShellTool(t: string): boolean {
 /** Receives what every hook call sees: activity, the session id, and denials. */
 export interface HookRecorder {
   onHook(input: unknown): void;
-  onDeny(toolUseId: string): void;
+  /** T31: also gets the hook input's tool name and the denying hook's own reason (never the tool input). */
+  onDeny(toolUseId: string, tool: string, reason: string): void;
 }
 
 export interface BuildOptionsInput {
@@ -141,11 +142,15 @@ function wrap(cb: HookCallback, rec: HookRecorder): HookCallback {
   return async (input, toolUseID, opts) => {
     rec.onHook(input);
     const out = await cb(input, toolUseID, opts);
-    const specific = (out as { hookSpecificOutput?: { permissionDecision?: unknown } }).hookSpecificOutput;
+    const specific = (
+      out as { hookSpecificOutput?: { permissionDecision?: unknown; permissionDecisionReason?: unknown } }
+    ).hookSpecificOutput;
     if (specific?.permissionDecision === "deny") {
       const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
       const id = typeof i.tool_use_id === "string" ? i.tool_use_id : (toolUseID ?? `anon-${Math.random()}`);
-      rec.onDeny(id);
+      const tool = typeof i.tool_name === "string" ? i.tool_name : "";
+      const reason = typeof specific.permissionDecisionReason === "string" ? specific.permissionDecisionReason : "";
+      rec.onDeny(id, tool, reason);
     }
     return out;
   };
@@ -163,6 +168,8 @@ export function buildOptions(x: BuildOptionsInput): Record<string, unknown> {
     workspaceRoot: x.workspaceRoot,
     workspace: (ir.workspace ?? "none") as Parameters<typeof createGuard>[0]["workspace"],
     tools: allowed,
+    // T31: the same condition that sets outputFormat below; allowedTools/disallowedTools stay as they are.
+    structuredOutput: Boolean(x.output),
     ...(x.journal ? { journal: x.journal } : {}),
     ...(x.claims ? { claims: x.claims } : {}),
     ...(x.iteration ? { iteration: [...x.iteration] } : {}),

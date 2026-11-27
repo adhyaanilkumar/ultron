@@ -11,7 +11,13 @@ import {
   type SessionRequest,
 } from "../../src/session/index.js";
 import { buildOptions } from "../../src/session/options.js";
-import { asObj, call, ctxFor, makeWorld as makeGuardWorld, type World as GuardWorld } from "../acceptance/T07/helpers.js";
+import {
+  asObj,
+  call,
+  ctxFor,
+  type World as GuardWorld,
+  makeWorld as makeGuardWorld,
+} from "../acceptance/T07/helpers.js";
 import {
   makeWorld,
   type Program,
@@ -110,8 +116,9 @@ describe("T31 buildOptions: the allowance follows the output schema", () => {
 
   async function decide(options: Record<string, unknown>, cwd: string, tool: string): Promise<string> {
     const hooks = (options.hooks as { PreToolUse: unknown[] }).PreToolUse;
-    return (await runPreToolUse(hooks as never, { tool_name: tool, tool_input: {}, tool_use_id: "t", session_id: "s", cwd }))
-      .decision;
+    return (
+      await runPreToolUse(hooks as never, { tool_name: tool, tool_input: {}, tool_use_id: "t", session_id: "s", cwd })
+    ).decision;
   }
 
   function opts(output: boolean): { options: Record<string, unknown>; dir: string } {
@@ -254,7 +261,9 @@ describe("T31 SessionManager: denied tool calls go to the log", () => {
       method: "init",
       args: { tone: "plain" },
     });
-    expect(log).toContain("deny Writer.init StructuredOutput: StructuredOutput is not in this class's tools: allowlist");
+    expect(log).toContain(
+      "deny Writer.init StructuredOutput: StructuredOutput is not in this class's tools: allowlist",
+    );
   });
 
   it("a newline in a model-chosen tool name cannot start a new log line", async () => {

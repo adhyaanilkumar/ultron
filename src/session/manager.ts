@@ -261,13 +261,16 @@ export class SessionManager implements SessionRunner {
       const act = new Activity();
       let seenSession: string | undefined;
       let violation: SessionError | undefined;
+      const log = this.opts.log;
       const recorder = {
         onHook(input: unknown) {
           act.touch();
           const s = (input as { session_id?: unknown } | null)?.session_id;
           if (typeof s === "string" && s !== "") seenSession = s;
         },
-        onDeny(id: string) {
+        onDeny(id: string, tool: string, reason: string) {
+          // T31: every hook denial is visible in the run log (never the tool input, which may hold file contents).
+          log?.(`deny ${p.key} ${oneLine(tool)}: ${oneLine(reason)}`);
           denials.add(id);
           if (denials.size > MAX_DENIALS && !violation) {
             violation = new SessionError(
@@ -427,6 +430,12 @@ function wrapDriverError(key: string, e: unknown): Error {
   if (e instanceof SessionError || e instanceof PlanAuthError) return e;
   const msg = e instanceof Error ? e.message : String(e);
   return new SessionError("ApiError", `${key}: driver failed: ${msg}`, [msg], { cause: e });
+}
+
+const LINE_BREAKS = new RegExp(`[\r\n${String.fromCodePoint(0x85, 0x2028, 0x2029)}]+`, "g");
+/** Line breaks become spaces, so a model-chosen tool name cannot start a forged run-log line. */
+function oneLine(s: string): string {
+  return s.replace(LINE_BREAKS, " ");
 }
 
 function repairPrompt(problems: string[]): string {

@@ -33,6 +33,11 @@ export interface GuardContext {
   workspaceRoot: string;
   workspace: WorkspaceRule;
   tools: string[];
+  /**
+   * T31: the request has an output schema (`outputFormat` is set), so the CLI's built-in return channel
+   * `StructuredOutput` is allowed, by exact name only. Constructors leave it unset: no new allowance.
+   */
+  structuredOutput?: boolean;
   journal?: (e: JournalEntry) => void;
   /** T13: the write-claim table shared by every guard of one run. */
   claims?: WriteClaims;
@@ -89,6 +94,12 @@ export class GuardViolation extends Error {
     this.denials = denials;
   }
 }
+
+/**
+ * T31 (measured 2026-11-27): the tool through which the CLI's model returns its typed answer when `--json-schema`
+ * is set. It takes only the answer (no path); the CLI and the manager validate that answer against the schema.
+ */
+export const STRUCTURED_OUTPUT_TOOL = "StructuredOutput";
 
 /** Shell tools are never allowed in V0, even if a class lists them (spec section 4 Bash). */
 const SHELL_TOOLS = new Set(["Bash", "BashOutput", "KillShell", "KillBash", "PowerShell", "Monitor"]);
@@ -191,6 +202,7 @@ export function createGuard(ctx: GuardContext): Guard {
     workspace: normalizeWorkspace(ctx.workspace),
   };
   const allowed = new Set(ctx.tools);
+  const structuredOutput = ctx.structuredOutput === true;
   const cwd = own.abs; // the session cwd is the instance dir; the hook input's cwd is not trusted
   let denials = 0;
   let conflicts = 0;
@@ -220,6 +232,8 @@ export function createGuard(ctx: GuardContext): Guard {
 
   function decideCall(tool: string, input: Record<string, unknown>): { reason?: string; path?: string } {
     if (SHELL_TOOLS.has(tool)) return { reason: `${tool}: shell tools (Bash) are never allowed in V0; use commands:` };
+    // T31: exact name only; no path, so no path rule, no journal path and no write claim.
+    if (structuredOutput && tool === STRUCTURED_OUTPUT_TOOL) return {};
     if (!allowed.has(tool)) return { reason: `${tool} is not in this class's tools: allowlist` };
     if (UNCHECKED_PATH_TOOLS.has(tool)) return { reason: `${tool} is not supported by the path guard` };
     if (!(tool in FILE_ACCESS) && tool !== "Glob" && tool !== "Grep") return {};
