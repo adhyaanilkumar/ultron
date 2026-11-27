@@ -1,6 +1,7 @@
 // T16 plain-text output (spec 5.5, lessons L1, L14, L15): no colour or ANSI, on a TTY too, whatever NO_COLOR or
 // FORCE_COLOR say. Every write is cleaned, so text from errors, agents or gates cannot put control characters on
 // the terminal.
+import { safeJson } from "../chars.js";
 import { cleanText } from "../std/text.js";
 
 export interface OutStream {
@@ -25,23 +26,11 @@ export function plainWriter(stream: OutStream): OutStream & { line(text: string)
   };
 }
 
-const BACKSLASH = String.fromCodePoint(0x5c);
-
-/** A JSON `\uXXXX` escape for one UTF-16 unit, built from code points (no escape text in this source). */
-function jsonEscape(unit: number): string {
-  return `${BACKSLASH}u${unit.toString(16).padStart(4, "0")}`;
-}
-
 /**
  * `result: <json>` with every character that `plain` would drop written as a visible JSON escape instead, so the
  * line is plain text and `JSON.parse` gives back exactly the program's value. Ordinary text stays as it is.
+ * The escaping is the shared `safeJson` (T31 round 2), the one the journal uses too.
  */
 export function resultLine(value: unknown): string {
-  const json = JSON.stringify(value === undefined ? null : value) ?? "null";
-  let out = "";
-  for (const ch of json) {
-    if (plain(ch) === ch) out += ch;
-    else for (let i = 0; i < ch.length; i++) out += jsonEscape(ch.charCodeAt(i));
-  }
-  return `result: ${out}`;
+  return `result: ${safeJson(value)}`;
 }

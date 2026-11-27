@@ -12,6 +12,7 @@ import {
   type JournalEntry,
   type WriteClaims,
 } from "../guard/index.js";
+import { cliOutputSchema } from "./cli-schema.js";
 import { type Schemas, stateFiles } from "./contracts.js";
 import { ULTRON_RUN_TOOL } from "./ultron-mcp.js";
 
@@ -68,7 +69,8 @@ export function isShellTool(t: string): boolean {
 /** Receives what every hook call sees: activity, the session id, and denials. */
 export interface HookRecorder {
   onHook(input: unknown): void;
-  onDeny(toolUseId: string): void;
+  /** T31: also gets the hook input's tool name and the denying hook's own reason (never the tool input). */
+  onDeny(toolUseId: string, tool: string, reason: string): void;
 }
 
 export interface BuildOptionsInput {
@@ -78,7 +80,7 @@ export interface BuildOptionsInput {
   workspaceRoot: string;
   facts: Facts;
   schemas: Schemas;
-  /** Method output schema; undefined for constructors (no outputFormat). */
+  /** Compiled method output schema (sent as its CLI view); undefined for constructors (no outputFormat). */
   output?: JsonSchema;
   resume?: string;
   abortController: AbortController;
@@ -140,11 +142,15 @@ function wrap(cb: HookCallback, rec: HookRecorder): HookCallback {
   return async (input, toolUseID, opts) => {
     rec.onHook(input);
     const out = await cb(input, toolUseID, opts);
-    const specific = (out as { hookSpecificOutput?: { permissionDecision?: unknown } }).hookSpecificOutput;
+    const specific = (
+      out as { hookSpecificOutput?: { permissionDecision?: unknown; permissionDecisionReason?: unknown } }
+    ).hookSpecificOutput;
     if (specific?.permissionDecision === "deny") {
       const i = (typeof input === "object" && input !== null ? input : {}) as Record<string, unknown>;
       const id = typeof i.tool_use_id === "string" ? i.tool_use_id : (toolUseID ?? `anon-${Math.random()}`);
-      rec.onDeny(id);
+      const tool = typeof i.tool_name === "string" ? i.tool_name : "";
+      const reason = typeof specific.permissionDecisionReason === "string" ? specific.permissionDecisionReason : "";
+      rec.onDeny(id, tool, reason);
     }
     return out;
   };
@@ -162,6 +168,8 @@ export function buildOptions(x: BuildOptionsInput): Record<string, unknown> {
     workspaceRoot: x.workspaceRoot,
     workspace: (ir.workspace ?? "none") as Parameters<typeof createGuard>[0]["workspace"],
     tools: allowed,
+    // T31: the same condition that sets outputFormat below; allowedTools/disallowedTools stay as they are.
+    structuredOutput: Boolean(x.output),
     ...(x.journal ? { journal: x.journal } : {}),
     ...(x.claims ? { claims: x.claims } : {}),
     ...(x.iteration ? { iteration: [...x.iteration] } : {}),
@@ -197,7 +205,9 @@ export function buildOptions(x: BuildOptionsInput): Record<string, unknown> {
   if (model !== undefined) options.model = model;
   if (ir.maxTurns !== undefined) options.maxTurns = ir.maxTurns;
   if (ir.budget !== undefined) options.maxBudgetUsd = ir.budget;
-  if (x.output) options.outputFormat = { type: "json_schema", schema: x.output };
+  // T30: the CLI gets a fresh CLI view of the compiled schema (draft-07 strict, object root); the compiled one
+  // stays the contract the manager validates against.
+  if (x.output) options.outputFormat = { type: "json_schema", schema: cliOutputSchema(x.output) };
   if (x.ultronServer) options.mcpServers = { ultron: x.ultronServer };
   if (x.resume !== undefined) options.resume = x.resume;
   return options;

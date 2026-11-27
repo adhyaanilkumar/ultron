@@ -4,6 +4,7 @@
 import { randomBytes } from "node:crypto";
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { logLine } from "../chars.js";
 import { type Escalator, FileEscalator, JiraEscalator, resolveEscalationDoc } from "../escalation/index.js";
 import { loadFacts } from "../facts.js";
 import { WriteClaims } from "../guard/index.js";
@@ -91,7 +92,8 @@ export function wire(o: WiringOptions): Wiring {
   const logFile = join(o.runDir, "run.log");
   const log = (line: string) => {
     try {
-      appendFileSync(logFile, `${new Date().toISOString()} ${line}\n`, "utf8");
+      // T31 round 2: this is the sink. Every line, from every producer, is one clean line of plain text.
+      appendFileSync(logFile, `${new Date().toISOString()} ${logLine(line)}\n`, "utf8");
     } catch {
       // the log is best effort; the run's result never depends on it
     }
