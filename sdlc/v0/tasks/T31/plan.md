@@ -23,7 +23,7 @@ The structured-output tool is not one of the class's tools: it is the return cha
 | `src/guard/index.ts` | `STRUCTURED_OUTPUT_TOOL`, `GuardContext.structuredOutput`, the one allow line in `decideCall` |
 | `src/session/options.ts` | `structuredOutput` from `x.output`; `HookRecorder.onDeny` gets tool and reason; `wrap()` passes them |
 | `src/session/manager.ts` | the recorder logs `deny <key> <tool>: <reason>` |
-| `tests/unit/guard/structured-output.test.ts` | developer unit tests (TDD): the guard's allowance (exact name only, only with the flag, no path, no claim, shell still first), `buildOptions` wiring, `wrap()` passing tool and reason, the manager's deny log lines |
+| `tests/unit/guard-structured-output.test.ts` | developer unit tests (TDD): the guard's allowance (exact name only, only with the flag, no path, no claim, shell still first), `buildOptions` wiring, `wrap()` passing tool and reason, the manager's deny log lines |
 
 ## Order
 1. Commit this plan.
