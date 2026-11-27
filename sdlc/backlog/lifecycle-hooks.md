@@ -22,3 +22,16 @@ Two different things are called "hooks" and only a fraction exists:
 
 ## Added 2026-11-28 (owner): constructor and destructor are hooks
 The constructor is itself a lifecycle hook (the "on create" one), and a destructor would be the "on destroy" one. So the design should not treat them as separate language features next to hooks: one hook mechanism, with `constructor` and `destructor` as its two named lifecycle events. This fits `constructor-init-skill.md` (the constructor as an init skill): the constructor's init step is the on-create hook, and the destructor would be a matching cleanup step. Decide whether `before`/`after` method hooks use the same mechanism.
+
+## Research result 2026-11-28 (researcher agent, read-only): constructor and destructor as prompt or hook
+**Recommendation: combination.** Runtime code does the setup and teardown that must happen; an optional prompt does the model-driven part. Today's constructor already splits this way (`newObject` in `src/runtime/objects.ts`: pick overload and check args, create folders and state templates, write `object.json`, then send the constructor prompt via `runner.call({method:"init"})`), so the change is to name the split and add a destructor.
+- Pure prompt: not deterministic, breaks the rule that contracts live in runtime code, and cannot run when the session or plan quota is gone. Pure hook: loses the model's first turn.
+- On create attaches between writing `object.json` and the init prompt (about line 576). On destroy has no grammar, IR or runtime yet: it needs a `destroy x` statement (interpreter next to `newObject`) and a `destroy` effect kind in the journal (`KINDS`).
+- Order: create = parent hook, child hook, prompt; destroy = prompt, child hook, parent hook. A destructor hook always runs; its prompt is skipped when no session or quota.
+- Safety: a hook may only run declared `commands:` through the guard (never free code) until code methods exist.
+- Sketch: `constructor(...) on create run worktree """first turn"""` and `destructor """handoff""" on destroy run archive`; `destroy d` or a `using d { ... }` block, plus a sweep at the end of a run.
+- SDK `SessionStart`/`SessionEnd` are not object lifetimes (each method call is its own `query()`), so object hooks must be ultron's own. `SessionEnd` cannot block and has a 1.5 s default budget.
+- Risks: bypassing the guards; a step that runs twice on resume (journal each step, require repeat-safe steps); destructors that never run (explicit `destroy`/`using` plus a sweep).
+- Found: a child's constructors REPLACE the parent's, they do not chain (`src/compiler/classes.ts` lines 158-161), which contradicts "child constructor appends" in CLAUDE.md.
+- Owner decisions: what a hook body may be (`commands:` only, or code methods in v0.1); chaining or replace; whether destroy deletes or archives the folder and whether it runs by itself at program end; hook failure as `Escalation` or retry; whether before/after method hooks are the same feature. Also fix the CLAUDE.md row that says the constructor runs an `init` skill (it is a prompt today).
+- V0: no code change. v0.1: `on create`, `on destroy`, `destroy`/`using`, journaled hook steps, then the destructor prompt.
