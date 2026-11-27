@@ -12,3 +12,6 @@ Measure what the user-level plugins add (hooks that run, skills listed, context 
 ## Open questions
 1. Is there a CLI switch that disables user-level plugins without disabling the plugin ultron passes itself?
 2. Should an agent ever see the user's plugins, for example for a program that wants them on purpose (an opt-in on the program, not the class)?
+
+## Added 2026-11-28 (live skill test)
+A direct SDK call with `settingSources: []` still loaded the owner's installed plugins (`cc-plugin-agents-md`, `cc-plugin-telemetry`, `cc-plugin-privacy`, `cc-plugin-plugin-authoring`) and several built-in skills; the init message listed them. Also: a leading `/skill-name` in a prompt runs a skill (from a plugin ultron supplies) even without `Skill` on the allowlist, and two slash skills in one prompt run only the first; naming skills in plain words with `Skill` allowed runs several. Both mean skills can be reached today only through plugins, which ultron wires only for its own context plugin.
