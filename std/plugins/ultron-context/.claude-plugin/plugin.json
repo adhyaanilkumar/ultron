@@ -1,0 +1,5 @@
+{
+  "name": "ultron-context",
+  "version": "0.1.0",
+  "description": "ultron's own session filter: drops the account e-mail block from every agent session's context"
+}

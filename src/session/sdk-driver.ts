@@ -2,6 +2,7 @@
 // the Max-plan guard and the fail-closed hook check run before `query()` on every call.
 import type { query as sdkQuery } from "@anthropic-ai/claude-agent-sdk";
 import { prepareFailClosedHooks } from "./hooks.js";
+import { assertPluginsPresent } from "./personal-context.js";
 import { assertPlanAuth } from "./plan-guard.js";
 import {
   type AgentDriver,
@@ -31,6 +32,7 @@ export class SdkDriver implements AgentDriver {
   async *run(req: SessionRequest): AsyncIterable<DriverEvent> {
     assertPlanAuth({ allowApiKey: this.allowApiKey, env: req.options.env });
     prepareFailClosedHooks(req.options);
+    assertPluginsPresent(req.options); // T40: never start a live session without ultron's e-mail filter
     const query = this.query ?? (await import("@anthropic-ai/claude-agent-sdk")).query;
     let last: Record<string, unknown> | undefined;
     let limited = false;

@@ -6,12 +6,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { isAbsolute, join, relative, resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  DROPPED_BLOCKS,
-  dropPersonalContext,
-  register,
-  withoutPersonalBlocks,
-} from "../../plugins/ultron-context/hooks/register.js";
+import { DEFAULT_STD_DIR } from "../../src/checker/index.js";
 import type { ClassIR } from "../../src/compiler/index.js";
 import {
   assertPluginsPresent,
@@ -22,6 +17,12 @@ import {
   sessionEnv,
 } from "../../src/session/personal-context.js";
 import { SdkDriver } from "../../src/session/sdk-driver.js";
+import {
+  DROPPED_BLOCKS,
+  dropPersonalContext,
+  register,
+  withoutPersonalBlocks,
+} from "../../std/plugins/ultron-context/hooks/register.js";
 import { buildExample, makeWorld, REPO, type World } from "../acceptance/T30/helpers.js";
 import { capture, optionsOf } from "../acceptance/T40/helpers.js";
 
@@ -133,7 +134,7 @@ describe("T40 sessionEnv: the parent env with the context switches forced on", (
     const parent = JSON.parse('{"__proto__":"zz","PATH":"/bin"}') as Record<string, string>;
     const env = sessionEnv(parent, "linux");
     expect(Object.hasOwn(env, "__proto__")).toBe(true);
-    expect(env.__proto__ as unknown).toBe("zz");
+    expect(Object.getOwnPropertyDescriptor(env, "__proto__")?.value).toBe("zz");
     expect(Object.getPrototypeOf(env)).toBe(null);
   });
 
@@ -159,7 +160,9 @@ describe("T40 the ultron-context plugin folder", () => {
     expect(isAbsolute(CONTEXT_PLUGIN_DIR)).toBe(true);
     expect(resolve(CONTEXT_PLUGIN_DIR)).toBe(CONTEXT_PLUGIN_DIR);
     expect(inside(REPO, CONTEXT_PLUGIN_DIR)).toBe(true);
-    expect(relative(REPO, CONTEXT_PLUGIN_DIR).split(/[\\/]/)).toEqual(["plugins", "ultron-context"]);
+    // Inside std/, which ships next to dist/ in every copy (T29), so no new location read is needed (T31 verify3).
+    expect(relative(REPO, CONTEXT_PLUGIN_DIR).split(/[\\/]/)).toEqual(["std", "plugins", "ultron-context"]);
+    expect(CONTEXT_PLUGIN_DIR).toBe(resolve(DEFAULT_STD_DIR, "plugins", "ultron-context"));
     expect(inside(join(homedir(), ".claude"), CONTEXT_PLUGIN_DIR)).toBe(false);
     const cwd = process.cwd();
     const tmp = mkdtempSync(join(tmpdir(), "zz t40 cwd "));
@@ -194,10 +197,14 @@ describe("T40 the ultron-context plugin folder", () => {
     const empty = mkdtempSync(join(tmpdir(), "zz t40 plugin "));
     try {
       const gone = join(empty, "nope");
-      expect(missingPlugins({ plugins: [{ type: "local", path: gone }, { type: "local", path: empty }] })).toEqual([
-        gone,
-        empty,
-      ]);
+      expect(
+        missingPlugins({
+          plugins: [
+            { type: "local", path: gone },
+            { type: "local", path: empty },
+          ],
+        }),
+      ).toEqual([gone, empty]);
       expect(() => assertPluginsPresent({ plugins: [{ type: "local", path: empty }] })).toThrow(/plugin/);
     } finally {
       rmSync(empty, { recursive: true, force: true });

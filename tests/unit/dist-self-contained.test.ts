@@ -170,8 +170,6 @@ describe("T31 r3 the import graph stays inside its own tree", () => {
       "src/checker/index.ts": "std/ (DEFAULT_STD_DIR)",
       "src/cli/project.ts": "std/core.ult (CORE_PATH)",
       "src/facts.ts": "reference/facts.yaml (DEFAULT_FACTS_PATH; read only when a session or a Jira escalation starts)",
-      // T40: the path only; the claude CLI reads the folder (--plugin-dir), ultron never imports it.
-      "src/session/personal-context.ts": "plugins/ultron-context/ (CONTEXT_PLUGIN_DIR; checked when a live session starts)",
     };
     const found = filesUnder(SRC, [".ts", ".js"])
       .filter((f) => !f.includes(`${sep}generated${sep}`))

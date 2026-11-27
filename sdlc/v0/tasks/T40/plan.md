@@ -26,7 +26,7 @@ Not used: the `settings` pair (`autoMemoryEnabled`/`includeGitInstructions: fals
 
 ### The plugin layout
 ```
-plugins/ultron-context/
+std/plugins/ultron-context/
   .claude-plugin/plugin.json   { "name": "ultron-context", "version": "0.1.0", "description": ... }
   hooks/hooks.json             { "modules": ["./register.ts"] }
   hooks/register.ts            export const register = (on) => on("prompt.context", dropPersonalContext)
@@ -36,7 +36,8 @@ plugins/ultron-context/
 - What the CLI does with `prompt.context` (CLI 2.1.332 types): it fires once per conversation when the engine computes the context blocks its first user message carries (`claudeMd`, `userEmail`, `attachedProject`, `currentDate`); `next(e)` runs the plugins beneath and the engine's own behaviour and resolves to `{ blocks }`; a block left out of the answer is not sent. The answer stands until a re-read (compaction, `/clear`), when the hook runs again. For `currentDate` and `gitStatus` the engine sends its own copy.
 
 ### Where they live
-- `src/session/personal-context.ts` (new): `CONTEXT_SWITCHES`, `sessionEnv(parent, platform)`, `CONTEXT_PLUGIN_DIR` (resolved from `import.meta.url` as `../../plugins/ultron-context`, the same depth from `src/session/` and `dist/session/`, never from the cwd), `contextPlugins()`, `missingPlugins(options)` and `assertPluginsPresent(options)`.
+- `src/session/personal-context.ts` (new): `CONTEXT_SWITCHES`, `sessionEnv(parent, platform)`, `CONTEXT_PLUGIN_DIR` (`resolve(DEFAULT_STD_DIR, "plugins", "ultron-context")`, never from the cwd), `contextPlugins()`, `missingPlugins(options)` and `assertPluginsPresent(options)`.
+- **Departure (fix commit):** the plan first put the plugin in a new top-level `plugins/` folder found by a new `import.meta.url` read. The T31 acceptance test `tests/acceptance/T31/verify3.test.ts:417` pins the runtime's location reads to exactly `std`, `std/core.ult` and `reference/facts.yaml` (so packaging knows what to ship), and the unit test `dist-self-contained.test.ts` pins the files that use `import.meta`. So the plugin lives inside `std/` (which already ships next to `dist/` in every copy, T29) and its path is derived from the checker's pinned `DEFAULT_STD_DIR`: no new location read, and nothing new to ship. `std/` is loaded by import name (`std/<name>.ult`), so the subfolder is never read as Vision source.
 - `src/session/options.ts` `buildOptions`: sets `env` and `plugins`; nothing else changes.
 - `src/session/sdk-driver.ts`: before `query()`, `assertPluginsPresent(req.options)` throws when a named local plugin folder has no `.claude-plugin/plugin.json` or no `hooks/hooks.json` (fail closed: a packaged copy without the plugin refuses the session instead of sending the e-mail). Options still pass through unchanged (T06).
 
@@ -46,9 +47,9 @@ plugins/ultron-context/
 | `src/session/personal-context.ts` | new: the env merge, the plugin path, the presence check |
 | `src/session/options.ts` | `options.env`, `options.plugins` |
 | `src/session/sdk-driver.ts` | `assertPluginsPresent` before `query()` |
-| `plugins/ultron-context/**` | new: the plugin (3 files) |
-| `tsconfig.check.json` | include `plugins/**/*.ts` so lint type-checks the hooks module |
-| `tests/unit/dist-self-contained.test.ts` | the pinned `import.meta.url` list gains `src/session/personal-context.ts` (on purpose, as its comment asks) |
+| `std/plugins/ultron-context/**` | new: the plugin (3 files) |
+| `tsconfig.check.json` | include `std/**/*.ts` so lint type-checks the hooks module |
+| `tests/unit/dist-self-contained.test.ts` | unchanged in the end (the test commit added a pin; the fix commit restores it, since no new `import.meta` use is made) |
 | `tests/unit/personal-context.test.ts` | developer unit tests (TDD) |
 
 ## Unit tests (TDD, before the fix)
@@ -66,13 +67,14 @@ Env merge: switches `"1"` on every platform; parent falsy values (`"0"`, `"false
 None (the plugin API was read from the CLI's bundled types file, offline).
 
 ## Cross-task notes
-- **T34 (packaging, parallel):** the package's `files` list must include `plugins/` (all of `plugins/ultron-context/`, including the dot folder `.claude-plugin/`), and its "dist reads only inside dist/std/reference" guard must allow `plugins/`: the CLI reads the plugin folder at run time, ultron itself never imports it. Without it `SdkDriver` refuses every live session (fail closed). The path is package-relative (`import.meta.url`), so it works from a global install path with spaces.
+- **T34 (packaging, parallel):** the plugin is `std/plugins/ultron-context/`, inside `std/`, so a `files` entry `std/` already ships it. If `files` names single std files instead (`std/*.ult`), it must add `std/plugins/**` including the dot folder `.claude-plugin/` (npm keeps dot folders that `files` names; check `npm pack --dry-run` lists `std/plugins/ultron-context/.claude-plugin/plugin.json`). The "dist reads only inside dist/std/reference" guard needs no change (no new location read). Without the folder `SdkDriver` refuses every live session (fail closed). The path is package-relative (`DEFAULT_STD_DIR`, from `import.meta.url`), so it works from a global install path with spaces.
 - **T32 / T33:** the transcript scanner in `tests/acceptance/T40/helpers.ts` (`scanTranscript`, `personalFound`) is the check for recorded fixtures; a fresh live transcript should show memory 0, e-mail 0, git status 0, with the working directory and the facts block still present.
 - **Max-plan work (decision 59, T21 branch):** if the child environment ever becomes an allow list, both switch names must be on it.
 
 ## Risks
 - A CLI version that renames `prompt.context` or the `userEmail` block, or stops loading `.ts` hooks modules, makes the e-mail come back silently (the plugin loads but does nothing). Only a live transcript scan shows it; the presence check only proves the files exist.
-- The plugin fails to load (a manifest the CLI refuses): the CLI logs it to its debug log only. `claude plugin validate plugins/ultron-context` is the check for the verifying tester.
+- The plugin fails to load (a manifest the CLI refuses): the CLI logs it to its debug log only. `claude plugin validate std/plugins/ultron-context` is the check for the verifying tester.
+- `personal-context.ts` imports `DEFAULT_STD_DIR` from `src/checker/index.ts`, so the session modules now load the checker (and langium) too; every CLI path already did.
 - `options.env` now carries the whole parent environment explicitly (the SDK replaced it before only when absent, so the child saw the same values). Nothing in ultron logs `options`.
 - Resumed sessions: the hook runs at the first message of a conversation and after compaction; a resumed session created before this fix keeps its old context.
 - Parallel sessions share no state: the env object is built per call; the plugin module keeps no variables.
