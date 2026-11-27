@@ -298,17 +298,16 @@ The agent that ran the eleven OOP sample programs live read all 14 session trans
 - Nothing else changes: the tool guard, the output schema, the log lines; the agents still know today's date and the model ids (the dated facts block the runtime injects on purpose). *verify_with: vitest*
 - Note for the parked Max-plan work: if the child's environment is ever restricted to an allow list again (decision 59 on the T21 branch), the switch's name must be on that list. *verify_with: none (note)*
 
-### T41 — A typed `main` entry point next to `program` (owner, 2026-11-27: "i like main better")
-The entry point of a file is `program Name(params) { ... }` today. The owner prefers `main`, with a datatype before it "like some agentic datatype", and wants the old form to keep working for now. The cheapest moment is before the package is published (T37). New form:
+### T41 — A plain `main` entry point next to `program` (owner, 2026-11-27: "i like main better", then "keep it main() itself")
+The entry point of a file is `program Name(params) { ... }` today. The owner prefers `main` written plainly, with no type in front of it, and wants the old form to keep working for now. The cheapest moment is before the package is published (T37). (The owner first asked for a datatype before `main`, then chose plain `main(...)`; the typed spellings `Summary main(...)` and `main(...) -> Summary` are NOT part of this task.) New form:
 ```text
-Summary main(file: uri) {
+main(file: uri) {
   let s = new Summarizer(tone: plain)
   return s.summarize(path: file)
 }
 ```
-The type before `main` is the program's result type, any type a method can return (`type`, `enum`, `doc`, `ref<T>`, `text`, `bool`, `number`, a list). A file has exactly one entry point, either `main` or `program`; both in one file is an error naming both lines. The parameters are typed and filled from `--arg`, as today.
-- Grammar, checker, compiler (`ProgramIR` gets the declared result type; its name for messages and the run record is `main`), interpreter and CLI accept the new form and the old one; `ultron run`, `check`, `build` and `resume` work with either. *verify_with: cli-output*
-- The returned value is checked against the declared type (a wrong shape or a missing `return` is a checker error where it can be seen statically, and a runtime contract error where not), with the same repair and error rules as a method result. A `main` with no return type declared is an error with a one-line hint (`Summary main(...)`). *verify_with: vitest*
+A file has exactly one entry point, either `main` or `program`; both in one file is an error naming both lines. The parameters are typed and filled from `--arg`, as today. There is no declared result type: the result is the value the body returns, as for `program` today.
+- Grammar, checker, compiler (the compiled program's name, used in messages and the run record, is `main`), interpreter and CLI accept the new form and the old one; `ultron run`, `check`, `build` and `resume` work with either. *verify_with: cli-output*
+- `main` is a reserved word: a `fn`, agent, type or variable named `main` elsewhere in the file is an error with a one-line hint, so the entry point is never ambiguous. *verify_with: vitest*
 - The old `program Name(...)` form behaves exactly as before: every existing example, fixture and test passes unchanged; a copy of each shipped example in the new form (`examples/main/`) checks `ok`, and `hello` and one OOP sample run live once on the plan login (the live smoke rule). *verify_with: cli-output*
-- README and spec show the new form first and the old one as supported; a spec decision records the choice, the exclusion of both in one file, and the open question below. The backlog item `program-entry-name.md` is marked decided. *verify_with: none (documents)*
-- Open question for the owner when this is built: the method form is `name(params) -> Type` and the entry point is `Type main(params)`; keep the two forms or add `main(params) -> Type` as a third spelling?
+- README and spec show the new form first and the old one as supported; a spec decision records the choice and the exclusion of both in one file. The backlog item `program-entry-name.md` is marked decided. *verify_with: none (documents)*
