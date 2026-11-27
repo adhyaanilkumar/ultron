@@ -3,6 +3,7 @@
 // `escalation:` and `result:` lines on stdout, errors on stderr. Design: sdlc/v0/tasks/T16/plan.md.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
+import { logLine } from "../chars.js";
 import { writeBuild } from "../compiler/index.js";
 import { type EscalationResult, type Escalator, isResolved } from "../escalation/index.js";
 import type { WriteClaims } from "../guard/index.js";
@@ -97,7 +98,7 @@ export async function main(argv: string[], io: Partial<CliIO> = {}, deps: CliDep
       ctx.err.line(USAGE);
       return EXIT.usage;
     }
-    ctx.err.line(`error: ${errorLine(e)}`);
+    ctx.err.line(`error: ${logLine(errorLine(e))}`);
     return EXIT.runtime;
   }
 }
@@ -311,11 +312,12 @@ function failed(ctx: Ctx, runId: string, e: unknown): number {
   const code = exitCodeOf(e);
   if (code === EXIT.paused) {
     const why = gatePauseOf(e)?.message ?? errorLine(e);
-    ctx.out.line(`paused: ${why}`);
+    ctx.out.line(`paused: ${logLine(why)}`);
     ctx.out.line(`To continue this run: ultron resume ${runId}`);
     return EXIT.paused;
   }
-  ctx.err.line(`error: ${errorLine(e)}`);
+  // T31 round 2: an error message can quote text the model chose (a key, a ref, a pattern); it is one clean line.
+  ctx.err.line(`error: ${logLine(errorLine(e))}`);
   return EXIT.runtime;
 }
 

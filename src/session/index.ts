@@ -1,4 +1,12 @@
 export { classHash } from "../runtime/classhash.js";
+export {
+  CLI_FORMATS,
+  CLI_KEYWORDS,
+  CLI_WRAPPER_KEY,
+  cliOutputSchema,
+  cliWrapperKey,
+  unwrapOutput,
+} from "./cli-schema.js";
 export { kindOfSubtype, SessionError } from "./errors.js";
 export { FakeDriver, type FakeDriverOptions, type FakeStep } from "./fake-driver.js";
 export {

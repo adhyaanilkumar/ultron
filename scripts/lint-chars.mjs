@@ -12,6 +12,11 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, extname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+// The one definition of a bad character lives in the runtime source (T31 round 3): this script depends on
+// src/, and the runtime never depends on scripts/. It is a plain .js file, so no build is needed to lint.
+import { classify } from "../src/char-class.js";
+
+export { classify };
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -47,28 +52,10 @@ const EXTENSIONS = new Set([
 const BOM = 0xfeff;
 const BACKSLASH = 0x5c;
 const LETTER_U = 0x75;
-const TAB = 0x09;
 const LF = 0x0a;
-const CR = 0x0d;
-
-const INVISIBLE = new Set([0x00ad, 0x180e, 0x200b, 0x200c, 0x200d, 0x2060, 0x2061, 0x2062, 0x2063, 0x2064, BOM]);
-const BIDI = new Set([0x061c, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c, 0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069]);
 
 function isHex(cp) {
   return (cp >= 0x30 && cp <= 0x39) || (cp >= 0x41 && cp <= 0x46) || (cp >= 0x61 && cp <= 0x66);
-}
-
-/** Classify one code point; returns a problem code or null. */
-function classify(cp) {
-  if (INVISIBLE.has(cp)) return "invisible";
-  if (BIDI.has(cp)) return "bidi";
-  if (cp === 0x2028) return "line-separator";
-  if (cp === 0x2029) return "paragraph-separator";
-  if (cp === 0xfffd) return "replacement-char";
-  if ((cp < 0x20 && cp !== TAB && cp !== LF && cp !== CR) || cp === 0x7f || (cp >= 0x80 && cp <= 0x9f)) {
-    return "control";
-  }
-  return null;
 }
 
 /**

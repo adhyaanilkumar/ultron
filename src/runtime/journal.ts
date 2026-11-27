@@ -19,6 +19,7 @@ import {
   writeSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { safeJson } from "../chars.js";
 import type { ClassIR } from "../compiler/index.js";
 import { type EscalationResult, openEscalations } from "../escalation/index.js";
 import type { WriteClaims } from "../guard/index.js";
@@ -639,7 +640,9 @@ class Journal implements EffectHook {
     entry.at = iso();
     const fd = openSync(this.file, "a");
     try {
-      writeSync(fd, `${JSON.stringify(entry)}\n`);
+      // T31 round 2: outputs and error text hold what the model wrote. Bad characters go in as JSON escapes, so
+      // the entry is one physical line for every line splitter and parses back to exactly the same value.
+      writeSync(fd, `${safeJson(entry)}\n`);
       fsyncSync(fd);
     } finally {
       closeSync(fd);
