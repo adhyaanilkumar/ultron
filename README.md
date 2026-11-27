@@ -82,7 +82,7 @@ An offline run uses the **fake agent**: a driver that replays recorded steps fro
 ultron run examples/sdlc/sdlc.ult --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator
 ```
 
-It prints a `run: <runId>` line, then `result: "ult://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (both gitignored), and this example also writes new files into `examples/sdlc/toy-repo`, so run it in a copy or clean up afterwards.
+It prints a `run: <runId>` line, then `result: "ult://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (both gitignored), and this example also writes four new files into `examples/sdlc/toy-repo` (`src/slugify.js`, `src/unslugify.js` and two tests under `tests/acceptance/`). So run it in a copy: copy `examples/` and `std/` into an empty folder and run the same command from that folder (the fixtures name the toy repo by this relative path, so `repo=` stays as written). If you ran it in the checkout, `git clean -fd examples/sdlc/toy-repo` removes the new files. A package made by `npm pack` is the same either way: it holds tracked files only (see Developing).
 
 ### Commands
 
@@ -334,6 +334,9 @@ npm (not pnpm), ESM, TypeScript, Langium for the grammar. Tests run offline on t
 | `npm run lint` | Biome, a type check, and `scripts/lint-chars.mjs` (BOMs, invisible and control characters, literal unicode escapes) | `lint-chars: N files clean` |
 | `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
 | `npm run test:stress` | The process-heavy test files under CPU load | `Tests  N passed (N)` |
+| `npm pack` | Builds a fresh `dist/`, then packs exactly the tracked files of `std/`, `reference/` and `examples/`, the build, `README.md` and `package.json`. It refuses, naming the files, when the list in `package.json` differs from `git ls-files` or npm would pack anything else. Needs npm 9 or newer | `prepack: ok: N files` (on stderr) |
+| `npm run pack:files` | Rewrites `files` in `package.json` from `git ls-files`. Run it after adding, removing or renaming a file in `std/`, `reference/` or `examples/`, and commit the result | `pack:files: ... N entries` |
+| `npm run pack:check` | The same two checks as `npm pack`, without the build | `pack:check: ok: N files` |
 
 Repo layout:
 

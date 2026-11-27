@@ -29,6 +29,12 @@ const PROCESS_FILES = [
   "tests/unit/t27-sdlc-resume.test.ts",
   // T28: CLI child runs (dist/cli/bin.js check, build and run --driver fake) in temp projects.
   "tests/acceptance/T28/**/*.test.ts",
+  // T34: `npm pack` (dry run and real), `npm install` of the tarball into a temp prefix, CLI child runs from the
+  // install; the unit file runs the CLI in a T29 package copy. Round 2: the pack-files unit file runs git and
+  // `npm pack` in temp packages.
+  "tests/acceptance/T34/**/*.test.ts",
+  "tests/unit/t34-package.test.ts",
+  "tests/unit/t34-pack-files.test.ts",
 ];
 
 // T26's own stability check is a load generator (3 child Vitest runs and CPU spinners). It is not part of
