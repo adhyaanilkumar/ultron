@@ -62,7 +62,7 @@
 //   per differing field (naming both versions), [] when equal, and a warning (no throw) for an unreadable record.
 // - `npm test` (`--project process --project default`) selects no file of the live run; `package.json` has
 //   `test:live`. A developer offline test in `npm test` reads versions.json and warns on a mismatch.
-import { existsSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, matchesGlob, relative, resolve, sep } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -312,9 +312,10 @@ describe("T33 refuses when a billing variable or API key is set (the Max-plan ch
     );
   }
 
-  it.runIf(process.platform === "win32")(
-    "[casing] win32: anthropic_api_key (lower case) is the same variable: refused",
+  it(
+    "[casing] win32: anthropic_api_key (lower case) is the same variable: refused (other platforms: nothing to test)",
     async () => {
+      if (process.platform !== "win32") return;
       vi.stubEnv("anthropic_api_key", SYN.key);
       const r = rig();
       const o = await run(r);
@@ -590,6 +591,31 @@ describe("T33 the calls are tiny, isolated and send ultron's own options", () =>
     T,
   );
 
+  for (const [label, version] of [
+    ["exits 1", () => ({ code: 1, stdout: "", stderr: "boom" })],
+    ["cannot start", () => "throw" as const],
+    ["prints no version", () => ({ code: 0, stdout: "Claude Code\n", stderr: "" })],
+  ] as const) {
+    it(
+      `[verify r1] the installed CLI's --version ${label}: versions.json never records a non-version (the record is kept)`,
+      async () => {
+        const r = rig({}, { version: (w) => (w === "installed" ? version() : undefined) });
+        mkdirSync(join(root, "out"), { recursive: true });
+        const good = { sdk: "0.3.331", cli: "2.1.332", bundledCli: "2.1.331" };
+        writeFileSync(r.deps.versionsFile, `${JSON.stringify(good)}\n`, "utf8");
+        await run(r);
+        const v = JSON.parse(readFileSync(r.deps.versionsFile, "utf8")) as Record<string, unknown>;
+        for (const k of ["sdk", "cli", "bundledCli"]) {
+          expect(String(v[k]), `${k}: a version, never "unknown" (the offline test would warn forever)`).toMatch(
+            /^\d+\.\d+\.\d+/,
+          );
+        }
+        expect(v.cli, "the installed CLI's last known version is kept").toBe(good.cli);
+      },
+      T,
+    );
+  }
+
   it(
     "versions.json is written after a run that FAILED too",
     async () => {
@@ -831,7 +857,8 @@ describe("T33 versions.json and the offline version warning", () => {
     });
   }
 
-  it("a developer offline test in `npm test` reads versions.json (it warns, it does not fail)", () => {
+  it("a developer offline test in `npm test` reads versions.json (it warns, it does not fail)", async () => {
+    await loadWiring();
     const files = walk(join(REPO, "tests")).filter(
       (f) => f.endsWith(".test.ts") && !isInside(join(REPO, "tests", "acceptance", "T33"), f),
     );
@@ -889,12 +916,15 @@ function npmTestProjects(file: string): string[] {
     .map((p) => p.name);
 }
 
+/** Fills allProjects and npmTestNames (the vitest projects and the ones `npm test` runs). */
+async function loadWiring(): Promise<void> {
+  allProjects = await projects();
+  const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };
+  npmTestNames = [...String(pkg.scripts.test).matchAll(/--project[ =](\S+)/g)].map((m) => m[1] ?? "");
+}
+
 describe("T33 `npm test` does not run the live check; `npm run test:live` does", () => {
-  beforeEach(async () => {
-    allProjects = await projects();
-    const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };
-    npmTestNames = [...String(pkg.scripts.test).matchAll(/--project[ =](\S+)/g)].map((m) => m[1] ?? "");
-  });
+  beforeEach(loadWiring);
 
   it("package.json has test:live; the test script names no live project or file", () => {
     const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { scripts: Record<string, string> };

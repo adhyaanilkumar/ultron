@@ -375,6 +375,8 @@ export interface FakePrograms {
 export interface ProgramMode {
   /** validate's answer per program; default exit 0 with the measured pass line. */
   validate?: (which: "installed" | "bundled") => ExecResult | "throw";
+  /** `--version`'s answer per program; undefined = exit 0 with the synthetic version. */
+  version?: (which: "installed" | "bundled") => ExecResult | "throw" | undefined;
 }
 
 /** The measured `plugin validate` pass output (shortened), and a verbose failure with synthetic secrets. */
@@ -407,6 +409,9 @@ export function fakePrograms(root: string, mode: ProgramMode = {}): FakePrograms
         : undefined;
     if (which === undefined) return { code: 1, stdout: "", stderr: `not a fake program: ${file}` };
     if (args.includes("--version")) {
+      const v = mode.version?.(which);
+      if (v === "throw") throw Object.assign(new Error(`spawn ${file} ENOENT`), { code: "ENOENT" });
+      if (v !== undefined) return v;
       return { code: 0, stdout: `${which === "installed" ? SYN.installed : SYN.bundled} (Claude Code)\n`, stderr: "" };
     }
     if (args[0] === "plugin" && args[1] === "validate") {
