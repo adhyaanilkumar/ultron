@@ -5,7 +5,7 @@
 import { type SpawnOptions, spawn } from "node:child_process";
 import type { ClassIR, ProgramIR } from "../compiler/index.js";
 import { cmdLine, killTree, resolveExecutable } from "../runtime/exec.js";
-import { BILLING_VARS, effectiveChildEnv } from "../session/plan-guard.js";
+import { BILLING_VARS, effectiveChildEnv, PROVIDER_SWITCH_VARS, planAuthVarsSet } from "../session/plan-guard.js";
 
 /** Two lines: the problem, then one line of advice. */
 export type Problem = readonly [string, string];
@@ -35,24 +35,75 @@ export function checkNodeVersion(version: string): string | undefined {
 // ---------------------------------------------------------------- billing variables
 
 /**
- * The BILLING_VARS names set to a non-blank value in the env a session would see: `process.env` overlaid by
- * `sessionEnv` (plan-guard's effectiveChildEnv; win32 folds names to upper case). Names only, never values.
+ * How a provider switch reads. Claude Code reads a switch as on only when its value, lower-cased and trimmed, is
+ * 1, true, yes or on (the bundled CLI's one truthy reader; see plan.md, round 2). "unclear" is every value that
+ * is neither that nor clearly off: ultron refuses it instead of guessing.
  */
-export function billingVarsSet(sessionEnv: unknown, platform: NodeJS.Platform): string[] {
-  const env = effectiveChildEnv(sessionEnv, platform);
-  const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
-  return BILLING_VARS.filter((v) => (env.get(fold(v)) ?? []).some((x) => x.trim() !== ""));
+export type SwitchState = "on" | "off" | "unclear";
+
+const SWITCH_ON: readonly string[] = ["1", "true", "yes", "on"];
+const SWITCH_OFF: readonly string[] = ["0", "false", "no", "off", ""];
+
+/** Reads one value of a provider switch: the CLI's own normalisation (lower-case, then trim), then the lists. */
+export function readSwitch(value: string): SwitchState {
+  const v = String(value).toLowerCase().trim();
+  if (SWITCH_ON.includes(v)) return "on";
+  return SWITCH_OFF.includes(v) ? "off" : "unclear";
 }
 
-/** The message for the set variables `names` (keeps T16's sentence), or undefined when there are none. */
-export function billingProblem(names: readonly string[]): Problem | undefined {
+/** What the billing check found. Names only, never values. */
+export interface BillingVars {
+  /** In BILLING_VARS order: the credential variables that are set and the provider switches that are on. */
+  set: string[];
+  /** The provider switches whose value is neither on nor off. */
+  unclear: string[];
+}
+
+/**
+ * The billing variables that stand in the way of a plan-billed run, in the env a session would see: `process.env`
+ * overlaid by `sessionEnv` (plan-guard's effectiveChildEnv; win32 folds names to upper case).
+ * - A credential (PLAN_AUTH_VARS) is set when non-blank, whatever it says: the session guard's own predicate.
+ * - A provider switch (PROVIDER_SWITCH_VARS) is a boolean (readSwitch). With several candidate values it is on
+ *   when any is on, else unclear when any is unclear, else off.
+ * - On the fake driver no Claude Code program starts, so a switch cannot bill and is not looked at: the check is
+ *   exactly the session guard's (what the fake driver refused before this check existed).
+ */
+export function billingVars(sessionEnv: unknown, platform: NodeJS.Platform, driver: "sdk" | "fake"): BillingVars {
+  const credentials = planAuthVarsSet(sessionEnv, platform);
+  if (driver === "fake") return { set: credentials, unclear: [] };
+  const env = effectiveChildEnv(sessionEnv, platform);
+  const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
+  const state = new Map<string, SwitchState>();
+  for (const name of PROVIDER_SWITCH_VARS) {
+    const states = (env.get(fold(name)) ?? []).map(readSwitch);
+    state.set(name, states.includes("on") ? "on" : states.includes("unclear") ? "unclear" : "off");
+  }
+  return {
+    set: BILLING_VARS.filter((n) => credentials.includes(n) || state.get(n) === "on"),
+    unclear: PROVIDER_SWITCH_VARS.filter((n) => state.get(n) === "unclear"),
+  };
+}
+
+const SWITCH_VALUES = "(on is 1, true, yes or on; off is 0, false, no or off)";
+
+/**
+ * The message for the `set` names and the `unclear` switches (keeps T16's sentence), or undefined when there are
+ * none. An unclear switch alone "could" bill; anything set "would".
+ */
+export function billingProblem(set: readonly string[], unclear: readonly string[] = []): Problem | undefined {
+  const names = [...set, ...unclear];
   if (names.length === 0) return undefined;
-  const one = names.length === 1;
-  const it = one ? "it" : "them";
+  const clauses: string[] = [];
+  if (set.length > 0) clauses.push(`${set.join(" and ")} ${set.length === 1 ? "is" : "are"} set`);
+  if (unclear.length > 0) {
+    const has = unclear.length === 1 ? "has a value" : "have values";
+    clauses.push(`${unclear.join(" and ")} ${has} ultron does not understand ${SWITCH_VALUES}`);
+  }
+  const it = names.length === 1 ? "it" : "them";
   const sh = names.map((n) => `unset ${n}`).join("; ");
   const ps = names.map((n) => `Remove-Item Env:${n}`).join("; ");
   return [
-    `${names.join(" and ")} ${one ? "is" : "are"} set, so this run would bill per call instead of using your Claude plan.`,
+    `${clauses.join(", and ")}, so this run ${set.length > 0 ? "would" : "could"} bill per call instead of using your Claude plan.`,
     `Unset ${it} to use your Claude plan, or pass --allow-api-key. To unset ${it}: ${sh} (bash, zsh) or ${ps} (PowerShell).`,
   ];
 }

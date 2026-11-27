@@ -28,7 +28,7 @@ import { type Built, type CheckFn, CORE_PATH, loadProject, resolveSource } from 
 import { limitsOf, newRunId, readRunRecord, runDirOf, wire, writeRunRecord } from "./run.js";
 import {
   billingProblem,
-  billingVarsSet,
+  billingVars,
   canStartSession,
   checkNodeVersion,
   LOGIN_TIMEOUT_MS,
@@ -40,6 +40,8 @@ import {
 
 const VERSION = readVersion();
 const COMMAND_NAMES: readonly CommandName[] = ["check", "build", "run", "resume", "objects"];
+/** The one advice line after "the file has no program to run." (the same for every file). */
+const NO_PROGRAM_ADVICE = "Add a program block to it (see examples/hello.ult), or run a file that has one.";
 
 function readVersion(): string {
   try {
@@ -163,13 +165,15 @@ function report(ctx: Ctx, p: Problem, code: number): number {
 
 /**
  * T35: the first-run checks of a run or resume, before anything is built or written. Only for a program that can
- * start a session: the billing variables (both drivers, unless --allow-api-key), then on the real driver the
- * `claude` program and the login. An exit code when refused, else undefined.
+ * start a session: the billing variables (unless --allow-api-key; on the fake driver only a key or token, as the
+ * session guard refuses, since no Claude Code program starts there), then on the real driver the `claude` program
+ * and the login. An exit code when refused, else undefined.
  */
 async function sessionChecks(ctx: Ctx, built: Built, flags: RunFlags): Promise<number | undefined> {
   if (!built.program || !canStartSession(built.program, built.classes, flags.binds)) return undefined;
   if (!flags.allowApiKey) {
-    const billing = billingProblem(billingVarsSet(ctx.io.env, process.platform));
+    const found = billingVars(ctx.io.env, process.platform, flags.driver);
+    const billing = billingProblem(found.set, found.unclear);
     if (billing) return report(ctx, billing, EXIT.runtime);
   }
   if (flags.driver === "fake") return undefined;
@@ -246,6 +250,7 @@ async function run(ctx: Ctx, file: string, flags: RunFlags): Promise<number> {
   const program = l.built.program;
   if (!program) {
     ctx.err.line(`${abs}: error: the file has no program to run.`);
+    ctx.err.line(NO_PROGRAM_ADVICE);
     return EXIT.usage;
   }
   const refused = await sessionChecks(ctx, l.built, flags);

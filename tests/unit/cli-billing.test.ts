@@ -30,9 +30,42 @@ const FULLWIDTH_ONE = String.fromCodePoint(0xff11);
 const LONG = `zz-long-${"k".repeat(1_000_000)}`;
 
 /** What Claude Code reads as on: lower-cased and trimmed, one of 1, true, yes, on. */
-const ON = ["1", "true", "TRUE", "True", "tRuE", "yes", "YES", "Yes", "on", "ON", "On", " 1 ", "\ttrue\n", "on ", ` yes`];
+const ON = [
+  "1",
+  "true",
+  "TRUE",
+  "True",
+  "tRuE",
+  "yes",
+  "YES",
+  "Yes",
+  "on",
+  "ON",
+  "On",
+  " 1 ",
+  "\ttrue\n",
+  "on ",
+  ` yes`,
+];
 /** Clearly off: lower-cased and trimmed, one of 0, false, no, off, or nothing at all. */
-const OFF = ["0", "false", "FALSE", "False", "no", "NO", "off", "OFF", "Off", "", " ", "   ", "\t", "\n", " 0 ", "off\r\n"];
+const OFF = [
+  "0",
+  "false",
+  "FALSE",
+  "False",
+  "no",
+  "NO",
+  "off",
+  "OFF",
+  "Off",
+  "",
+  " ",
+  "   ",
+  "\t",
+  "\n",
+  " 0 ",
+  "off\r\n",
+];
 /** Neither: refused (fail closed). */
 const UNCLEAR = [
   "2",
@@ -118,8 +151,10 @@ describe("billingVars on the real driver", () => {
   for (const platform of PLATFORMS) {
     it(`${platform}: a switch is set when on, unclear when neither, absent when off`, () => {
       for (const name of PROVIDER_SWITCH_VARS) {
-        for (const v of ON) expect(billingVars({ [name]: v }, platform, "sdk"), short(v)).toEqual({ set: [name], unclear: [] });
-        for (const v of OFF) expect(billingVars({ [name]: v }, platform, "sdk"), short(v)).toEqual({ set: [], unclear: [] });
+        for (const v of ON)
+          expect(billingVars({ [name]: v }, platform, "sdk"), short(v)).toEqual({ set: [name], unclear: [] });
+        for (const v of OFF)
+          expect(billingVars({ [name]: v }, platform, "sdk"), short(v)).toEqual({ set: [], unclear: [] });
         for (const v of UNCLEAR) {
           expect(billingVars({ [name]: v }, platform, "sdk"), short(v)).toEqual({ set: [], unclear: [name] });
         }
@@ -177,6 +212,8 @@ describe("billingVars on the real driver", () => {
 
 describe("billingVars on the fake driver: exactly the session guard's set (what v0-lang refused), nothing more", () => {
   const VALUES = [undefined, "", " ", "0", "false", "1", "true", "maybe", "zz-key-marker"];
+  /** One switch value of each kind: unset, off, on, unclear. */
+  const SWITCH_VALUES = [undefined, "0", "1", "maybe"];
 
   /** The names the session guard refuses for `env` (from its error message), [] when it lets the session start. */
   function guardRefuses(env: Record<string, string | undefined>, platform: NodeJS.Platform): string[] {
@@ -194,17 +231,18 @@ describe("billingVars on the fake driver: exactly the session guard's set (what 
       let checked = 0;
       for (const k of VALUES) {
         for (const t of VALUES) {
-          for (const b of VALUES) {
-            for (const v of VALUES) {
-              const env = { [KEY]: k, [TOKEN]: t, [BEDROCK]: b, [VERTEX]: v };
+          for (const b of SWITCH_VALUES) {
+            for (const v of SWITCH_VALUES) {
+              const env: Record<string, string | undefined> = { [KEY]: k, [TOKEN]: t, [BEDROCK]: b, [VERTEX]: v };
               const found = billingVars(env, platform, "fake");
               const mine = PLAN_AUTH_VARS.filter((n) => (env[n] ?? "").trim() !== "");
               if (found.unclear.length > 0 || String(found.set) !== String(mine)) {
                 expect(found, JSON.stringify(env)).toEqual({ set: mine, unclear: [] });
               }
-              // The guard is asked for one switch setting per key/token pair (it never reads the switches).
+              // The session guard itself, asked with the same env: the same names, whatever the switches say.
+              const guard = guardRefuses(env, platform);
+              if (String(guard) !== String(found.set)) expect(guard, JSON.stringify(env)).toEqual(found.set);
               if (b === undefined && v === undefined) {
-                expect(guardRefuses(env, platform), JSON.stringify(env)).toEqual(mine);
                 expect(planAuthVarsSet(env, platform), JSON.stringify(env)).toEqual(mine);
               }
               checked++;
@@ -212,8 +250,8 @@ describe("billingVars on the fake driver: exactly the session guard's set (what 
           }
         }
       }
-      expect(checked).toBe(VALUES.length ** 4);
-    });
+      expect(checked).toBe(VALUES.length ** 2 * SWITCH_VALUES.length ** 2);
+    }, 60_000);
   }
 
   it("a switch that is on, off or unclear is never named on the fake driver, with or without a key", () => {
@@ -477,7 +515,11 @@ describe("main on the real driver: a provider switch is a boolean", () => {
     expect(r.err).not.toContain("zz-marker");
     nothingWritten(root);
     const b = realDeps();
-    const ok = await cli([...REAL_RUN, "--allow-api-key"], { root: project(), env: { [BEDROCK]: "maybe" }, deps: b.deps });
+    const ok = await cli([...REAL_RUN, "--allow-api-key"], {
+      root: project(),
+      env: { [BEDROCK]: "maybe" },
+      deps: b.deps,
+    });
     expect(ok.code, ok.err).toBe(0);
   });
 });
