@@ -41,3 +41,69 @@ The structured-output tool is not one of the class's tools: it is the return cha
 
 ## MCPs used
 None.
+
+# Round 2 (developer: Fable 5.2, effort high, 2026-11-27)
+
+## Attempt history
+- **Round 1 (Opus 5.5, d76a532)** added the allowance and the deny log line. For the log line it wrote a private `oneLine()` in `manager.ts` with its own hand-written list of five line breaks (CR, LF, U+0085, U+2028, U+2029), applied at one call site, to two fields.
+- **Why it failed (tester verify, 200e559; 2 red probes in `tests/acceptance/T31/verify.test.ts`, "VT, FF, FS, GS, RS ..." and "ESC / CSI / backspace ..."):** the reason quotes text the model chose (a Glob pattern, a tool name, a path). A list of five characters is not the set of characters a line splitter or a terminal acts on: VT, FF, FS, GS and RS split a line for Python `splitlines`, and ESC, the 8-bit CSI (U+009B), backspace, BEL, DEL and NUL drive a terminal. The allowance itself held (22 green, 8 live calls).
+- **What round 2 does differently:** it does not make the list longer. (1) The set of bad characters is the repo's one definition, `classify()` in `scripts/lint-chars.mjs`; nothing in `src/` keeps its own list any more (`src/std/text.ts` had a copy; it now uses the same function). (2) Cleaning moves from the call site to the sinks: the place where a line leaves the runtime cleans the whole line, whoever built it.
+
+## The model
+Text the model can influence never reaches a log line, an error line or a journal line raw. One module, `src/chars.ts`, holds the three functions every sink uses:
+
+| Function | Rule |
+|---|---|
+| `badChar(cp)` | the class of a code point: lint-chars' `classify()` (control, bidi, invisible, line-separator, paragraph-separator, replacement-char), plus `surrogate` for a lone UTF-16 surrogate (a file decoded by lint-chars shows it as U+FFFD; an in-memory string can hold it) |
+| `logLine(text)` | one line of plain text: a run of line breaks (CR, LF, NEL, U+2028, U+2029) becomes one space (the round 1 rule, unchanged); a TAB becomes one space; every other bad character becomes the visible text `<U+XXXX>` (4 or more upper-case hex digits); the result is cut to `MAX_LOG_LINE` = 65 536 UTF-16 units, at a character boundary, with a note that says how long the input was. Idempotent. Ordinary text (non-ASCII letters, emoji, NBSP, backslashes in Windows paths) is returned as it is |
+| `safeJson(value)` | `JSON.stringify` with every bad character written as a JSON escape (a backslash, `u`, four hex digits): one physical line, and `JSON.parse` gives back exactly the value |
+
+Decisions (the spec is silent; the reader of the log decides):
+- **Visible escape `<U+XXXX>`, not removal:** the reader sees that the model tried something (`(x)FORGED<U+001B>[2K`). It has no backslash, so a log line pasted into a source file or a doc never trips lint-chars' escape-text rule (L15), and Windows paths are not touched.
+- **TAB: one space.** One rule, tested. A TAB is harmless but lets text jump to a column; a space reads the same.
+- **Line breaks: a space,** as in round 1 (the T31 tests pin `deny <key> <tool>: <reason>` on one line).
+- **Cap 65 536:** `verify.test.ts` "a very long reason (a 20 000-character Glob pattern) is still one complete deny line" needs more than 20 100; 65 536 leaves room and still bounds what one denial can add to `run.log`.
+- **Two boundaries, one function.** `wire()` (the `run.log` writer) is the sink: it applies the full `logLine` to every line from every producer (session manager, interpreter, Jira escalator, the `resolve` native). The session manager also cleans every line it hands to its `log` callback, once, in its constructor (not per call site), because the callback may be any consumer (the acceptance rig reads it directly). At that boundary the classes `invisible` and `replacement-char` are left as they are (`logLine(text, { keepInvisible: true })`): `verify.test.ts` "[consumer] a made-up tool and every look-alike name: exactly one line each, with that exact name" pins a raw zero-width space in the line the manager hands over. Such a character cannot break a line, move the cursor or reorder text; control, bidi, surrogates, line breaks and TAB are cleaned at both boundaries. `run.log` shows it as `<U+200B>`.
+
+## Sinks found, and what each gets
+| Sink | Model-influenced text | Round 2 |
+|---|---|---|
+| `run.log` (`wire()` in `src/cli/run.ts`) | deny reasons, `try round ... failed: <error>`, `exec <argv>`, `escalation ... resolved: <note>`, `jira:` lines | `logLine` on every line |
+| `SessionManager` `log` callback | deny lines (tool name, reason); the other lines hold no model text but go the same way | `logLine(..., keepInvisible)` once, in the constructor; `oneLine()` removed |
+| CLI `error: ...` (stderr) and `paused: ...` (stdout) in `src/cli/main.ts` | error messages (contract problems name model-chosen keys and refs) | `logLine` on the message, then the existing `plainWriter`; an error is one line |
+| `journal.jsonl` (`src/runtime/journal.ts`) | outputs and error text of every call | `safeJson` (JSON.stringify left DEL, C1, U+2028/9, bidi and invisible characters raw) |
+| `result:` line (`src/cli/output.ts`) | the program's value | already escaped; `resultLine` now calls `safeJson` (same output) |
+| HumanGate prompts, Decision docs, wave log (`src/std/`) | subjects, notes | already `cleanText`; its set is now `badChar` (same set, one definition) |
+| Escalation doc (`.md`) and Jira issue body | error text | not a log or a terminal line: unchanged, reported |
+| `exec/<n>.log` | raw output of a declared command | unchanged (a command's own output), reported |
+| guard journal entries (`opts.journal`) | reasons, paths | the CLI passes no journal sink in V0: nothing is written; unchanged |
+
+## Files
+| File | Change |
+|---|---|
+| `scripts/lint-chars.mjs`, `scripts/lint-chars.d.mts` | `classify` exported (no change in what lint-chars reports) |
+| `src/chars.ts` (new) | `badChar`, `logLine`, `safeJson`, `MAX_LOG_LINE` |
+| `src/std/text.ts` | `bad()` uses `badChar`; its own two sets are deleted |
+| `src/session/manager.ts` | every log line goes through one cleaned `log`; `oneLine()` and `LINE_BREAKS` deleted |
+| `src/cli/run.ts` | `wire()` writes `logLine(line)` |
+| `src/cli/main.ts` | `error:` and `paused:` messages through `logLine` |
+| `src/cli/output.ts` | `resultLine` uses `safeJson` |
+| `src/runtime/journal.ts` | the entry line is `safeJson(entry)` |
+| `tests/unit/chars.test.ts` (new), `tests/unit/log-sinks.test.ts` (new) | developer unit tests (TDD) |
+
+## Order
+1. Commit this section. 2. Commit failing unit tests. 3. Commit the fix (and this plan, if the code departs from it).
+
+## Risks
+- `dist/chars.js` imports `../scripts/lint-chars.mjs`: the runtime now needs `scripts/` next to `dist/` (as it already needs `reference/facts.yaml`). Build copies (T24) copy the whole tree.
+- The set is lint-chars' list. Invisible characters it does not list (tag characters U+E0000 to U+E007F, U+2065, Hangul fillers) pass; adding them to `scripts/lint-chars.mjs` adds them everywhere.
+- A zero-width joiner inside an emoji sequence in a file name is shown as `<U+200D>` in `run.log` (single emoji and variation selectors are untouched).
+- `<U+001B>` in a log line can also be literal text the model wrote; the log is for reading, not for parsing back.
+- The journal's bytes change for values that hold bad characters (the parsed values do not). Old journals still read.
+- An error message is now one line on stderr; no test pins a multi-line `error:` (checked by search; T16 cannot be run here, see Proof).
+
+## Proof
+`npm run build`, `npm run lint`, and the allowed vitest run (T31, T30, T06, T07, T13, T17, T20, T22, T26 acceptance and all unit tests). Not run here (memory limit): the full `npm test`, so T12, T14 and T16 acceptance are for the verifying tester. No live call.
+
+## MCPs used (round 2)
+None.
