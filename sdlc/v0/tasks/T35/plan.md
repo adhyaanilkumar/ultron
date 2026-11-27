@@ -16,7 +16,7 @@ The CLI has three kinds of answer, decided before anything is built or written:
 | `src/cli/help.ts` (new) | `TOP_HELP`, `COMMAND_HELP[cmd]`, `helpFor(cmd?)`. Every README command and run flag, plus `--help` and `--version`, one example each (`ultron run examples/hello.ult --arg file=file:///path/to/notes.md`, ...). `--allow-api-key` says it bills per call. Lines under 120 characters. `USAGE` in args.ts becomes the top help (kept as an export). |
 | `src/cli/setup.ts` (new) | Pure message builders and checks: `checkNodeVersion(version)`, `billingVarsSet(env, platform)`, `billingProblem(names)`, `readLoginStatus(stdout, code)`, `loginProblem(probe, allowApiKey)`, `canStartSession(program, classes, binds)`; and the default probe `probeClaudeLogin({ env, cwd, timeoutMs })`. |
 | `src/cli/project.ts` | `resolveSource` throws `FileProblem`: no such file, a folder, an empty name, a name not ending in `.ult` (any case). |
-| `src/cli/main.ts` | Prints help/version; the Node check; `FileProblem` as two lines; the setup checks in `run` and `resume`; `CliDeps.probeLogin` and `CliDeps.nodeVersion`. |
+| `src/cli/main.ts` | Prints help/version (`ultron <version>`, read from the package.json next to `std/`, found through project.ts's `CORE_PATH`: `tests/unit/dist-self-contained.test.ts` pins the files that use `import.meta`, so main.ts adds none); the Node check; `FileProblem` as two lines; the setup checks in `run` and `resume`; `CliDeps.probeLogin` and `CliDeps.nodeVersion`. |
 | `src/session/plan-guard.ts` | `BILLING_VARS = [...PLAN_AUTH_VARS, "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"]` (see Risks for why `PLAN_AUTH_VARS` keeps its two names). |
 | `tests/unit/cli-setup.test.ts`, `tests/unit/cli-help.test.ts` (new) | Developer unit tests (TDD). |
 
@@ -27,7 +27,7 @@ The CLI has three kinds of answer, decided before anything is built or written:
 - **The session checks** run only when `canStartSession` is true: some class the program can create (each `new C` in the program body and its fns, through program binds and `--bind`; an interface or abstract name counts every class that implements or extends it) has a constructor with a prompt or a method that is neither native nor abstract. So T16's ECHO and GATED (a native HumanGate) need no `claude`, and an imported but unused agent class does not count. In order:
   1. **Billing variables** (both drivers, since T16 already refuses a key on the fake driver; skipped with `--allow-api-key`): the `BILLING_VARS` names set to a non-blank value in `process.env` overlaid by `io.env` (plan-guard's `effectiveChildEnv`: the env the session guard reads; win32 names fold to upper case).
   2. **The `claude` program** (real driver only): `resolveExecutable("claude", cwd, io.env)` (PATH, and PATHEXT on Windows).
-  3. **The login** (real driver only): `claude auth status --json` in the project cwd, env `io.env`, stdin and stderr ignored, stdout kept up to 64 KB, killed (whole tree) after **20 s**. A `.cmd`/`.bat` runs through `cmd.exe /d /s /c` with exec.ts's `cmdLine` (refuses `%`, `&`, ... in the path: reported as "could not read").
+  3. **The login** (real driver only): `claude auth status --json` in the project cwd, env `io.env`, stdin and stderr ignored, stdout kept up to 64 KB, killed (whole tree, exec.ts's `killTree`) after **20 s**; the answer waits for the kill (at most 3 s more), so no `claude` ultron started outlives the check. A `.cmd`/`.bat` runs through `cmd.exe /d /s /c` with exec.ts's `cmdLine` (refuses `%`, `&`, ... in the path: reported as "could not read").
 - **Never** for `check`, `build`, `objects`, help, version, or a program that cannot start a session; steps 2 and 3 never on `--driver fake`.
 
 ## How the login probe is injected
@@ -38,17 +38,18 @@ JSON.parse of the trimmed stdout (a repeated key: the last one wins, as in any J
 
 ## The exact messages
 - Node: `ultron needs Node 20 or newer, but this is Node 18.19.0.` / `Install Node 20 or newer from https://nodejs.org, then run ultron again.`
-- Billing (one): `ANTHROPIC_API_KEY is set, so this run would bill per call instead of using your Claude plan.` / `Unset it to use your Claude plan, or pass --allow-api-key. To unset it: unset ANTHROPIC_API_KEY (sh, zsh, bash) or Remove-Item Env:ANTHROPIC_API_KEY (PowerShell).` Two names: `A and B are set, ...` / `Unset them ..., or pass --allow-api-key. To unset them: unset A; unset B (sh, zsh, bash) or Remove-Item Env:A; Remove-Item Env:B (PowerShell).` The sentence T16 pins, `Unset it to use your Claude plan, or pass --allow-api-key.`, is kept exactly.
+- Billing (one): `ANTHROPIC_API_KEY is set, so this run would bill per call instead of using your Claude plan.` / `Unset it to use your Claude plan, or pass --allow-api-key. To unset it: unset ANTHROPIC_API_KEY (bash, zsh) or Remove-Item Env:ANTHROPIC_API_KEY (PowerShell).` Two names: `A and B are set, ...` / `Unset them ..., or pass --allow-api-key. To unset them: unset A; unset B (bash, zsh) or Remove-Item Env:A; Remove-Item Env:B (PowerShell).` The sentence T16 pins, `Unset it to use your Claude plan, or pass --allow-api-key.`, is kept exactly.
 - No `claude`: `Claude Code (the claude program) was not found on PATH.` / `Install it with: npm install -g @anthropic-ai/claude-code, log in by running claude, then run ultron again.`
 - Logged out: `Claude Code is not logged in.` / `Start claude and type /login to log in with your Claude plan, then run ultron again.`
 - API key / cloud / other login: `Claude Code is logged in with an API key, not with a Claude plan.` (`a cloud provider account`, `a login ultron does not know`) / `Start claude and type /login to log in with your Claude plan, or pass --allow-api-key to bill per call.`
 - Unreadable: `ultron could not read the login status from claude auth status.` / `Run claude auth status yourself to see what is wrong, then run ultron again.`
 - Hang: `Claude Code did not answer claude auth status within 20 seconds, so ultron could not read the login status.` / `Run claude auth status yourself to see what is wrong, then run ultron again.`
-- `run` (or `check`, `build`) with no file: `ultron run needs a program file (a .ult file).` / `For example: ultron run examples/hello.ult --arg file=file:///path/to/notes.md`
-- Empty name: `The program file name is empty.` / same example line.
-- Missing: `There is no file <abs>.` / `Check the name and the folder; a relative path starts in the current folder.`
-- Folder: `<abs> is a folder, not a program file.` / `Give the path of a .ult file inside it.`
-- Not `.ult`: `<abs> is not a .ult file.` / `ultron runs Vision programs, whose files end in .ult; rename the file or pick another one.`
+- `run` with no file: `ultron: run needs a program file (a .ult file).` / `Give the path of a .ult file, for example: ultron run examples/hello.ult --arg file=file:///path/to/notes.md`. `check`/`build` with no file keep T16's first line, which T29 pins (`ultron: check takes exactly one file, got 0.`), plus the same kind of advice.
+- Empty name: `The program file name is empty.` / `Give the path of a .ult file, for example: ...`
+- Missing: `ultron: no such file: <abs>` / `Check the name and the folder; a relative path starts in the current folder.` (the first line is T16's, pinned by T29)
+- Folder: `ultron: not a file: <abs> (it is a folder)` / `Give the path of a .ult file inside it.` (T29 pins `ultron: not a file: <abs>`)
+- Not `.ult`: `ultron: not a .ult file: <abs>` / `ultron runs Vision programs, whose files end in .ult; rename the file or pick another one.`
+- A `resume` of a run whose `run.json` says `finished` skips the session checks (it starts no session; T12 answers "already finished", which `tests/unit/t17-sdlc-wiring.test.ts` pins on the real driver).
 
 ## Order
 1. Commit this plan.

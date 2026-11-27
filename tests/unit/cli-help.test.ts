@@ -49,7 +49,13 @@ describe("parseArgv: help and version", () => {
 
   it("a command's help: before it, after it, after the file, after a bad flag", () => {
     for (const c of COMMANDS) {
-      for (const a of [[c, "--help"], [c, "-h"], ["--help", c], ["help", c], [c, "--help", "--help"]]) {
+      for (const a of [
+        [c, "--help"],
+        [c, "-h"],
+        ["--help", c],
+        ["help", c],
+        [c, "--help", "--help"],
+      ]) {
         expect(parseArgv(a), JSON.stringify(a)).toEqual({ cmd: "help", topic: c });
       }
     }
@@ -60,7 +66,10 @@ describe("parseArgv: help and version", () => {
 
   it("--help as the value of a flag is that value, not help", () => {
     expect(parseError(["run", "a.ult", "--arg", "--help"]).message).toContain("--arg");
-    expect(parseArgv(["run", "a.ult", "--arg", "x=--help"])).toMatchObject({ cmd: "run", flags: { args: { x: "--help" } } });
+    expect(parseArgv(["run", "a.ult", "--arg", "x=--help"])).toMatchObject({
+      cmd: "run",
+      flags: { args: { x: "--help" } },
+    });
   });
 
   it("help of an unknown command names it", () => {
@@ -157,7 +166,8 @@ describe("help texts", () => {
 
   it("--allow-api-key is said to bill per call, wherever it is listed", () => {
     for (const t of all) {
-      for (const l of t.split("\n")) if (l.includes("--allow-api-key") && !l.startsWith("usage:")) expect(l).toMatch(/bill/);
+      for (const l of t.split("\n"))
+        if (l.includes("--allow-api-key") && !l.startsWith("usage:")) expect(l).toMatch(/bill/);
     }
   });
 });
@@ -267,7 +277,11 @@ describe("main: the setup checks", () => {
       seen.push(o);
       return { kind: "exited", code: 1, stdout: '{"loggedIn":false,"authMethod":"none"}' };
     };
-    const r = await cli(["run", "hello.ult", "--arg", "file=file:///d.md"], { root, env: { Z: "1" }, deps: { probeLogin } });
+    const r = await cli(["run", "hello.ult", "--arg", "file=file:///d.md"], {
+      root,
+      env: { Z: "1" },
+      deps: { probeLogin },
+    });
     expect(r.code, r.err).toBe(1);
     expect(lines(r.err)).toHaveLength(2);
     expect(r.err).toMatch(/not logged in/);

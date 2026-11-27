@@ -24,6 +24,13 @@ export interface AssertPlanAuthOptions extends PlanGuardOptions {
  */
 export const PLAN_AUTH_VARS: readonly string[] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
+/**
+ * T35: the variables the CLI's first-run check names before a run that can start a session: PLAN_AUTH_VARS plus
+ * the two cloud switches. The session guard above still reads PLAN_AUTH_VARS only (the cloud switches in the
+ * session guard are the parked Max-plan hardening work).
+ */
+export const BILLING_VARS: readonly string[] = [...PLAN_AUTH_VARS, "CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"];
+
 /** A value as a child receives it, like Node's spawn: undefined is dropped, anything else is `${value}`. */
 function childValue(value: unknown): string | undefined {
   if (value === undefined) return undefined;

@@ -43,14 +43,14 @@ function tmp(): string {
   return d;
 }
 
-/** Two non-empty lines, plain words. */
-function expectPlain(two: readonly string[] | string | undefined): string {
+/** Two non-empty lines, plain words; each line at most `max` characters. */
+function expectPlain(two: readonly string[] | string | undefined, max = 220): string {
   expect(two).toBeDefined();
   const text = Array.isArray(two) ? two.join("\n") : String(two);
   const ls = text.split("\n").filter((l) => l.trim() !== "");
   expect(ls, text).toHaveLength(2);
   for (const re of INTERNAL) expect(text, String(re)).not.toMatch(re);
-  for (const l of ls) expect(l.length, l).toBeLessThanOrEqual(220);
+  for (const l of ls) expect(l.length, l).toBeLessThanOrEqual(max);
   return text;
 }
 
@@ -139,7 +139,8 @@ describe("billing variables", () => {
   });
 
   it("two names: both named, both shells for each, still two lines", () => {
-    const text = expectPlain(billingProblem(["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX"]));
+    // Each name is spelled out in both shells, so this advice line is longer than the others.
+    const text = expectPlain(billingProblem(["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX"]), 300);
     expect(text).toContain("ANTHROPIC_API_KEY and CLAUDE_CODE_USE_VERTEX are set");
     expect(text).toContain("Unset them");
     for (const n of ["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX"]) {
@@ -176,7 +177,12 @@ describe("readLoginStatus: the measured shapes", () => {
     ["no authMethod", '{"loggedIn":true}', 0, "unreadable"],
     ["no loggedIn", '{"authMethod":"claude.ai"}', 0, "unreadable"],
     ["nested only", '{"loggedIn":true,"account":{"authMethod":"claude.ai"}}', 0, "unreadable"],
-    ["authMethod twice, last api_key", '{"loggedIn":true,"authMethod":"claude.ai","authMethod":"api_key"}', 0, "api_key"],
+    [
+      "authMethod twice, last api_key",
+      '{"loggedIn":true,"authMethod":"claude.ai","authMethod":"api_key"}',
+      0,
+      "api_key",
+    ],
     ["loggedIn twice, last false", '{"authMethod":"claude.ai","loggedIn":true,"loggedIn":false}', 0, "logged-out"],
     ["a BOM and CRLF", `${String.fromCodePoint(0xfeff)}{"loggedIn":true,"authMethod":"claude.ai"}\r\n`, 0, "plan"],
   ];
@@ -293,7 +299,9 @@ describe("canStartSession", () => {
   });
 
   it("an agent that is declared or imported but never created: no", async () => {
-    const b = await built(`import "./lib/t.ult"\n\n${GREETER}\nprogram P() {\n  return 1\n}\n`, { "lib/t.ult": TALKER });
+    const b = await built(`import "./lib/t.ult"\n\n${GREETER}\nprogram P() {\n  return 1\n}\n`, {
+      "lib/t.ult": TALKER,
+    });
     expect(canStartSession(b.program as never, b.classes, {})).toBe(false);
   });
 

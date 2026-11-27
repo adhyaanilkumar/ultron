@@ -1,0 +1,268 @@
+// T35 first-run checks: Node older than 20, a billing variable, no `claude` program, no plan login. Each problem is
+// two plain lines (the problem, then one line of advice) with no internal terms and never a value: not a key, not
+// an account detail. The login is read from `claude auth status --json`, and only its `loggedIn` and `authMethod`
+// fields and the exit code are looked at. Where and when main runs them: sdlc/v0/tasks/T35/plan.md.
+import { type SpawnOptions, spawn } from "node:child_process";
+import type { ClassIR, ProgramIR } from "../compiler/index.js";
+import { cmdLine, killTree, resolveExecutable } from "../runtime/exec.js";
+import { BILLING_VARS, effectiveChildEnv } from "../session/plan-guard.js";
+
+/** Two lines: the problem, then one line of advice. */
+export type Problem = readonly [string, string];
+
+export const MIN_NODE_MAJOR = 20;
+/** `claude auth status` gets this long before ultron gives up (the whole check stays well under 30 s). */
+export const LOGIN_TIMEOUT_MS = 20_000;
+/** Bytes of the status output kept; the status is a few hundred bytes. */
+const MAX_STATUS_BYTES = 64 * 1024;
+/** How long a hung `claude` gets to die after the timeout before ultron answers anyway. */
+const KILL_WAIT_MS = 3_000;
+
+// ---------------------------------------------------------------- Node
+
+/** The plain two-line message when `version` (like `v18.19.0`) is older than Node 20, else undefined. */
+export function checkNodeVersion(version: string): string | undefined {
+  const bare = String(version).trim().replace(/^v/i, "");
+  const m = /^(\d+)\./.exec(bare);
+  if (m && Number(m[1]) >= MIN_NODE_MAJOR) return undefined;
+  const shown = /^[0-9A-Za-z.+-]{1,40}$/.test(bare) ? `Node ${bare}` : "a Node whose version ultron cannot read";
+  return [
+    `ultron needs Node ${MIN_NODE_MAJOR} or newer, but this is ${shown}.`,
+    `Install Node ${MIN_NODE_MAJOR} or newer from https://nodejs.org, then run ultron again.`,
+  ].join("\n");
+}
+
+// ---------------------------------------------------------------- billing variables
+
+/**
+ * The BILLING_VARS names set to a non-blank value in the env a session would see: `process.env` overlaid by
+ * `sessionEnv` (plan-guard's effectiveChildEnv; win32 folds names to upper case). Names only, never values.
+ */
+export function billingVarsSet(sessionEnv: unknown, platform: NodeJS.Platform): string[] {
+  const env = effectiveChildEnv(sessionEnv, platform);
+  const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
+  return BILLING_VARS.filter((v) => (env.get(fold(v)) ?? []).some((x) => x.trim() !== ""));
+}
+
+/** The message for the set variables `names` (keeps T16's sentence), or undefined when there are none. */
+export function billingProblem(names: readonly string[]): Problem | undefined {
+  if (names.length === 0) return undefined;
+  const one = names.length === 1;
+  const it = one ? "it" : "them";
+  const sh = names.map((n) => `unset ${n}`).join("; ");
+  const ps = names.map((n) => `Remove-Item Env:${n}`).join("; ");
+  return [
+    `${names.join(" and ")} ${one ? "is" : "are"} set, so this run would bill per call instead of using your Claude plan.`,
+    `Unset ${it} to use your Claude plan, or pass --allow-api-key. To unset ${it}: ${sh} (bash, zsh) or ${ps} (PowerShell).`,
+  ];
+}
+
+// ---------------------------------------------------------------- the login
+
+/** What `claude auth status --json` said, as far as ultron needs to know. */
+export type LoginState = "plan" | "api_key" | "cloud" | "other" | "logged-out" | "unreadable";
+
+/** The result of running the login probe. */
+export type LoginProbe =
+  | { kind: "missing" }
+  | { kind: "timeout" }
+  | { kind: "failed" }
+  | { kind: "exited"; code: number | null; stdout: string };
+
+export interface ProbeOptions {
+  /** The env the CLI was given (PATH is looked up here, and the probe runs with it). */
+  env: Record<string, string | undefined>;
+  /** The project root, where the run would start its sessions. */
+  cwd: string;
+  timeoutMs: number;
+}
+
+/** The login probe (`CliDeps.probeLogin`); the default is probeClaudeLogin. */
+export type LoginProbeFn = (o: ProbeOptions) => Promise<LoginProbe>;
+
+const BOM = String.fromCodePoint(0xfeff);
+
+function own(o: object, key: string): unknown {
+  return Object.hasOwn(o, key) ? (o as Record<string, unknown>)[key] : undefined;
+}
+
+/**
+ * Reads the status JSON: a plain object with a boolean `loggedIn` and a string `authMethod` at the top level, else
+ * "unreadable". A repeated key counts with its last value (as JSON.parse reads it). Not logged in, the method
+ * `none`, or a non-zero exit is "logged-out"; `claude.ai` is the plan login.
+ */
+export function readLoginStatus(stdout: string, code: number | null): LoginState {
+  let v: unknown;
+  try {
+    v = JSON.parse(
+      String(stdout)
+        .replace(new RegExp(`^${BOM}`), "")
+        .trim(),
+    );
+  } catch {
+    return "unreadable";
+  }
+  if (typeof v !== "object" || v === null || Array.isArray(v)) return "unreadable";
+  const loggedIn = own(v, "loggedIn");
+  const method = own(v, "authMethod");
+  if (typeof loggedIn !== "boolean" || typeof method !== "string") return "unreadable";
+  if (!loggedIn || method === "none" || code !== 0) return "logged-out";
+  if (method === "claude.ai") return "plan";
+  if (method === "api_key") return "api_key";
+  if (method === "third_party") return "cloud";
+  return "other";
+}
+
+const NOT_PLAN: Record<"api_key" | "cloud" | "other", string> = {
+  api_key: "an API key",
+  cloud: "a cloud provider account",
+  other: "a login ultron does not know",
+};
+
+const ASK_STATUS = "Run claude auth status yourself to see what is wrong, then run ultron again.";
+
+/** The message for a probe result, or undefined when the run may go on. Never quotes the status output. */
+export function loginProblem(probe: LoginProbe, allowApiKey: boolean): Problem | undefined {
+  switch (probe.kind) {
+    case "missing":
+      return [
+        "Claude Code (the claude program) was not found on PATH.",
+        "Install it with: npm install -g @anthropic-ai/claude-code, log in by running claude, then run ultron again.",
+      ];
+    case "timeout":
+      return [
+        `Claude Code did not answer claude auth status within ${LOGIN_TIMEOUT_MS / 1000} seconds, so ultron could not read the login status.`,
+        ASK_STATUS,
+      ];
+    case "failed":
+      return ["ultron could not read the login status from claude auth status.", ASK_STATUS];
+    case "exited": {
+      const state = readLoginStatus(probe.stdout, probe.code);
+      if (state === "plan") return undefined;
+      if (state === "unreadable")
+        return ["ultron could not read the login status from claude auth status.", ASK_STATUS];
+      if (state === "logged-out") {
+        return [
+          "Claude Code is not logged in.",
+          "Start claude and type /login to log in with your Claude plan, then run ultron again.",
+        ];
+      }
+      if (allowApiKey) return undefined;
+      return [
+        `Claude Code is logged in with ${NOT_PLAN[state]}, not with a Claude plan.`,
+        "Start claude and type /login to log in with your Claude plan, or pass --allow-api-key to bill per call.",
+      ];
+    }
+  }
+}
+
+/**
+ * The default probe: finds `claude` on the PATH of `env` (PATHEXT on Windows), then runs
+ * `claude auth status --json` in `cwd` with `env`, stdin and stderr ignored, and kills its process tree after
+ * `timeoutMs`. A .cmd/.bat runs through cmd.exe (exec.ts's quoting; a path it cannot quote safely is "failed").
+ */
+export function probeClaudeLogin(o: ProbeOptions): Promise<LoginProbe> {
+  const env = { ...o.env } as NodeJS.ProcessEnv;
+  const exe = resolveExecutable("claude", o.cwd, env);
+  if (exe === undefined) return Promise.resolve({ kind: "missing" });
+  const args = ["auth", "status", "--json"];
+  return new Promise((done) => {
+    let settled = false;
+    const finish = (r: LoginProbe) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      done(r);
+    };
+    let child: ReturnType<typeof spawn>;
+    try {
+      const common: SpawnOptions = { cwd: o.cwd, env, stdio: ["ignore", "pipe", "ignore"], windowsHide: true };
+      child =
+        process.platform === "win32" && /\.(cmd|bat)$/i.test(exe)
+          ? spawn(comspec(env), [cmdLine(exe, args)], { ...common, windowsVerbatimArguments: true })
+          : spawn(exe, args, { ...common, shell: false });
+    } catch {
+      return done({ kind: "failed" });
+    }
+    const chunks: Buffer[] = [];
+    let size = 0;
+    child.stdout?.on("data", (b: Buffer) => {
+      if (size >= MAX_STATUS_BYTES) return;
+      chunks.push(b);
+      size += b.length;
+    });
+    // On a hang the whole tree is killed (a .cmd shim's cmd.exe and the program it started) before the answer, so
+    // nothing ultron started outlives the check; the kill itself gets at most KILL_WAIT_MS.
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.stdout?.destroy();
+      const kill =
+        typeof child.pid === "number" ? killTree(child.pid, []) : Promise.resolve(void child.kill("SIGKILL"));
+      const cap = new Promise<void>((r) => setTimeout(r, KILL_WAIT_MS).unref());
+      void Promise.race([kill, cap]).then(() => finish({ kind: "timeout" }));
+    }, o.timeoutMs);
+    child.on("error", () => {
+      if (!timedOut) finish({ kind: "failed" });
+    });
+    child.on("close", (code) => {
+      if (timedOut) return;
+      finish({ kind: "exited", code, stdout: Buffer.concat(chunks).subarray(0, MAX_STATUS_BYTES).toString("utf8") });
+    });
+  });
+}
+
+function comspec(env: NodeJS.ProcessEnv): string {
+  const find = (name: string) => Object.keys(env).find((k) => k.toUpperCase() === name);
+  const cs = find("COMSPEC");
+  if (cs !== undefined && env[cs]) return env[cs] as string;
+  const root = find("SYSTEMROOT");
+  return `${root !== undefined && env[root] ? env[root] : "C:\\Windows"}\\System32\\cmd.exe`;
+}
+
+// ---------------------------------------------------------------- can the program start a session?
+
+/** Every `new <Class>` name in `node` (any depth of the program IR). */
+function newClasses(node: unknown, out: Set<string>, seen = new Set<unknown>()): Set<string> {
+  if (typeof node !== "object" || node === null || seen.has(node)) return out;
+  seen.add(node);
+  if (Array.isArray(node)) {
+    for (const x of node) newClasses(x, out, seen);
+    return out;
+  }
+  const rec = node as Record<string, unknown>;
+  if (rec.kind === "new" && typeof rec.class === "string") out.add(rec.class);
+  for (const v of Object.values(rec)) newClasses(v, out, seen);
+  return out;
+}
+
+/** True when an object of `c` can start a session: a constructor with a prompt, or a method that is not native. */
+function startsSession(c: ClassIR): boolean {
+  if (c.constructors.some((k) => typeof k.prompt === "string")) return true;
+  return Object.values(c.methods).some((m) => !m.native && !m.abstract);
+}
+
+/**
+ * True when running `program` can start a session: some class it creates (each `new C` in its body and its fns;
+ * `C` through the program's binds and then `binds`; an interface or abstract name counts every class that
+ * implements or extends it) has a prompted constructor or a method that is neither native nor abstract.
+ */
+export function canStartSession(
+  program: ProgramIR,
+  classes: Record<string, ClassIR>,
+  binds: Record<string, string>,
+): boolean {
+  const bound = new Map<string, string>();
+  for (const b of program.binds ?? []) bound.set(b.interface, b.class);
+  for (const [i, c] of Object.entries(binds ?? {})) bound.set(i, c);
+  const all = Object.values(classes);
+  const byName = (n: string): ClassIR | undefined => (Object.hasOwn(classes, n) ? classes[n] : undefined);
+  for (const name of newClasses([program.body, program.fns], new Set())) {
+    const target = bound.get(name) ?? name;
+    const c = byName(target);
+    const candidates =
+      c && !c.abstract ? [c] : all.filter((k) => k.implements.includes(target) || k.chain.includes(target));
+    if (candidates.some(startsSession)) return true;
+  }
+  return false;
+}
