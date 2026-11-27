@@ -303,8 +303,13 @@ describe("T29 verify [consumer] where the cwd is, and what build and run do", ()
       const b = await sb.run(["run", "std/core.ult", "--driver", "fake", "--fixtures", fx]);
       expect(a.code, a.all).toBe(2);
       expect(b.code, b.all).toBe(a.code);
-      expect(a.stderr).toBe(`${plain}: error: the file has no program to run.\n`);
-      expect(b.stderr).toBe(`${sb.core}: error: the file has no program to run.\n`);
+      // T35 (owner decision 2026-11-27): the no-program message gets one line of advice.
+      const [aFirst, advice = "", ...aRest] = a.stderr.split("\n");
+      expect(aFirst, a.all).toBe(`${plain}: error: the file has no program to run.`);
+      expect(advice.trim(), `one line of advice\n${a.all}`).not.toBe("");
+      expect(advice, a.all).not.toMatch(/error:|usage:/);
+      expect(aRest, `nothing after the advice line\n${a.all}`).toEqual([""]);
+      expect(b.stderr).toBe(`${sb.core}: error: the file has no program to run.\n${advice}\n`);
       expect(b.stdout).toBe(a.stdout);
     },
     T,
