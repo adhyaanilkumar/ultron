@@ -67,3 +67,60 @@ JSON.parse of the trimmed stdout (a repeated key: the last one wins, as in any J
 
 ## Proof
 `npm run build`, `npm run lint`, and `npx vitest run --project process --project default tests/acceptance/T35 tests/acceptance/T16 tests/acceptance/T19 tests/acceptance/T28 tests/acceptance/T26 tests/acceptance/T29 tests/acceptance/T31 tests/unit`.
+
+# Round 2 (2026-11-27)
+Author: Developer subagent (Fable 5.2, effort high), on the tester's verify commit ef3256d. Reads: the round 1 plan above; `tests/acceptance/T35/verify.test.ts` (4 red) and `cli-usability.test.ts` (1 red); `tests/acceptance/T29/verify.test.ts:296-313` (the tester's updated no-program assertion); `tests/acceptance/T16` (what it pins about a key on the fake driver). MCPs used: none.
+
+## Attempt history
+- **Round 1 (Opus 5.5, 70a7ec7)** wrote ONE billing check for every case: all four `BILLING_VARS` names, "set" meaning any non-blank value, run on both drivers before the driver was even looked at. It also kept the no-program message at one line, because T29 pinned one line then.
+- **Why it failed (tester, ef3256d):**
+  1. The fake driver starts no Claude Code program, so a cloud switch cannot bill there; `v0-lang` runs `--driver fake` with `CLAUDE_CODE_USE_BEDROCK=1` (exit 0) and round 1 refused it: a regression for offline demos. Only a key or token was ever refused on the fake driver (the session guard, `PLAN_AUTH_VARS`; T16 pins it).
+  2. `CLAUDE_CODE_USE_BEDROCK=0` was refused as "would bill per call", which is untrue: Claude Code reads `0` as off (the tester's live call). Round 1 treated a boolean switch like a credential.
+  3. The no-program message had no advice line. The owner decided (2026-11-27): T29's first line stays, plus exactly one advice line; the tester changed T29's assertion to accept that.
+- **What round 2 does differently:** the model has two axes that round 1 folded into one. (a) **Which driver**: the fake driver's check set is the session guard's own (`PLAN_AUTH_VARS`, the same predicate, one shared function), nothing more. (b) **Which kind of variable**: a credential is set when non-blank; a provider switch is a boolean read the way Claude Code reads it, with a third state, "unclear", that fails closed.
+
+## The model
+| | Credential variables (`PLAN_AUTH_VARS`: `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`) | Provider switches (`PROVIDER_SWITCH_VARS`: `CLAUDE_CODE_USE_BEDROCK`, `CLAUDE_CODE_USE_VERTEX`) |
+|---|---|---|
+| A problem when | any non-blank value (a key is a key whatever it says: `0` and `false` are set) | **on**, or **unclear** |
+| `--driver fake` | checked (as `v0-lang`'s session guard does; T16) | **not looked at** (no Claude Code program starts) |
+| real driver | checked | checked |
+| `--allow-api-key` | skipped | skipped |
+
+**Reading a switch** (`readSwitch(value)`), matching Claude Code: the bundled CLI (`@anthropic-ai/claude-agent-sdk-win32-x64` 0.3.331, `claude.exe`) holds exactly one truthy reader, `.toLowerCase().trim();return["1","true","yes","on"].includes(` (found with `grep -c -a -F`, count 1; its twin for `["0","false","no","off"]` also 1), and reads `process.env.CLAUDE_CODE_USE_BEDROCK` only as the argument of a call (`(process.env.CLAUDE_CODE_USE_BEDROCK)` found; no `!!process.env...` and no `===`). So: lower-case, trim, then
+- **on**: `1`, `true`, `yes`, `on` (the same normalisation as the CLI, so whatever the CLI reads as on, ultron reads as on);
+- **off**: `0`, `false`, `no`, `off`, empty, blank; an unset variable is off;
+- **unclear**: anything else (`2`, `maybe`, a long value). The 0.3.331 CLI reads these as off, but ultron does not lean on that: it refuses, names the variable and says the value is not understood (fail closed; another CLI version could read them differently).
+
+A name with several candidate values (plan-guard's `effectiveChildEnv`: `process.env` overlaid by `io.env`, win32 names folded to upper case) is on when any value is on, else unclear when any is unclear, else off.
+
+## Files
+| File | Change |
+|---|---|
+| `src/session/plan-guard.ts` | `PROVIDER_SWITCH_VARS` (the two switches); `BILLING_VARS = [...PLAN_AUTH_VARS, ...PROVIDER_SWITCH_VARS]` (same four names, same order; `PLAN_AUTH_VARS` untouched). New exported `planAuthVarsSet(sessionEnv, platform)`: the `PLAN_AUTH_VARS` names with a non-blank value; `assertPlanAuthOn` calls it (its filter moved, behaviour unchanged), so the CLI's fake-driver check and the session guard are one predicate. |
+| `src/cli/setup.ts` | `readSwitch(value)`; `billingVars(env, platform, driver)` returns `{ set, unclear }` (names only) and replaces `billingVarsSet`; `billingProblem(set, unclear = [])` words the unclear case. |
+| `src/cli/main.ts` | `sessionChecks` passes the driver to `billingVars`; the no-program message gets its advice line. |
+| `tests/unit/cli-billing.test.ts` (new), `tests/unit/cli-setup.test.ts`, `tests/unit/cli-help.test.ts` | Developer unit tests (below). |
+
+## The exact messages (round 2 additions; the round 1 messages stay)
+- A switch on, or a credential set: unchanged (`CLAUDE_CODE_USE_BEDROCK is set, so this run would bill per call instead of using your Claude plan.` / `Unset it to use your Claude plan, or pass --allow-api-key. To unset it: ...`).
+- Unclear only: `CLAUDE_CODE_USE_BEDROCK has a value ultron does not understand (on is 1, true, yes or on; off is 0, false, no or off), so this run could bill per call instead of using your Claude plan.` (two names: `A and B have values ultron does not understand (...)`), then the same advice line.
+- Both kinds: `ANTHROPIC_API_KEY is set, and CLAUDE_CODE_USE_VERTEX has a value ultron does not understand (...), so this run would bill per call instead of using your Claude plan.` The advice line lists every name (set first, then unclear).
+- No program block: `<file>: error: the file has no program to run.` (T29's line, unchanged) / `Add a program block to it (see examples/hello.ult), or run a file that has one.` Exit 2, nothing after it, the same advice for every file (`std/core.ult` too).
+- Never a value, in any of them.
+
+## Order
+1. Commit this section.
+2. Commit failing unit tests: every switch spelling (`1 true TRUE yes on 0 false FALSE no off ""`, blank, spaces around, `2`, `maybe`, a very long value); credentials with `0` and `false` still set; `billingVars(..., "fake")` equals the session guard's refusal for a matrix of envs and never has an unclear name; through `main`: the fake driver runs with a switch on or unclear and still refuses a key in two lines; the real driver runs with a switch off and refuses on and unclear without printing the value; the no-program advice line.
+3. Commit the fix; run build, lint and the allowed vitest command.
+
+## Risks
+- A CLI version whose reader differs from 0.3.331's (for example one that reads `enabled` as on) is covered only by the fail-closed rule: every value outside the two lists is refused. A version that read `0`, `false`, `no` or `off` as on would get past the variable check, but the login check (`claude auth status --json` says `third_party`) would still refuse it on the PATH `claude`.
+- The switch check reads the environment only. A switch set in a Claude Code settings file (`env` in `settings.json`) is not seen here; the login check is what catches it. Other provider switches (for example Foundry) are not in the list: the parked Max-plan hardening work (ESC-12).
+- win32 folds variable names to upper case, so `claude_code_use_bedrock=1` is the same switch there; elsewhere a lower-case name is a different variable (as the OS and Claude Code see it).
+- On the fake driver a key is refused by the CLI check (two lines, before anything is written) where `v0-lang` refused it at the first session (one `error:` line after `run:`). Same set of variables and values; a fake-driver program that can create an agent object but never does is refused here and ran on `v0-lang` (round 1's behaviour, pinned by T35's "on the fake driver too" test).
+- An in-process caller that injects `sdkDriver` still gets the switch check (the driver is the real one as far as the flags say); on a host with a switch on, T30/T31's in-process runs would be refused (unchanged from round 1).
+- `plan-guard.ts` is guard code: the change there is a moved filter and two exports; T19's tests are in the proof run.
+
+## Proof (round 2)
+The same three commands as round 1.
