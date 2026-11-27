@@ -19,3 +19,6 @@ Two different things are called "hooks" and only a fraction exists:
 2. Which events are really needed for V0.1: create and destroy only?
 3. Is a hook failure an `Escalation`, a retry, or a silent log line?
 4. Same wiring decision as skills and MCPs (skills run through a leading `/skill` or the `Skill` tool, see live tests of 2026-11-28).
+
+## Added 2026-11-28 (owner): constructor and destructor are hooks
+The constructor is itself a lifecycle hook (the "on create" one), and a destructor would be the "on destroy" one. So the design should not treat them as separate language features next to hooks: one hook mechanism, with `constructor` and `destructor` as its two named lifecycle events. This fits `constructor-init-skill.md` (the constructor as an init skill): the constructor's init step is the on-create hook, and the destructor would be a matching cleanup step. Decide whether `before`/`after` method hooks use the same mechanism.
