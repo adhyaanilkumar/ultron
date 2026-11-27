@@ -30,6 +30,7 @@ import {
   sourceLiterals,
   splitWords,
   tagOf,
+  tmpGroup,
 } from "./helpers.js";
 
 const LIVE = process.env.ULTRON_LIVE === "1";
@@ -267,8 +268,8 @@ describe("T36 c1 [consumer] every command in the guide is run and its output com
   beforeAll(async () => {
     if (!existsSync(INSTALL_MD)) return;
     if (!existsSync(BIN)) throw new Error(`run npm run build first: ${BIN}`);
-    project = freshDir("guide");
-    const home = freshDir("home");
+    project = freshDir("guide", "install-guide");
+    const home = freshDir("home", "install-guide");
     runs = await runGuide(doc(), {
       project,
       pkg: REPO,
@@ -280,7 +281,7 @@ describe("T36 c1 [consumer] every command in the guide is run and its output com
 
   afterAll(() => {
     killAll();
-    if (project !== "") rmSync(project, { recursive: true, force: true, maxRetries: 5 });
+    rmSync(tmpGroup("install-guide"), { recursive: true, force: true, maxRetries: 5 });
   });
 
   it("[missing] every shell block is tagged run, live or install (an untagged command is never run)", () => {
@@ -355,10 +356,10 @@ describe("T36 c1 [consumer] every command in the guide is run and its output com
   it("[repeated] the expected output of the offline blocks does not depend on the run: running the guide twice agrees", async () => {
     if (!existsSync(INSTALL_MD)) throw new Error("T36 not implemented: no INSTALL.md");
     const again = await runGuide(doc(), {
-      project: freshDir("guide2"),
+      project: freshDir("guide2", "install-guide"),
       pkg: REPO,
       bin: BIN,
-      env: cliEnv(freshDir("home2")),
+      env: cliEnv(freshDir("home2", "install-guide")),
     });
     expect(again.filter((r) => r.skipped === undefined && !r.ok).map((r) => r.problem)).toEqual([]);
   }, 600_000);
@@ -385,11 +386,11 @@ describe("T36 c1 [consumer] the package ships INSTALL.md and README.md (pack rul
     const r = spawnSync(process.execPath, [join(REPO, "scripts", "pack-files.mjs"), "check"], {
       cwd: REPO,
       encoding: "utf8",
-      env: npmEnv(join(freshDir("npmrc"), "npmrc")),
+      env: npmEnv(join(freshDir("npmrc", "install-guide"), "npmrc")),
       timeout: 180_000,
     });
     expect(r.status, r.stderr).toBe(0);
-    const info = await packDryRun(npmEnv(join(freshDir("npmrc2"), "npmrc")));
+    const info = await packDryRun(npmEnv(join(freshDir("npmrc2", "install-guide"), "npmrc")));
     const paths = info.files.map((f) => f.path);
     expect(paths).toContain("INSTALL.md");
     expect(paths).toContain("README.md");

@@ -718,14 +718,12 @@ export function fakeWorld(o: {
   };
 }
 
-/** A fresh empty folder under the repo's node_modules (gitignored; no space when the repo path has none). */
-export function freshDir(name: string): string {
-  const d = join(
-    REPO,
-    "node_modules",
-    ".t36-tmp",
-    `${name}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  );
+/** The temp folder of one test file (`group`), under the repo's node_modules; each file removes only its own. */
+export const tmpGroup = (group: string) => join(REPO, "node_modules", ".t36-tmp", group);
+
+/** A fresh empty folder in `group`'s temp folder (gitignored; no space when the repo path has none). */
+export function freshDir(name: string, group = "misc"): string {
+  const d = join(tmpGroup(group), `${name}-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   mkdirSync(d, { recursive: true });
   return realpathSync.native(d);
 }
