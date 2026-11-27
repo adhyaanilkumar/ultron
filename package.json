@@ -86,6 +86,9 @@
     "examples/sdlc/toy-repo/tests/strings.test.js",
     "reference/facts.yaml",
     "std/core.ult",
+    "std/plugins/ultron-context/.claude-plugin/plugin.json",
+    "std/plugins/ultron-context/hooks/hooks.json",
+    "std/plugins/ultron-context/hooks/register.ts",
     "std/sdlc.ult"
   ],
   "scripts": {
