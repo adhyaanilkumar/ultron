@@ -2,14 +2,14 @@
 // found inside a package layout (or a missing one is a clear error).
 //   1. the `dependencies` set is exactly the set of packages dist/ imports (no runtime import is a devDependency,
 //      no dependency is dead weight);
-//   2. the `files` allow list names what the installed CLI reads and excludes run folders; it is not pinned
-//      exactly, so a later folder (T40's plugins/) can be added without breaking this file;
-//   3. a pack builds from a clean dist/ first;
+//   2. the `files` allow list names dist, the root README and tracked files of std/, reference/ and examples/ only
+//      (round 2: no folder entry, no `!` entry; the exact list and the pack checks are in t34-pack-files.test.ts);
+//   3. (moved to t34-pack-files.test.ts: prepack builds a fresh dist/ and keeps the old one on a failed build);
 //   4. in a copy of the package (the T29 sandbox, plus reference/), DEFAULT_FACTS_PATH is the copy's own facts file;
 //   5. without the facts file, loadFacts and a CLI run stop with one clear line naming it, no stack trace.
 // Needs `npm run build`. Offline: no npm command is run here.
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -78,42 +78,30 @@ describe("T34 unit: package.json declares exactly what dist/ needs", () => {
   });
 });
 
-describe("T34 unit: the `files` allow list", () => {
+describe("T34 unit: the `files` allow list (round 2: every tracked file by name; see t34-pack-files.test.ts)", () => {
   const files = (): string[] => {
     const f = pkg().files;
     expect(Array.isArray(f), "package.json `files`").toBe(true);
     return (f as unknown[]).map(String);
   };
-  const includes = () => files().filter((f) => !f.startsWith("!"));
-  const excludes = () => files().filter((f) => f.startsWith("!"));
 
-  it("names dist, std, reference, examples and README.md, each of which exists in the checkout", () => {
-    for (const want of ["dist", "std", "reference", "examples", "README.md"]) expect(includes(), want).toContain(want);
-    for (const entry of includes()) {
-      expect(readdirSync(REPO), `${entry} is a top-level name of the checkout`).toContain(entry.split("/")[0]);
+  it("names dist and the root README; every other entry is a file under std/, reference/ or examples/ that exists", () => {
+    const [dist, readme, ...rest] = files();
+    expect([dist, readme]).toEqual(["dist", "./README.md"]);
+    expect(rest.length).toBeGreaterThan(10);
+    for (const entry of rest) {
+      expect(entry, entry).toMatch(/^(std|reference|examples)\/./);
+      expect(statSync(join(REPO, ...entry.split("/"))).isFile(), `${entry} is a file, not a folder`).toBe(true);
     }
   });
 
-  it("never names sources, tests, dev scripts, SDLC records, docs, configs or a license", () => {
-    const bad = includes().filter((f) =>
-      /^(src|tests|scripts|sdlc|docs|node_modules|\.agents|\.ultron)(\/|$)|^(CLAUDE\.md|biome\.json|tsconfig.*|vitest\.config\.ts|langium-config\.json|package-lock\.json)$|^licen[cs]e/i.test(
+  it("never names sources, tests, dev scripts, SDLC records, docs, configs or a license, and has no `!` entry", () => {
+    const bad = files().filter((f) =>
+      /^!|^(\.\/)?(src|tests|scripts|sdlc|docs|node_modules|\.agents|\.ultron)(\/|$)|^(\.\/)?(CLAUDE\.md|biome\.json|tsconfig.*|vitest\.config\.ts|langium-config\.json|package-lock\.json)$|^(\.\/)?licen[cs]e/i.test(
         f,
       ),
     );
     expect(bad).toEqual([]);
-  });
-
-  it("excludes run folders, nested node_modules, logs and local notes inside every listed folder", () => {
-    for (const want of ["!**/node_modules", "!**/.agents", "!**/.ultron", "!**/*.log", "!**/*.local.md"]) {
-      expect(excludes(), want).toContain(want);
-    }
-  });
-
-  it("a pack runs a clean build first: prepack cleans dist/ and then runs `npm run build`; build is unchanged", () => {
-    const s = pkg().scripts ?? {};
-    expect(s.prepack).toMatch(/^npm run clean && npm run build$/);
-    expect(s.clean).toMatch(/rmSync\('dist'/);
-    expect(s.build).toBe("langium generate && tsc -p tsconfig.json");
   });
 });
 
