@@ -2,7 +2,8 @@
 // pack-files: the pack rule of this package (T34 round 2).
 //
 // A tarball holds exactly: the files `git ls-files` lists under std/, reference/ and examples/, the fresh build of
-// dist/, README.md and package.json (and a tracked root license file once there is one). Never an untracked file.
+// dist/, README.md and package.json, and the tracked root extras: INSTALL.md (T36) and a root license file once
+// there is one. Never an untracked file.
 //
 //   node scripts/pack-files.mjs write                  rewrite package.json `files` from git   (npm run pack:files)
 //   node scripts/pack-files.mjs check                  the list equals git, and what npm would pack equals the
@@ -42,6 +43,10 @@ export const BACKUP_DIR = ".dist-prepack-backup";
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 /** Root files npm packs by itself when they exist; a tracked one is listed, an untracked one refuses the pack. */
 const ROOT_LICENSE = /^(licen[cs]e|copying)(\.[^/]*)?$/i;
+/** Root documents that ship when git tracks them (T36: the install guide). npm never adds these by itself. */
+export const ROOT_DOCS = ["INSTALL.md"];
+/** A root file that ships when git tracks it: a license file or a ROOT_DOCS entry. */
+const isRootExtra = (name) => ROOT_LICENSE.test(name) || ROOT_DOCS.includes(name);
 /** npm reads `files` entries as patterns, so a name with one of these would match other files. */
 const GLOB = /[*?[\]{}\\]|[+@!]\(/;
 const MAX_NAMES = 20;
@@ -65,7 +70,7 @@ function git(root, args) {
 
 /**
  * What git tracks of the package at `root`: the files under the shipped folders (posix paths, sorted), tracked
- * root license files, and tracked entries that cannot ship. `git: false` when git cannot be asked: no git, no
+ * root extras (license files, INSTALL.md), and tracked entries that cannot ship. `git: false` when git cannot be asked: no git, no
  * work tree, or `root` is not the top of the work tree that tracks its package.json (a copy inside another repo).
  */
 export function trackedFiles(root) {
@@ -89,7 +94,7 @@ export function trackedFiles(root) {
   for (const [path, mode] of modes) {
     const slash = path.indexOf("/");
     if (slash < 0) {
-      if (ROOT_LICENSE.test(path)) rootExtras.push(path);
+      if (isRootExtra(path)) rootExtras.push(path);
       continue;
     }
     if (!SHIPPED_DIRS.includes(path.slice(0, slash))) continue;
@@ -121,7 +126,7 @@ function readList(root, files) {
     if (f === BUILD_DIR || f === `./${README}`) continue;
     const top = f.split("/")[0] ?? "";
     if (f.startsWith("!") || GLOB.test(f)) bad.push(`${f}: a pattern`);
-    else if (f.startsWith("./") && ROOT_LICENSE.test(f.slice(2))) rootExtras.push(f.slice(2));
+    else if (f.startsWith("./") && isRootExtra(f.slice(2))) rootExtras.push(f.slice(2));
     else if (!SHIPPED_DIRS.includes(top) || f.length <= top.length + 1) bad.push(`${f}: not a file under ${dirsText}`);
     else if (isFolder(join(root, ...f.split("/")))) bad.push(`${f}: a folder (only ${BUILD_DIR} may be one)`);
     else shipped.push(f);
@@ -203,7 +208,10 @@ function packProblem(root, t, withDist, viaGit, env) {
   const missing = expected.filter((p) => !have.has(p)).sort(byCodeUnit);
   if (extra.length === 0 && missing.length === 0) return { count: actual.length, built: built.length };
   const not = viaGit ? "not tracked" : "not in the committed list";
-  const lines = [`npm would not pack exactly the tracked files of ${dirsText}, the build, ${README} and package.json.`];
+  const extras = t.rootExtras.length > 0 ? `, ${t.rootExtras.join(", ")}` : "";
+  const lines = [
+    `npm would not pack exactly the tracked files of ${dirsText}, the build, ${README}${extras} and package.json.`,
+  ];
   if (extra.length > 0) lines.push(`  would ship but is ${not} (${extra.length}): ${names(extra)}`);
   if (missing.length > 0) lines.push(`  tracked or built but would not ship (${missing.length}): ${names(missing)}`);
   lines.push(
