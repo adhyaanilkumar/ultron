@@ -514,8 +514,141 @@ const BASELINE_EXIT_2 = new Set([
 ]);
 /** Files whose baseline output had duplicate lines (a real duplicate; a byte-different core lookalike). */
 const BASELINE_DUPS: Record<string, number> = {
-  "tests/fixtures/bad/check-duplicate-decl.ult": 1,
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-decl.ult": 2,
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-enum-value.ult": 1,
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-field.ult": 1,
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-method.ult": 1,
   "tests/fixtures/check/std/core.ult": 11,
+};
+
+/** The compiler prints declaration places as a URI fsPath: on Windows the drive letter is lower-case. */
+const fsPathOf = (p: string) => (IS_WIN ? `${p.slice(0, 1).toLowerCase()}${p.slice(1)}` : p);
+/** One checker error at `<line>:<col>` with its rule id, then the count line (the fixture had no other error). */
+const oneRule =
+  (at: string, message: string, code: string) =>
+  (abs: string): string[] => [`${abs}:${at}: error: ${message} [${code}]`, `1 error(s) in ${abs}`];
+/**
+ * Exact `ultron check <file>` lines after the wave 10 merge, for fixtures that printed `ok` (or, for
+ * check-duplicate-decl, only its compile line) on v0-lang 779188a. Each checker line carries the rule id of
+ * the fixture's own `// expect: <rule> @<token>` line at that token's line and column; compile lines unchanged.
+ */
+const MERGED_T28: Record<string, (abs: string) => string[]> = {
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-abstract-new.ult": oneRule(
+    "8:11",
+    "Cannot create an object of abstract class 'Base'.",
+    "abstract-new",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-ambiguous-overload.ult": oneRule(
+    "5:15",
+    "Constructor has the same required parameters (name) as an earlier one.",
+    "ambiguous-overload",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-bash.ult": oneRule(
+    "4:19",
+    "Class 'Shell' lists Bash; no class may use Bash in V0.",
+    "bash-forbidden",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-decl.ult": (abs) => [
+    `${abs}: error: Item is declared more than once: type at ${fsPathOf(abs)}:2 and type at ${fsPathOf(abs)}:6. Rename one; the first is used. (Item) [duplicate-type]`,
+    `${abs}:6:6: error: Duplicate declaration 'Item'. [duplicate-name]`,
+    `2 error(s) in ${abs}`,
+  ],
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-enum-value.ult": oneRule("2:26", "Duplicate enum value 'red'.", "duplicate-name"),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-field.ult": oneRule("4:3", "Duplicate field 'id'.", "duplicate-name"),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-duplicate-method.ult": oneRule("5:3", "Duplicate method 'go'.", "duplicate-name"),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-implements-mismatch.ult": oneRule(
+    "8:3",
+    "Method 'start(n: number) -> number' must keep the signature (n: number) -> text.",
+    "signature-mismatch",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-match-enum.ult": oneRule(
+    "5:3",
+    "match on Color misses blue; cover them or add '_'.",
+    "match-not-exhaustive",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-override-mismatch.ult": oneRule(
+    "8:12",
+    "Method 'go(n: text) -> text' must keep the signature (n: number) -> text.",
+    "signature-mismatch",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-positional-args.ult": oneRule(
+    "6:10",
+    "Call 'double' with named arguments; only exists and valid take positional ones.",
+    "positional-args",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-private-state.ult": oneRule(
+    "6:10",
+    "State 'secret' of class 'Owner' is private and not readable here.",
+    "access-denied",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-protected-other-package.ult": oneRule(
+    "6:10",
+    "State 'notes' of class 'Owner' is protected and not readable here.",
+    "access-denied",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-state-access.ult": oneRule(
+    "8:16",
+    "State 'notes' is protected in a parent class; it cannot become public.",
+    "state-access-changed",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-state-retyped.ult": oneRule(
+    "8:19",
+    "State 'notes' is markdown in a parent class; it cannot become text.",
+    "state-retyped",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-tools-widened.ult": oneRule(
+    "8:3",
+    "Class 'Child' widens its parent's tools with Write; a child may only narrow tools.",
+    "tools-widened",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-type-mismatch.ult": oneRule(
+    "3:6",
+    "Cannot compare number with text using '=='.",
+    "type-mismatch",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-type-mismatch-enum.ult": oneRule(
+    "3:6",
+    "Cannot compare Verdict with number using '=='.",
+    "type-mismatch",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-unknown-name.ult": oneRule("4:10", "Unknown name 'bogus'.", "unknown-name"),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/bad/check-unknown-new.ult": oneRule("3:15", "Unknown type 'Nope'.", "unknown-type"),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/check/pkg/a/explicit-other.ult": oneRule(
+    "8:10",
+    "State 'notes' of class 'Owner' is protected and not readable here.",
+    "access-denied",
+  ),
+  // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+  "tests/fixtures/check/pkg/a/private-same-package.ult": oneRule(
+    "7:10",
+    "State 'secret' of class 'Owner' is private and not readable here.",
+    "access-denied",
+  ),
 };
 
 const tracked = spawnSync("git", ["-C", REPO, "ls-files", "*.ult"], { encoding: "utf8", windowsHide: true })
@@ -543,11 +676,14 @@ describe("T29 verify [over-refusal] every tracked .ult file checks as on v0-lang
         const r = await cliIn(["check", rel], REPO);
         const abs = join(REPO, ...rel.split("/"));
         const syntax = /\/syntax-[^/]+\.ult$/.test(rel);
-        const want = syntax || BASELINE_EXIT_2.has(rel) ? 2 : 0;
+        const merged = MERGED_T28[rel];
+        // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
+        const want = syntax || BASELINE_EXIT_2.has(rel) || merged ? 2 : 0;
         expect(r.code, r.all).toBe(want);
         expect(dupLines(r.all), r.all).toHaveLength(BASELINE_DUPS[rel] ?? 0);
         expect(noTrace(r.all)).toEqual([]);
         if (want === 0) expect(r.stdout).toBe(`ok: ${abs}\n`);
+        if (merged) expect(linesOf(r.all), r.all).toEqual(merged(abs));
         // Diagnostic lines are the user's lines: never past the file's own last line.
         const lines = readFileSync(abs, "utf8").split("\n").length;
         for (const l of linesOf(r.all)) {
