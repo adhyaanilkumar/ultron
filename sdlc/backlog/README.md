@@ -15,3 +15,4 @@ Each item has: Status, Added (date and who), Problem, Idea, Open questions.
 | [`dist` is not fully self-contained: facts file and langium dependency](dist-self-contained.md) | 2026-11-27 | parked |
 | [Findings from the live OOP sample run (5 items)](oop-sample-findings.md) | 2026-11-27 | parked |
 | [Why `program Name(...)` and not `main()`?](program-entry-name.md) | 2026-11-27 | decided, task T41 |
+| [The owner's own installed plugins load into agent sessions](user-plugins-in-agent-sessions.md) | 2026-11-27 | parked |
