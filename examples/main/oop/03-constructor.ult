@@ -1,0 +1,50 @@
+// examples/oop/03-constructor.ult with the entry point written as main(...) (T41). Both forms run the same.
+// 03 Constructor: code that runs when an object is created, to initialise it and to validate its inputs.
+// In ultron `new Account(...)` (1) picks a constructor overload by the argument names, (2) validates the args
+// against that constructor's schema BEFORE any session starts, (3) creates the object folder and writes the
+// state templates (ledger.md below), then (4) runs the constructor prompt as the first turn of the session.
+//
+// Expected (run 1): the unnamed constructor is chosen by shape (owner, currency); ledger.md holds its template;
+// describe() reports the owner and currency the constructor stored.
+// Expected (run 2, no agent call): currency=YEN is not a Currency, so the constructor refuses the args and the
+// run fails with a ContractViolation before any session starts.
+//
+// Run 1 (2 agent calls):
+//   node dist/cli/bin.js run examples/oop/03-constructor.ult --arg owner=Meera --arg currency=INR
+// Run 2 (0 agent calls, must fail with exit 1):
+//   node dist/cli/bin.js run examples/oop/03-constructor.ult --arg owner=Meera --arg currency=YEN
+// Mechanical check: run 1 result.owner == "Meera" and result.currency == "INR", and
+// .agents/Account/<id>/public/ledger.md starts with "# Ledger"; run 2 exits 1 and starts no session.
+
+enum Currency { INR, USD, EUR }
+
+type AccountInfo {
+  owner: text
+  currency: Currency
+}
+
+agent Account {
+  model: "haiku"
+  tools: []
+  maxTurns: 5
+  prompt: """You are one bank account in a tiny demo. Answer in one short step."""
+  public state ledger: markdown at "ledger.md" = "# Ledger"
+
+  /// Chosen when the args are (owner, currency).
+  constructor(owner: text, currency: Currency)
+    """You are the account of {{owner}}, kept in {{currency}}. Reply with the single word OK."""
+
+  /// A named factory: `new Account.fromIban(iban: ...)`, or chosen when the only arg is iban.
+  constructor fromIban(iban: text)
+    """You are the account with IBAN {{iban}}; the owner is unknown and the currency is EUR. Reply OK."""
+
+  describe() -> AccountInfo
+    """Answer with your owner and currency as set when you were created."""
+}
+
+// `currency` is text here on purpose: the constructor's own schema (Currency) is what validates it.
+main(owner: text, currency: text) {
+  let a = new Account(owner: owner, currency: currency)
+  let info = a.describe()
+  return info
+}

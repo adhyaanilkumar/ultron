@@ -15,7 +15,7 @@ The language was called Vision until 2026-11-27; the name is now ultron (owner d
 
 ## A first example
 
-This is `examples/hello.ult`, whole:
+This is `examples/main/hello.ult` (`examples/hello.ult` with its entry point written as `main`), without its first comment line:
 
 ```text
 enum Tone { plain, formal }
@@ -40,7 +40,7 @@ agent Summarizer {
     """Read {{path}} and summarise it in at most five bullets."""
 }
 
-program Hello(file: uri) {
+main(file: uri) {
   let s = new Summarizer(tone: plain)
   let out = s.summarize(path: file)
   return out
@@ -53,7 +53,8 @@ program Hello(file: uri) {
 - `private state notes: markdown` is a state field. State is a file in the object's own folder. Only this object can touch a `private` file.
 - `constructor(tone: Tone)` takes checked arguments. The text in `"""` is a prompt, and `{{tone}}` is filled with the argument. It runs as the first turn of the object's session.
 - `summarize(path: uri) -> Summary` is a prompt method. The model must answer with a value that fits `Summary`. The runtime checks the answer against the schema.
-- `program Hello` is the entry point. `new` creates the object and its session. `s.summarize(...)` resumes that session. All call arguments are named.
+- `main(file: uri)` is the entry point. Its parameters are filled from `--arg`, and its result is the value it returns. `new` creates the object and its session. `s.summarize(...)` resumes that session. All call arguments are named.
+- A file has exactly one entry point, and `main` is a reserved word (no agent, type, `fn` or variable may be called `main`). The older form `program Hello(file: uri) { ... }` still works the same way; the shipped examples use it, and `examples/main/` has a copy of each one written with `main(...)`.
 
 ## Install and run
 

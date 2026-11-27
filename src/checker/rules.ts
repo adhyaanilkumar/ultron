@@ -28,6 +28,8 @@ const PREDICATES = new Set(["exists", "valid"]);
 /** Settings whose value must be a flat list of strings. */
 const LIST_SETTINGS = new Set(["tools", "skills", "mcps", "hooks"]);
 const BASH = /^\s*bash\s*(?:$|[(:])/i;
+/** The entry point's name (T41): reserved for it, so no other name in a file may be `main`. */
+const MAIN = "main";
 
 type Ty =
   | { k: "unknown" }
@@ -99,9 +101,17 @@ export class Checker {
 
   run(): Diagnostic[] {
     const decls = arr(this.main.ast, "decls");
-    this.duplicates(decls, (d) => [str(d, "name"), propPos(d, "name")], "declaration");
+    // A second `main` entry point is reported by entryPoints, not as a duplicate declaration.
+    const entry = (d: Node) => is(d, "Program") && str(d, "name") === MAIN;
+    this.duplicates(
+      decls.filter((d) => !entry(d)),
+      (d) => [str(d, "name"), propPos(d, "name")],
+      "declaration",
+    );
+    this.entryPoints(decls);
     this.checkCycles(decls);
     for (const d of decls) {
+      if (is(d, ...NAMED)) this.reserved(d, "name", d.$type === "Agent" ? "class" : "type");
       switch (d.$type) {
         case "Enum":
           this.checkEnum(d);
@@ -130,6 +140,34 @@ export class Checker {
     this.diagnostics.push({ code, message, line: pos.line, column: pos.column, severity: "error" });
   }
 
+  /** T41: a name `main` other than the entry point is refused, with a one-line hint, at the name's position. */
+  private reserved(n: Node | undefined, prop: string, what: string, index?: number): void {
+    const v = index === undefined ? str(n, prop) : strs(n, prop)[index];
+    if (v !== MAIN) return;
+    this.report(
+      "reserved-name",
+      propPos(n, prop, index),
+      `A ${what} may not be named 'main': 'main' is reserved for the entry point; pick another name.`,
+    );
+  }
+
+  /** T41: one entry point per file (`main(...)` or `program Name(...)`); a second one names both lines. */
+  private entryPoints(decls: Node[]): void {
+    const entries = decls.filter((d) => is(d, "Program"));
+    const first = entries[0];
+    if (!first) return;
+    const label = (d: Node) => (str(d, "name") === MAIN ? "'main'" : `'program ${str(d, "name") ?? "?"}'`);
+    const at = nodePos(first);
+    for (const other of entries.slice(1)) {
+      const pos = nodePos(other);
+      this.report(
+        "multiple-entry-points",
+        pos,
+        `A file has exactly one entry point, but ${label(first)} is on line ${at.line} and ${label(other)} on line ${pos.line}; keep one (main or program).`,
+      );
+    }
+  }
+
   private resolve(r: RefInfo | undefined, ...types: string[]): Node | undefined {
     if (!r) return undefined;
     const d = this.names.get(r.text);
@@ -155,9 +193,10 @@ export class Checker {
     }
   }
 
-  private params(owner: Node): Node[] {
+  private params(owner: Node, entry = false): Node[] {
     const ps = arr(owner, "params");
     this.duplicates(ps, (p) => [str(p, "name"), propPos(p, "name")], "parameter");
+    if (entry) for (const p of ps) this.reserved(p, "name", "parameter");
     for (const p of ps) this.checkTypeRef(obj(p, "type"));
     return ps;
   }
@@ -209,6 +248,7 @@ export class Checker {
     const values = strs(e, "values");
     const seen = new Set<string>();
     values.forEach((v, i) => {
+      this.reserved(e, "values", "enum value", i);
       if (seen.has(v)) this.report("duplicate-name", propPos(e, "values", i), `Duplicate enum value '${v}'.`);
       seen.add(v);
     });
@@ -670,7 +710,7 @@ export class Checker {
 
   private checkProgram(p: Node): void {
     const scope = new Scope();
-    for (const prm of this.params(p)) scope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
+    for (const prm of this.params(p, true)) scope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
     const binds = new Map<Node, Node>();
     for (const b of arr(p, "binds")) {
       const iface = this.resolveOrReport(ref(b, "iface"), "interface", "Interface");
@@ -694,7 +734,8 @@ export class Checker {
     }
     for (const f of fnList) {
       const fnScope = new Scope(scope);
-      for (const prm of this.params(f)) fnScope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
+      this.reserved(f, "name", "function");
+      for (const prm of this.params(f, true)) fnScope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
       this.checkTypeRef(obj(f, "result"));
       this.block(obj(f, "body"), { scope: fnScope, fns, binds });
     }
@@ -714,6 +755,7 @@ export class Checker {
   private stmt(s: Node, ctx: Ctx): void {
     switch (s.$type) {
       case "Let": {
+        this.reserved(s, "name", "variable");
         const value = this.expr(obj(s, "value"), ctx);
         const declared = obj(s, "type");
         this.checkTypeRef(declared);
@@ -741,6 +783,7 @@ export class Checker {
         this.block(obj(s, "body"), ctx);
         return;
       case "For": {
+        this.reserved(s, "item", "loop variable");
         const coll = this.expr(obj(s, "coll"), ctx);
         const item = coll.k === "list" ? coll.of : UNKNOWN;
         this.block(obj(s, "body"), ctx, (sc) => sc.define(str(s, "item"), item));
@@ -941,6 +984,14 @@ export class Checker {
     for (const p of positional) this.expr(p, ctx);
     this.namedArgs(e, "args", ctx);
     if (PREDICATES.has(name)) return prim("bool");
+    if (name === MAIN) {
+      this.report(
+        "reserved-name",
+        propPos(e, "fn"),
+        "The entry point 'main' cannot be called: 'main' is reserved for the entry point.",
+      );
+      return UNKNOWN;
+    }
     const fn = ctx.fns.get(name);
     if (!fn) {
       if (name) this.report("unknown-name", propPos(e, "fn"), `Unknown function '${name}'.`);

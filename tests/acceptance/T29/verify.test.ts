@@ -516,6 +516,14 @@ const BASELINE_EXIT_2 = new Set([
   "tests/fixtures/bad/check-unknown-type.ult",
   "tests/fixtures/bad/check-unresolved-import.ult",
   "tests/fixtures/check/std/core.ult",
+  // T41 (reviewed exception): the main(...) copies of the refused OOP samples exit 2 like their originals.
+  "examples/main/oop/04-enum-refused.ult",
+  "examples/main/oop/05-access-modifiers-refused.ult",
+  "examples/main/oop/06-interface-refused.ult",
+  "examples/main/oop/07-abstract-class-refused.ult",
+  "examples/main/oop/08-encapsulation-refused.ult",
+  "examples/main/oop/10-inheritance-refused.ult",
+  "examples/main/oop/11-polymorphism-refused.ult",
 ]);
 /** Files whose baseline output had duplicate lines (a real duplicate; a byte-different core lookalike). */
 const BASELINE_DUPS: Record<string, number> = {

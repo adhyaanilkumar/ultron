@@ -1,6 +1,6 @@
 # Why is the entry point `program Name(...)` and not `main()`?
 
-**Status:** decided 2026-11-27, filed as task T41 (waits for wave 14)
+**Status:** decided 2026-11-27 and built in task T41 (spec decision 64): `main(...)` is the entry form, `program Name(...)` still works
 **Added:** 2026-11-27, owner ("why isn't the program called main(), add that to backlog, lets get it done later")
 
 ## What exists today
