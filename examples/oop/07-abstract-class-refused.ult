@@ -1,0 +1,27 @@
+// 07 Abstract class, refused: `ultron check` must reject this file with exit 2.
+// - `new ReportGenerator()` creates an abstract class: rule abstract-new.
+// - HtmlReport is concrete but does not implement the abstract format(): rule missing-abstract-method.
+//   node dist/cli/bin.js check examples/oop/07-abstract-class-refused.ult
+
+enum Format { pdf, html }
+
+type Formatted {
+  format: Format
+  title: text
+}
+
+abstract agent ReportGenerator {
+  model: "haiku"
+  tools: []
+  constructor()
+  abstract format(title: text) -> Formatted
+}
+
+agent HtmlReport extends ReportGenerator {
+  prompt: """You produce HTML."""
+}
+
+program AbstractRefused() {
+  let r = new ReportGenerator()
+  return r.format(title: "x")
+}

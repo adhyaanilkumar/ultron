@@ -1,0 +1,40 @@
+// 01 Class: a class is a blueprint that bundles data (state) and behaviour (methods).
+// Here the class is the agent User. Its data is the name and email it is constructed with (kept in the
+// object's session) and a private state file; its behaviour is the login method, whose answer has a typed,
+// enum-valued contract.
+//
+// Expected: the constructor stores the user's data; login with the wrong email answers `failed`; login with the
+// right email answers `success` and names the user. The runtime checks every answer against LoginResult.
+//
+// Run (3 agent calls: the constructor and two logins):
+//   node dist/cli/bin.js run examples/oop/01-class.ult --arg name=Asha --arg email=asha@example.com
+// Mechanical check: result.wrong == "failed", result.right == "success", result.user == "Asha".
+
+enum LoginStatus { success, failed }
+
+type LoginResult {
+  status: LoginStatus
+  /// The user's name on success, "" on failure.
+  user: text
+}
+
+agent User {
+  model: "haiku"
+  tools: []
+  maxTurns: 5
+  prompt: """You are one user account in a tiny demo. Answer in one short step."""
+  private state notes: markdown
+
+  constructor(name: text, email: text)
+    """Remember this account: name {{name}}, email {{email}}. Reply with the single word OK."""
+
+  login(email: text) -> LoginResult
+    """A login attempt gives the email {{email}}. If it is exactly the email you were created with, answer status success and user = your name. Otherwise answer status failed and user = "" (empty)."""
+}
+
+program ClassDemo(name: text, email: text) {
+  let u = new User(name: name, email: email)
+  let bad = u.login(email: "intruder@example.com")
+  let good = u.login(email: email)
+  return { wrong: bad.status, right: good.status, user: good.user }
+}

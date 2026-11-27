@@ -1,0 +1,65 @@
+// 06 Interface: a contract that says WHAT (method signatures with typed input and output), not HOW.
+// FileStorage declares save(). LocalStorage really writes the file into its own private folder; CloudStorage
+// pretends to upload and writes nothing. The backup function depends only on the interface: its param is a
+// FileStorage, and it works with either class.
+//
+// Expected: the same backup(..) call returns backend local for the first object and cloud for the second;
+// the local object's private/backup.json exists and fits Backup (its `ensures valid(stored)` is checked by the
+// runtime after the call).
+// Refusal: 06-interface-refused.ult fails `check` (a class that implements FileStorage without save: rule
+// missing-interface-method; a bind to a class that does not implement it: rule bind-not-implemented).
+//
+// Run (2 agent calls; both constructors have no prompt):
+//   node dist/cli/bin.js run examples/oop/06-interface.ult --arg content=hello
+// Mechanical check: result.first.backend == "local", result.second.backend == "cloud", both .saved == true,
+// and .agents/LocalStorage/<id>/private/backup.json is {"content": "hello"}.
+
+enum Backend { local, cloud }
+
+type SaveReceipt {
+  backend: Backend
+  saved: bool
+}
+
+type Backup {
+  content: text
+}
+
+interface FileStorage {
+  save(content: text) -> SaveReceipt
+}
+
+agent LocalStorage implements FileStorage {
+  model: "haiku"
+  tools: ["Write"]
+  maxTurns: 6
+  prompt: """You are a local disk store. Use only the Write tool with the relative path given."""
+  // A typed (JSON) state starts absent, so `ensures valid(stored)` really checks the write. A markdown state
+  // would start as an empty file, and `ensures exists(..)` on it is always true (see RESULTS.md, bug 1).
+  private state stored: Backup at "backup.json"
+  constructor()
+  save(content: text) -> SaveReceipt
+    ensures valid(stored)
+    """Write the JSON {"content": "{{content}}"} to private/backup.json. Then answer backend local and saved true."""
+}
+
+agent CloudStorage implements FileStorage {
+  model: "haiku"
+  tools: []
+  maxTurns: 4
+  prompt: """You simulate a cloud store in a demo: you never touch files."""
+  constructor()
+  save(content: text) -> SaveReceipt
+    """Pretend you uploaded {{content}} to the cloud. Answer backend cloud and saved true."""
+}
+
+program InterfaceDemo(content: text) {
+  fn backup(store: FileStorage, data: text) -> SaveReceipt {
+    return store.save(content: data)
+  }
+  let a: FileStorage = new LocalStorage()
+  let b: FileStorage = new CloudStorage()
+  let r1 = backup(store: a, data: content)
+  let r2 = backup(store: b, data: content)
+  return { first: r1, second: r2 }
+}

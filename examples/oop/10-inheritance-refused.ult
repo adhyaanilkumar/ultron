@@ -1,0 +1,31 @@
+// 10 Inheritance, refused: `ultron check` must reject this file with exit 2.
+// - PushNotification adds the tool Write, which its parent does not allow: rule tools-widened.
+// - SmsNotification's override changes the signature (an extra param): rule signature-mismatch.
+//   node dist/cli/bin.js check examples/oop/10-inheritance-refused.ult
+
+enum Channel { generic, email, sms, push }
+
+type Sent {
+  channel: Channel
+  delivered: text
+}
+
+agent Notification {
+  model: "haiku"
+  tools: ["Read"]
+  send(to: text, message: text) -> Sent """Deliver {{message}} to {{to}}."""
+}
+
+agent PushNotification extends Notification {
+  tools: ["Read", "Write"]
+  override send(to: text, message: text) -> Sent """Push {{message}} to {{to}}."""
+}
+
+agent SmsNotification extends Notification {
+  override send(to: text, message: text, urgent: bool) -> Sent """Text {{message}} to {{to}}."""
+}
+
+program InheritanceRefused() {
+  let s = new SmsNotification()
+  return s.send(to: "asha", message: "hi", urgent: true)
+}

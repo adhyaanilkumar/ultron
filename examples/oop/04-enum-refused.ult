@@ -1,0 +1,28 @@
+// 04 Enum, refused: `ultron check` must reject this file with exit 2.
+// - `shiped` is not a value of OrderStatus (a typo): rule unknown-name.
+// - the match on c.to misses delivered and cancelled and has no `_`: rule match-not-exhaustive.
+//   node dist/cli/bin.js check examples/oop/04-enum-refused.ult
+
+enum OrderStatus { pending, shipped, delivered, cancelled }
+
+type StatusChange {
+  from: OrderStatus
+  to: OrderStatus
+}
+
+agent OrderDesk {
+  model: "haiku"
+  tools: []
+  constructor()
+  advance(status: OrderStatus) -> StatusChange """Answer the next status after {{status}}."""
+}
+
+program EnumRefused() {
+  let desk = new OrderDesk()
+  let c = desk.advance(status: pending)
+  if c.to == shiped { return "typo" }
+  match c.to {
+    pending => { return "waiting" }
+    shipped => { return "on its way" }
+  }
+}
