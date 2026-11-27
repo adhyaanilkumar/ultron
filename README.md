@@ -8,9 +8,9 @@ The language was called Vision until 2026-11-27; the name is now ultron (owner d
 
 **V0, in development, not released** (2026-11-27, version 0.0.1, branch `v0-lang`).
 
-- 28 of the 29 V0 tasks are merged (wave 10, T28 and T29, merged 2026-11-27). T21 (more Max-plan auth checks: Bedrock, Vertex, Foundry, profiles, `apiKeyHelper`) is parked in `sdlc/backlog/`; the base check (T19, API key variables) is merged.
+- The V0 task list is merged except T21 (more Max-plan auth checks, parked in `sdlc/backlog/`; the base check, T19, is merged). Tasks T28 to T31 (the checker in the CLI, `std/core.ult` loaded once, the output schema and the structured-output tool the real Claude CLI needs) were merged on 2026-11-27, after the first live run found two bugs offline tests could not see.
 - Working and tested offline: the parser, checker, compiler, objects and constructors, the session manager, the tool and path guards, gates, `try ... escalate`, `parallel for`, the journal and `ultron resume`, the CLI, and the sample SDLC program in `examples/sdlc/`.
-- Known gaps: the doc-ref scheme and checker work were just merged and have not run a live session; the checker and the compiler print two lines for four of the same mistakes (different rule ids). See `sdlc/backlog/` for parked items.
+- **Live proof so far:** `examples/hello.ult` and the eleven programs in `examples/oop/` (class, object, constructor, enum, access modifiers, interface, abstract class, encapsulation, abstraction, inheritance, polymorphism) ran against real Claude on a plan login and passed. `sdlc.ult` has not run live. Tested on Windows 11 only. Known gaps are listed in `sdlc/backlog/` and in tasks T32 to T40 of `sdlc/v0/tasks.md` (packaging, `--help`, Linux and macOS, and agent sessions carrying local Claude Code context).
 - The spec is `sdlc/v0/spec.md`. Task status is in `sdlc/v0/tasks.md`.
 
 ## A first example
