@@ -16,3 +16,4 @@ Each item has: Status, Added (date and who), Problem, Idea, Open questions.
 | [Findings from the live OOP sample run (5 items)](oop-sample-findings.md) | 2026-11-27 | parked |
 | [Why `program Name(...)` and not `main()`?](program-entry-name.md) | 2026-11-27 | decided, task T41 |
 | [The owner's own installed plugins load into agent sessions](user-plugins-in-agent-sessions.md) | 2026-11-27 | parked |
+| [Findings from the T32 live recordings (3 items)](live-run-findings-t32.md) | 2026-11-27 | parked |
