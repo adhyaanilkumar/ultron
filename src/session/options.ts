@@ -1,7 +1,7 @@
 // SDK options per call (spec section 5.3, section 4 Tools and Bash rows). Names checked against the installed
 // @anthropic-ai/claude-agent-sdk 0.3.331 `Options` type: cwd, systemPrompt, settingSources, permissionMode,
 // model, maxTurns, maxBudgetUsd, allowedTools, disallowedTools, outputFormat, hooks, mcpServers, resume,
-// abortController.
+// abortController, env (replaces the child env when given), plugins (T40).
 import type { ClassIR, JsonSchema } from "../compiler/index.js";
 import type { Facts } from "../facts.js";
 import {
@@ -14,6 +14,7 @@ import {
 } from "../guard/index.js";
 import { cliOutputSchema } from "./cli-schema.js";
 import { type Schemas, stateFiles } from "./contracts.js";
+import { contextPlugins, sessionEnv } from "./personal-context.js";
 import { ULTRON_RUN_TOOL } from "./ultron-mcp.js";
 
 /** Shell tools: never allowed in V0, whatever a class lists (spec section 4 Bash row). */
@@ -200,6 +201,10 @@ export function buildOptions(x: BuildOptionsInput): Record<string, unknown> {
     disallowedTools: disallowedToolsOf(allowed),
     hooks: { PreToolUse: pre, PostToolUse: post },
     abortController: x.abortController,
+    // T40: no personal context. The parent env with the auto-memory and git-status switches forced on (written
+    // last, so no inherited value or casing wins), and ultron's plugin that drops the account e-mail block.
+    env: sessionEnv(),
+    plugins: contextPlugins(),
   };
   const model = modelOf(ir, x.facts);
   if (model !== undefined) options.model = model;

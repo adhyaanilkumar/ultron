@@ -14,6 +14,7 @@ import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { PassThrough } from "node:stream";
 import { pathToFileURL } from "node:url";
+import ts from "typescript";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { logLine, MAX_LOG_LINE, safeJson } from "../../../src/chars.js";
 import { main } from "../../../src/cli/main.js";
@@ -732,9 +733,31 @@ describe("T31 verify2 [missing] dist/chars.js imported ../scripts/lint-chars.mjs
     T,
   );
 
-  it("[missing] the package ships scripts/: package.json has no `files` list leaving it out and no .npmignore drops it", () => {
+  it("[missing] the package does NOT ship scripts/ (T34) and nothing in dist/ imports or reads it; the checkout keeps it for lint", () => {
     const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { files?: string[] };
-    if (pkg.files !== undefined) expect(pkg.files.some((f) => f.replace(/^\.\//, "").startsWith("scripts"))).toBe(true);
+    // T34 tester round 1 (2026-11-27): this assertion used to require `files` to name scripts/, because in round 2
+    // dist/chars.js imported ../scripts/lint-chars.mjs. Since round 3 dist/ is self-contained (src/char-class.ts holds
+    // the one definition) and T34 requires that scripts/ does not ship. Measured: a tarball without scripts/,
+    // installed into an empty prefix, runs check, build and an offline `run --driver fake`. So the rule is inverted:
+    // a `files` list must exist and leave scripts/ out, and no string literal in any built module (an import
+    // specifier or a path piece, comments not counted) names scripts/.
+    expect(Array.isArray(pkg.files), "without a `files` list scripts/ would ship").toBe(true);
+    expect((pkg.files ?? []).filter((f) => /^(\.\/|\/)?scripts(\/|$)/.test(f))).toEqual([]);
+    const literalHits: string[] = [];
+    const distDir = join(REPO, "dist");
+    for (const rel of readdirSync(distDir, { recursive: true }) as string[]) {
+      if (!rel.endsWith(".js")) continue;
+      const sc = ts.createScanner(ts.ScriptTarget.Latest, true, ts.LanguageVariant.Standard);
+      sc.setText(readFileSync(join(distDir, rel), "utf8"));
+      for (let k = sc.scan(); k !== ts.SyntaxKind.EndOfFileToken; k = sc.scan()) {
+        const isStr =
+          k === ts.SyntaxKind.StringLiteral ||
+          k === ts.SyntaxKind.NoSubstitutionTemplateLiteral ||
+          k === ts.SyntaxKind.TemplateHead;
+        if (isStr && /(^|[/\\])scripts([/\\]|$)/.test(sc.getTokenValue())) literalHits.push(rel);
+      }
+    }
+    expect(literalHits, "a built module names scripts/ in code").toEqual([]);
     const npmignore = join(REPO, ".npmignore");
     if (existsSync(npmignore)) expect(readFileSync(npmignore, "utf8")).not.toMatch(/^\/?scripts\/?$/m);
     expect(existsSync(join(REPO, "scripts", "lint-chars.mjs"))).toBe(true);

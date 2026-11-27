@@ -3,6 +3,8 @@
 
 node_modules/
 dist/
+# the old dist/ while `npm pack` builds a fresh one (scripts/pack-files.mjs)
+.dist-prepack-backup/
 generated/
 .ultron/
 .agents/
