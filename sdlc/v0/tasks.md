@@ -25,7 +25,8 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 14 | T34, T35 | T31 | 2 + 2 |
 | 15 | T36 | T33, T34, T35 | 1.5 |
 | gate | T37 publish (owner approval, not a build task) | T36 | owner |
-Total ≈ 89 h over 15 waves, 36 tasks plus the T37 owner gate (T34-T37: how a user gets and runs ultron, owner, 2026-11-27; T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
+| 16 | T38, T39 | T36 (and T37 for the demo on his machine) | 3 + 3 |
+Total ≈ 95 h over 16 waves, 38 tasks plus the T37 owner gate (T38-T39: the demo for the owner's father, who uses a Mac, owner, 2026-11-27; T34-T37: how a user gets and runs ultron, owner, 2026-11-27; T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -66,6 +67,8 @@ Total ≈ 89 h over 15 waves, 36 tasks plus the T37 owner gate (T34-T37: how a u
 | T34 | The package ships exactly what ultron needs | T31 | yes | 2 | |
 | T35 | The CLI is usable by someone who did not write it | T31 | yes | 2 | |
 | T36 | Install guide and a clean-machine proof | T33, T34, T35 | yes | 1.5 | |
+| T38 | Demo program "Mini build": agents write a small piece of software and the runtime proves it with tests | T36 | yes | 3 | |
+| T39 | ultron runs on Linux and macOS | T36 | yes | 3 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -272,3 +275,16 @@ Today ultron runs only from a checkout. `package.json` has no `files` list, is n
 
 ### T37 — Publish (owner gate, not a build task)
 Only after T36 passes, and only on the owner's explicit go-ahead at that moment: choose the package name (`ultron-lang` or another; the owner also decides about the Marvel name question) and the license; remove `private: true`; the owner reads the `npm publish --dry-run` file list; then publish. Publishing is public and cannot be fully undone, so the agent never runs it on its own, and any account or token for it is the owner's own. A branch and a PR to `main` stay the gate for the code, as before.
+
+### T38 — Demo program "Mini build" (owner, 2026-11-27: a demo for the owner's father, a software developer, on his own Mac, after publishing; not urgent)
+A short, readable ultron program (about 40 lines) in `examples/demo/mini-build.ult` that builds a tiny piece of software with real agents and lets the viewer take part. The viewer types a one-line feature request (for example "a `slugify(text)` function: lowercase, trim, join words with dashes"). A Planner agent writes a short spec; a human gate asks the viewer to approve it (`approve`, `changes` with a comment, `reject`); a Tester agent writes the tests first; a Developer agent writes the code in a small prepared project; the runtime runs the tests through `exec` (`node --test`) and decides pass or fail itself, retrying up to twice with the failure text (`try (rounds: 3)`); the program prints a result with the spec, the files written and the test outcome. Agents use `haiku` or `sonnet` as needed to keep one run to a few minutes of plan usage.
+- `ultron check` is `ok`, and an offline run with the fake driver and a fixture set finishes with exit 0 and a passing test run, so the demo has a no-network fallback. *verify_with: cli-output*
+- One live run on the plan login (the live smoke rule: at most 8 tiny calls by the tester, plus one full run by the orchestrator, which the owner approves with a stated estimate) finishes with exit 0, the tests written by the Tester pass against the Developer's code, and `run.log` has no unexpected `deny` line. A second request type (for example a function with an edge case) is tried once to check it is not tuned to one example. *verify_with: cli-output*
+- `DEMO.md`: the exact commands, the expected output with timings, the prerequisites (Node 20 or newer, Claude Code logged in on the viewer's own plan, no `ANTHROPIC_API_KEY` set), a rehearsal checklist, and what to do when a call fails or the plan limit is reached (use the offline fallback). *verify_with: cli-output* (every command in it is run by the test)
+- The program and its toy project are plain files: the demo does not write outside its own folder. *verify_with: vitest*
+
+### T39 — ultron runs on Linux and macOS (owner, 2026-11-27: the owner's father uses a Mac; everything so far was tested on Windows 11 only)
+Many reports said "not measured on POSIX or macOS". Known risks: the login on macOS lives in the Keychain, not a file (the Max-plan check, `claude auth status` parsing and the stored-login checks were built and tested against files and Windows); path handling (case-sensitive file systems, `/` separators, the `\?\` and 8.3 code paths must not run); `exec` commands and shells; line endings; temporary folder names; symlinks and file ids.
+- The offline test groups pass in a Linux container (`docker run` with the `node:20` image, repo mounted, `npm ci`, build, lint, the groups, stress). Windows-only tests return early and are listed; every other failure is fixed or filed. *verify_with: vitest*
+- A macOS dry run by a human on a real Mac, with a checklist in `INSTALL.md` (install the package, `ultron --version`, `ultron check` and an offline `run` of a shipped example, then `hello.ult` live on that Mac's own plan login); the result is recorded in the task report. Nobody can run it from the Windows machine. *verify_with: cli-output*
+- The Max-plan check and the login detection (T35) are shown to work with a Keychain-stored login (the dry run is the proof), or the gap is stated in `INSTALL.md`. *verify_with: cli-output*
