@@ -24,6 +24,19 @@ export interface AssertPlanAuthOptions extends PlanGuardOptions {
  */
 export const PLAN_AUTH_VARS: readonly string[] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 
+/**
+ * T35: the provider switches. Unlike a credential, a switch is a boolean: Claude Code reads it as on only for
+ * 1, true, yes, on (the CLI's first-run check reads it the same way: src/cli/setup.ts readSwitch).
+ */
+export const PROVIDER_SWITCH_VARS: readonly string[] = ["CLAUDE_CODE_USE_BEDROCK", "CLAUDE_CODE_USE_VERTEX"];
+
+/**
+ * T35: the variables the CLI's first-run check looks at before a real-driver run that can start a session:
+ * PLAN_AUTH_VARS plus the provider switches. The session guard below still reads PLAN_AUTH_VARS only (the
+ * switches in the session guard are the parked Max-plan hardening work).
+ */
+export const BILLING_VARS: readonly string[] = [...PLAN_AUTH_VARS, ...PROVIDER_SWITCH_VARS];
+
 /** A value as a child receives it, like Node's spawn: undefined is dropped, anything else is `${value}`. */
 function childValue(value: unknown): string | undefined {
   if (value === undefined) return undefined;
@@ -78,6 +91,17 @@ export function effectiveChildEnv(sessionEnv: unknown, platform: NodeJS.Platform
 }
 
 /**
+ * The PLAN_AUTH_VARS names set to a non-blank value in the effective child env (`process.env` overlaid by
+ * `sessionEnv`; see effectiveChildEnv), in list order. Names only, never a value. The one predicate behind the
+ * session guard below and the CLI's first-run check (T35), so the two can never disagree on a key.
+ */
+export function planAuthVarsSet(sessionEnv: unknown, platform: NodeJS.Platform): string[] {
+  const env = effectiveChildEnv(sessionEnv, platform);
+  const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
+  return PLAN_AUTH_VARS.filter((v) => (env.get(fold(v)) ?? []).some((x) => x.trim() !== ""));
+}
+
+/**
  * Throws PlanAuthError when any PLAN_AUTH_VARS name is set (non-blank) in the effective child env
  * (`process.env` overlaid by the session's `options.env`; see effectiveChildEnv), and allowApiKey is
  * not true. A blank value cannot bill, so it counts as unset. The message names the variables, never a
@@ -93,9 +117,7 @@ export function assertPlanAuth(opts: AssertPlanAuthOptions = {}): void {
  */
 export function assertPlanAuthOn(platform: NodeJS.Platform, opts: AssertPlanAuthOptions = {}): void {
   if (opts.allowApiKey === true) return;
-  const env = effectiveChildEnv(opts.env, platform);
-  const fold = platform === "win32" ? (n: string) => n.toUpperCase() : (n: string) => n;
-  const set = PLAN_AUTH_VARS.filter((v) => (env.get(fold(v)) ?? []).some((x) => x.trim() !== ""));
+  const set = planAuthVarsSet(opts.env, platform);
   if (set.length === 0) return;
   const one = set.length === 1;
   throw new PlanAuthError(

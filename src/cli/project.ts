@@ -10,7 +10,7 @@ import { type ClassIR, type CompileResult, compileModules, moduleSet, type Progr
 import { compileSchemas, type JsonSchema } from "../compiler/schema.js";
 import { canonical, foldKey, isWithin } from "../guard/paths.js";
 import { type Module, parseString } from "../language/parse.js";
-import { UsageError } from "./args.js";
+import { FileProblem } from "./args.js";
 import { sameFile } from "./identity.js";
 
 export interface CheckDiagnostic {
@@ -47,17 +47,35 @@ export function coreLineCount(): number {
   return core().split("\n").length;
 }
 
-/** The absolute path of `file` (relative to `cwd`); a missing file or a folder is a usage error. */
+/**
+ * The absolute path of `file` (relative to `cwd`). A missing file, a folder, an empty name or a name that does not
+ * end in `.ult` (any case) is a FileProblem (T35: the problem naming the file, then one line of advice).
+ */
 export function resolveSource(cwd: string, file: string): string {
-  if (file === "" || file.includes("\0")) throw new UsageError(`not a file name: ${JSON.stringify(file)}.`);
+  if (file === "" || file.includes(String.fromCodePoint(0))) {
+    throw new FileProblem(
+      file === "" ? "The program file name is empty." : `Not a file name: ${JSON.stringify(file)}.`,
+      "Give the path of a .ult file, for example: ultron check examples/hello.ult",
+    );
+  }
   const abs = resolve(cwd, file);
   let isFile = false;
   try {
     isFile = statSync(abs).isFile();
   } catch {
-    throw new UsageError(`no such file: ${abs}`);
+    throw new FileProblem(
+      `ultron: no such file: ${abs}`,
+      "Check the name and the folder; a relative path starts in the current folder.",
+    );
   }
-  if (!isFile) throw new UsageError(`not a file: ${abs}`);
+  if (!isFile)
+    throw new FileProblem(`ultron: not a file: ${abs} (it is a folder)`, "Give the path of a .ult file inside it.");
+  if (!/\.ult$/i.test(abs)) {
+    throw new FileProblem(
+      `ultron: not a .ult file: ${abs}`,
+      "ultron runs Vision programs, whose files end in .ult; rename the file or pick another one.",
+    );
+  }
   return abs;
 }
 

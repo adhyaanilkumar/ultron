@@ -1,8 +1,9 @@
 // T16 CLI (spec 5.5): `ultron check | build | run | resume | objects`. `main` returns the exit code; it never
 // throws and never calls process.exit (bin.ts does). The project root is the cwd. Output is plain text: `run:`,
 // `escalation:` and `result:` lines on stdout, errors on stderr. Design: sdlc/v0/tasks/T16/plan.md.
+// T35: help and version, file problems and the first-run checks as two plain lines (sdlc/v0/tasks/T35/plan.md).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { logLine } from "../chars.js";
 import { writeBuild } from "../compiler/index.js";
 import { type EscalationResult, type Escalator, isResolved } from "../escalation/index.js";
@@ -17,13 +18,41 @@ import {
   UltronError,
 } from "../runtime/index.js";
 import type { AgentDriver, FakeStep, SessionRunner } from "../session/index.js";
-import { type Command, parseArgv, type RunFlags, USAGE, UsageError } from "./args.js";
+import { type Command, type CommandName, FileProblem, parseArgv, type RunFlags, UsageError } from "./args.js";
 import { checkModule } from "./checker.js";
 import { EXIT, errorLine, exitCodeOf, gatePauseOf } from "./exit.js";
 import { loadFixtures } from "./fixtures.js";
+import { helpFor } from "./help.js";
 import { type OutStream, plainWriter, resultLine } from "./output.js";
-import { type Built, type CheckFn, loadProject, resolveSource } from "./project.js";
+import { type Built, type CheckFn, CORE_PATH, loadProject, resolveSource } from "./project.js";
 import { limitsOf, newRunId, readRunRecord, runDirOf, wire, writeRunRecord } from "./run.js";
+import {
+  billingProblem,
+  billingVars,
+  canStartSession,
+  checkNodeVersion,
+  LOGIN_TIMEOUT_MS,
+  type LoginProbeFn,
+  loginProblem,
+  type Problem,
+  probeClaudeLogin,
+} from "./setup.js";
+
+const VERSION = readVersion();
+const COMMAND_NAMES: readonly CommandName[] = ["check", "build", "run", "resume", "objects"];
+/** The one advice line after "the file has no program to run." (the same for every file). */
+const NO_PROGRAM_ADVICE = "Add a program block to it (see examples/hello.ult), or run a file that has one.";
+
+function readVersion(): string {
+  try {
+    // package.json sits next to std/ (CORE_PATH is <package>/std/core.ult), in the repo and in an installed copy.
+    const file = join(dirname(CORE_PATH), "..", "package.json");
+    const pkg = JSON.parse(readFileSync(file, "utf8")) as { version?: unknown };
+    return typeof pkg.version === "string" ? pkg.version : "0.0.0";
+  } catch {
+    return "0.0.0";
+  }
+}
 
 export type { OutStream } from "./output.js";
 export type { CheckDiagnostic, CheckFn } from "./project.js";
@@ -69,6 +98,13 @@ export interface CliDeps {
   resume?: (r: ResumeRequest) => Promise<ResumeOutcome | RunResult>;
   /** T03's checker (default: `checkModule`, the real one, T28). Tests may inject their own. */
   check?: CheckFn;
+  /**
+   * T35: the login probe (`claude` on PATH, then `claude auth status --json`). Default: `probeClaudeLogin`, except
+   * when `sdkDriver` is injected: then the `claude` and login checks are skipped unless a probe is given too.
+   */
+  probeLogin?: LoginProbeFn;
+  /** T35: the Node version to check (default: `process.version`). */
+  nodeVersion?: string;
 }
 
 type Writer = ReturnType<typeof plainWriter>;
@@ -89,13 +125,30 @@ export async function main(argv: string[], io: Partial<CliIO> = {}, deps: CliDep
     env: io.env ?? process.env,
   };
   const ctx: Ctx = { io: full, out: plainWriter(full.stdout), err: plainWriter(full.stderr), deps };
+  const args = Array.isArray(argv) ? argv.map(String) : [];
   try {
-    const command = parseArgv(Array.isArray(argv) ? argv.map(String) : []);
+    const command = parseArgv(args);
+    if (command.cmd === "help") {
+      ctx.out.line(helpFor(command.topic));
+      return EXIT.ok;
+    }
+    if (command.cmd === "version") {
+      ctx.out.line(`ultron ${VERSION}`);
+      return EXIT.ok;
+    }
+    const old = checkNodeVersion(deps.nodeVersion ?? process.version);
+    if (old !== undefined) {
+      const [problem = "", advice = ""] = old.split("\n");
+      return report(ctx, [problem, advice], EXIT.runtime);
+    }
     return await dispatch(ctx, command);
   } catch (e) {
+    if (e instanceof FileProblem) return report(ctx, [e.message, e.advice], EXIT.usage);
     if (e instanceof UsageError) {
-      ctx.err.line(`ultron: ${e.message}`);
-      ctx.err.line(USAGE);
+      // The offender, then the help of the command it was given to (or the top-level help).
+      const topic = COMMAND_NAMES.find((c) => c === args[0]);
+      ctx.err.line(`ultron: ${logLine(e.message)}`);
+      ctx.err.line(helpFor(topic));
       return EXIT.usage;
     }
     ctx.err.line(`error: ${logLine(errorLine(e))}`);
@@ -103,7 +156,40 @@ export async function main(argv: string[], io: Partial<CliIO> = {}, deps: CliDep
   }
 }
 
-async function dispatch(ctx: Ctx, c: Command): Promise<number> {
+/** A problem as its two lines on stderr. */
+function report(ctx: Ctx, p: Problem, code: number): number {
+  ctx.err.line(logLine(p[0]));
+  ctx.err.line(logLine(p[1]));
+  return code;
+}
+
+/**
+ * T35: the first-run checks of a run or resume, before anything is built or written. Only for a program that can
+ * start a session: the billing variables (unless --allow-api-key; on the fake driver only a key or token, as the
+ * session guard refuses, since no Claude Code program starts there), then on the real driver the `claude` program
+ * and the login. An exit code when refused, else undefined.
+ */
+async function sessionChecks(ctx: Ctx, built: Built, flags: RunFlags): Promise<number | undefined> {
+  if (!built.program || !canStartSession(built.program, built.classes, flags.binds)) return undefined;
+  if (!flags.allowApiKey) {
+    const found = billingVars(ctx.io.env, process.platform, flags.driver);
+    const billing = billingProblem(found.set, found.unclear);
+    if (billing) return report(ctx, billing, EXIT.runtime);
+  }
+  if (flags.driver === "fake") return undefined;
+  const probe = ctx.deps.probeLogin ?? (ctx.deps.sdkDriver ? undefined : probeClaudeLogin);
+  if (!probe) return undefined;
+  let result: Awaited<ReturnType<LoginProbeFn>>;
+  try {
+    result = await probe({ env: ctx.io.env, cwd: ctx.io.cwd, timeoutMs: LOGIN_TIMEOUT_MS });
+  } catch {
+    result = { kind: "failed" };
+  }
+  const login = loginProblem(result, flags.allowApiKey);
+  return login ? report(ctx, login, EXIT.runtime) : undefined;
+}
+
+async function dispatch(ctx: Ctx, c: Exclude<Command, { cmd: "help" } | { cmd: "version" }>): Promise<number> {
   switch (c.cmd) {
     case "check":
     case "build":
@@ -164,8 +250,11 @@ async function run(ctx: Ctx, file: string, flags: RunFlags): Promise<number> {
   const program = l.built.program;
   if (!program) {
     ctx.err.line(`${abs}: error: the file has no program to run.`);
+    ctx.err.line(NO_PROGRAM_ADVICE);
     return EXIT.usage;
   }
+  const refused = await sessionChecks(ctx, l.built, flags);
+  if (refused !== undefined) return refused;
   if (!(await build(ctx, l.built))) return EXIT.usage;
   // T17: the run goes through T12's journal (`.ultron/runs/<runId>/journal.jsonl`), so `ultron resume` can replay
   // it. startRun makes the run dir itself; cli.json (the source, for resume) is written there before anything runs.
@@ -263,6 +352,11 @@ async function resume(ctx: Ctx, runId: string, flags: RunFlags): Promise<number>
   }
   const l = await load(ctx, rec.file);
   if (!l) return EXIT.usage;
+  // A finished run starts no session (T12's resume says it has finished), so it needs no login.
+  if (!runFinished(runDir)) {
+    const refused = await sessionChecks(ctx, l.built, flags);
+    if (refused !== undefined) return refused;
+  }
   ctx.out.line(`run: ${runId}`);
   try {
     const w = wire({
@@ -292,6 +386,16 @@ async function resume(ctx: Ctx, runId: string, flags: RunFlags): Promise<number>
     return finished(ctx, outcome);
   } catch (e) {
     return failed(ctx, runId, e);
+  }
+}
+
+/** True when T12's `run.json` in `runDir` says the run finished; anything unreadable is false (checks run). */
+function runFinished(runDir: string): boolean {
+  try {
+    const rec = JSON.parse(readFileSync(join(runDir, "run.json"), "utf8")) as { status?: unknown };
+    return rec.status === "finished";
+  } catch {
+    return false;
   }
 }
 
