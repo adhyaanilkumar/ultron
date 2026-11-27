@@ -35,6 +35,8 @@ const PROCESS_FILES = [
   "tests/acceptance/T34/**/*.test.ts",
   "tests/unit/t34-package.test.ts",
   "tests/unit/t34-pack-files.test.ts",
+  // T36: CLI child runs of every command in INSTALL.md, `npm pack --dry-run`, and (opt-in) the real install.
+  "tests/acceptance/T36/**/*.test.ts",
 ];
 
 // T26's own stability check is a load generator (3 child Vitest runs and CPU spinners). It is not part of
