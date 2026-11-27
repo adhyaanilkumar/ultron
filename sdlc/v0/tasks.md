@@ -20,6 +20,7 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 9 | T19 (round 4), T27 | T17 | 1 + 2 |
 | 10 | T28, T29 | T03, T16 | 2 + 0.5 |
 | 11 | T30 | T28 | 1 |
+| 12 | T31 | T30 | 1 |
 Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
 
 ## Tasks
@@ -55,6 +56,7 @@ Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the READ
 | T28 | `ultron check`, `build` and `run` call the T03 checker | T03, T16 | yes | 2 | |
 | T29 | `ultron check std/core.ult` does not load core twice | T16 | yes | 0.5 | |
 | T30 | The output schema ultron sends the real CLI is one the CLI accepts | T28 | yes | 1 | |
+| T31 | The tool guard lets the CLI's built-in structured-output tool through | T30 | yes | 1 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -222,3 +224,9 @@ The first live run of `examples/hello.ult` (`ultron run`, real SDK driver, plan 
 - For every method output schema of `examples/hello.ult`, `examples/reviewers.ult` and `examples/sdlc/sdlc.ult`, the schema passed to the SDK (`outputFormat.schema`) is accepted by the real CLI. The tester finds, by a few tiny real `claude -p ... --json-schema` calls on the plan login, exactly which dialect URI and keywords the CLI accepts, and pins that list as a rule. *verify_with: vitest* (offline, against the pinned rule)
 - The runtime still validates a method's output with its own 2020-12 validator (T04/T05 unchanged); contracts, `contract.json` and `card.json` unchanged. *verify_with: vitest*
 - A live `ultron run examples/hello.ult --arg file=<a small markdown file>` finishes with exit 0 and a schema-valid `Summary`. Run once by the orchestrator after the fix, on the plan login (a few turns). *verify_with: cli-output*
+
+### T31 — The tool guard lets the CLI's built-in structured-output tool through (second bug of the first live run, 2026-11-27)
+With T30 fixed, the live `ultron run examples/hello.ult` reached the model (35 s) and then failed: `Summarizer.summarize output still breaks its contract after 2 repairs: no structured output was returned`. Hypothesis, to confirm first: when `--json-schema` is set the CLI gives the model a built-in tool named `StructuredOutput` to return the answer; ultron's guard (`src/guard/index.ts` `decideCall`: `if (!allowed.has(tool)) deny "X is not in this class's tools: allowlist"`) and `permissionMode: "dontAsk"` with `allowedTools` / `disallowedTools` (`src/session/options.ts`) deny it, so the answer never arrives as `structured_output` on the result message (`src/session/sdk-driver.ts` reads `msg.structured_output`). The run log shows only `repair ... 1 problem(s)`: the denial is invisible. Fix so the one tool that only returns the typed answer is allowed exactly when the method has an output schema, with every other tool rule unchanged.
+- The tester confirms the cause with the real CLI (at most 6 tiny live calls on the plan login, the same limits as T30): which tool name is called, and which of the two layers (the hook, `allowedTools`/`dontAsk`) denies it. *verify_with: cli-output*
+- Offline tests: for a method with an output schema, the guard and the options let that tool through and nothing else new; for a constructor (no schema) nothing changes; a class whose `tools:` omits it still cannot call any other undeclared tool; Bash and every shell tool stay denied; a denied call shows its reason in `run.log` (the denial was invisible: add a line so the next one is not). *verify_with: vitest*
+- A live `ultron run examples/hello.ult --arg file=<a small markdown file>` finishes with exit 0 and a schema-valid `Summary`. Run once by the orchestrator after the fix (a few turns on the plan). *verify_with: cli-output*
