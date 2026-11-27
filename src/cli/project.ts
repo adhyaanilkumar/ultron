@@ -223,7 +223,9 @@ export async function loadProject(root: string, file: string, check?: CheckFn): 
     const prelude: Source = { file: CORE_PATH, ast: coreAst.ast as Module, imports: [] };
     for (const src of [prelude, ...sources]) LOADED.set(src.ast, { imports: src.imports, prelude });
     const printed = new Set<string>();
-    for (const src of sources) {
+    // T29 + T28: when the user's file IS the prelude, it is the one module to check, under the path the user gave.
+    const checked: Source[] = isPrelude(file) ? [{ ...prelude, file }] : sources;
+    for (const src of checked) {
       for (const d of check(src.ast, src.file)) {
         const where = d.file ?? src.file;
         const at = d.line === undefined ? where : `${where}:${d.line}:${d.column ?? 1}`;
