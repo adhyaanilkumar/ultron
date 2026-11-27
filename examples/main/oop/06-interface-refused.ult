@@ -1,0 +1,36 @@
+// expect: missing-implementation (examples/oop/06-interface-refused.ult with the entry point written as main(...), T41; it is refused on purpose)
+// 06 Interface, refused: `ultron check` must reject this file with exit 2.
+// - BrokenStorage says `implements FileStorage` but has no save(): the compiler reports it first, as a file-level line: rule missing-implementation.
+//   The checker reports the same fault with its own line and column: rule missing-interface-method.
+// - `bind FileStorage to Printer`: Printer does not implement FileStorage: rule bind-not-implemented.
+//   node dist/cli/bin.js check examples/oop/06-interface-refused.ult
+
+enum Backend { local, cloud }
+
+type SaveReceipt {
+  backend: Backend
+  saved: bool
+}
+
+interface FileStorage {
+  save(content: text) -> SaveReceipt
+}
+
+agent BrokenStorage implements FileStorage {
+  model: "haiku"
+  tools: []
+  constructor()
+}
+
+agent Printer {
+  model: "haiku"
+  tools: []
+  constructor()
+  print(content: text) -> bool """Pretend to print {{content}}; answer true."""
+}
+
+main() {
+  bind FileStorage to Printer
+  let s: FileStorage = new FileStorage()
+  return s.save(content: "x")
+}

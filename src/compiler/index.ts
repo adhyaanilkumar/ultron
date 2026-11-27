@@ -69,7 +69,11 @@ export function compile(module: Module, options: CompileOptions = {}): CompileRe
     }
     const programs = module.decls.filter((d) => d.$type === "Program");
     if (programs.length > 1) {
-      diags.error("multiple-programs", "A module may declare at most one program in V0.", programs[1]?.name);
+      diags.error(
+        "multiple-programs",
+        "A program has exactly one entry point (`main` or `program`), counting the files it imports.",
+        programs[1]?.name,
+      );
     }
     if (programs[0]) result.program = compileProgram(programs[0], module, diags);
   } catch (err) {

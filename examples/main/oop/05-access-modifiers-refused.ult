@@ -1,0 +1,18 @@
+// expect: access-denied (examples/oop/05-access-modifiers-refused.ult with the entry point written as main(...), T41; it is refused on purpose)
+// 05 Access modifiers, refused: `ultron check` must reject this file with exit 2.
+// The program reads the private state `secret` of a Profile: rule access-denied. (Reading the public `email`
+// is accepted by the checker.)
+//   node dist/cli/bin.js check examples/oop/05-access-modifiers-refused.ult
+
+agent Profile {
+  model: "haiku"
+  tools: ["Write"]
+  public state email: markdown at "email.md"
+  private state secret: markdown at "secret.md"
+  constructor(email: text) """Write {{email}} to public/email.md."""
+}
+
+main() {
+  let p = new Profile(email: "asha@example.com")
+  return p.secret
+}
