@@ -22,7 +22,10 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 11 | T30 | T28 | 1 |
 | 12 | T31 | T30 | 1 |
 | 13 | T32, T33 | T31 | 2 + 1.5 |
-Total ≈ 83 h over 13 waves, 33 tasks (T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
+| 14 | T34, T35 | T31 | 2 + 2 |
+| 15 | T36 | T33, T34, T35 | 1.5 |
+| gate | T37 publish (owner approval, not a build task) | T36 | owner |
+Total ≈ 89 h over 15 waves, 36 tasks plus the T37 owner gate (T34-T37: how a user gets and runs ultron, owner, 2026-11-27; T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -60,6 +63,9 @@ Total ≈ 83 h over 13 waves, 33 tasks (T30-T31 from the first live run; T32-T33
 | T31 | The tool guard lets the CLI's built-in structured-output tool through | T30 | yes | 1 | |
 | T32 | Recorded real CLI messages replay in the fake driver | T31 | yes | 2 | |
 | T33 | `npm run test:live`: the live smoke test of the CLI boundary | T31 | yes | 1.5 | |
+| T34 | The package ships exactly what ultron needs | T31 | yes | 2 | |
+| T35 | The CLI is usable by someone who did not write it | T31 | yes | 2 | |
+| T36 | Install guide and a clean-machine proof | T33, T34, T35 | yes | 1.5 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -247,3 +253,22 @@ A one-step, opt-in check of what ultron sends to and reads back from the real Cl
 - Its checks: (1) the converted output schema of one example method per distinct shape (object, wrapped list, wrapped enum or bool, ref, `$defs`) is accepted by the CLI; (2) a call with a schema returns `structured_output` through the `StructuredOutput` tool; (3) a call whose tool the guard denies shows the `deny` line and a non-empty `permission_denials`; (4) a plain call with no schema still succeeds. *verify_with: cli-output*
 - The CLI and SDK versions it ran against are written to `tests/fixtures/live/versions.json`; a plain offline test warns (not fails) when the installed versions differ from the recorded ones. *verify_with: vitest*
 - Offline tests (with a fake `query()`) pin the script's own rules: the call cap, the opt-in, the billing-variable refusal and the report format. `npm test` does not run it. *verify_with: vitest*
+
+### T34 — The package ships exactly what ultron needs (owner, 2026-11-27: "how would a user run this")
+Today ultron runs only from a checkout. `package.json` has no `files` list, is named `ultron` (taken on npm by an unrelated package, as is `ultron-cli`; `ultron-lang` and `ultronlang` were free on 2026-11-27), has no license, and is `private: true`. The built `dist` also reads `reference/facts.yaml` from outside `dist` (`src/facts.ts`) and imports `langium` at run time while it is listed under `devDependencies` (backlog item `dist-self-contained.md`).
+- `package.json` gets a `files` list (`dist`, `std`, `reference`, `README.md`, and a license file once the owner chooses one), `langium` and any other runtime import move to `dependencies`, and the facts file is found from a path that exists inside the package. `private: true` STAYS until task T37. *verify_with: vitest* (pins the list from `npm pack --dry-run --json` and fails on a missing or extra file; no `src/`, `tests/`, `.agents`, `.ultron` or scratch files in the tarball)
+- A guard test fails if any file in `dist` reads or imports something outside `dist`, `std`, `reference` or `node_modules` (extends T31 round 3's guard). *verify_with: vitest*
+- A tarball made by `npm pack` is installed into an empty temporary prefix (needs the public npm registry for third-party dependencies only; nothing is published) and `ultron check examples/hello.ult` from that install exits 0 on Windows. *verify_with: cli-output*
+
+### T35 — The CLI is usable by someone who did not write it (owner, 2026-11-27)
+`ultron --help` currently prints `unknown option "--help" before the command`; usage appears only after a mistake. Setup errors are written for developers.
+- `ultron --help`, `ultron <command> --help` and `ultron --version` print usage, the commands and flags, one example, and exit 0. An unknown command or flag prints the same usage and exits 2. *verify_with: cli-output*
+- First-run problems are told in plain words with the fix: Node older than 20; the `claude` program not found; not logged in (detected through `claude auth status`, parsed for the login method only, never printing account details); a billing variable or API key set (names the variable and says how to unset it, and that `--allow-api-key` exists and bills per call); a run started with no program file. Each message is one line plus one line of advice, free of internal terms. *verify_with: cli-output*
+- Offline tests use a fake `claude` and a fake environment; the live smoke rule applies to the login check: at most 8 tiny live calls by the tester. *verify_with: vitest*
+
+### T36 — Install guide and a clean-machine proof (owner, 2026-11-27)
+- `INSTALL.md` (linked from the README): what to install first (Node 20 or newer, Claude Code, a plan login), how to install ultron from the package, the first program (hello) step by step with expected output, where the logs are, how to answer a gate, and the five commonest errors with their fixes. *verify_with: cli-output* (every command in the guide is run by the test and its output compared)
+- `npm run test:install` packs the project, installs the tarball into an empty temp prefix, then runs `ultron --version`, `ultron check`, and an offline `ultron run --driver fake` of a shipped example from there; with `ULTRON_LIVE=1` it also runs `hello.ult` live (one tiny run). *verify_with: cli-output*
+
+### T37 — Publish (owner gate, not a build task)
+Only after T36 passes, and only on the owner's explicit go-ahead at that moment: choose the package name (`ultron-lang` or another; the owner also decides about the Marvel name question) and the license; remove `private: true`; the owner reads the `npm publish --dry-run` file list; then publish. Publishing is public and cannot be fully undone, so the agent never runs it on its own, and any account or token for it is the owner's own. A branch and a PR to `main` stay the gate for the code, as before.
