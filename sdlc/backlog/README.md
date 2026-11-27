@@ -13,3 +13,4 @@ Each item has: Status, Added (date and who), Problem, Idea, Open questions.
 | [T29 file identity on ReFS drives](refs-file-id-clash.md) | 2026-11-27 | parked |
 | [Agent relationships: association, aggregation, dependency (composition dropped)](agent-relationships.md) | 2026-11-27 | parked |
 | [`dist` is not fully self-contained: facts file and langium dependency](dist-self-contained.md) | 2026-11-27 | parked |
+| [Findings from the live OOP sample run (5 items)](oop-sample-findings.md) | 2026-11-27 | parked |

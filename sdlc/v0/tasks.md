@@ -22,11 +22,11 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 11 | T30 | T28 | 1 |
 | 12 | T31 | T30 | 1 |
 | 13 | T32, T33 | T31 | 2 + 1.5 |
-| 14 | T34, T35 | T31 | 2 + 2 |
+| 14 | T34, T35, T40 | T31 | 2 + 2 + 2 |
 | 15 | T36 | T33, T34, T35 | 1.5 |
 | gate | T37 publish (owner approval, not a build task) | T36 | owner |
 | 16 | T38, T39 | T36 (and T37 for the demo on his machine) | 3 + 3 |
-Total ≈ 95 h over 16 waves, 38 tasks plus the T37 owner gate (T38-T39: the demo for the owner's father, who uses a Mac, owner, 2026-11-27; T34-T37: how a user gets and runs ultron, owner, 2026-11-27; T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
+Total ≈ 97 h over 16 waves, 39 tasks plus the T37 owner gate (T38-T39: the demo for the owner's father, who uses a Mac, owner, 2026-11-27; T34-T37: how a user gets and runs ultron, owner, 2026-11-27; T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -69,6 +69,7 @@ Total ≈ 95 h over 16 waves, 38 tasks plus the T37 owner gate (T38-T39: the dem
 | T36 | Install guide and a clean-machine proof | T33, T34, T35 | yes | 1.5 | |
 | T38 | Demo program "Mini build": agents write a small piece of software and the runtime proves it with tests | T36 | yes | 3 | |
 | T39 | ultron runs on Linux and macOS | T36 | yes | 3 | |
+| T40 | Agent sessions carry no personal context | T31 | yes | 2 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -288,3 +289,10 @@ Many reports said "not measured on POSIX or macOS". Known risks: the login on ma
 - The offline test groups pass in a Linux container (`docker run` with the `node:20` image, repo mounted, `npm ci`, build, lint, the groups, stress). Windows-only tests return early and are listed; every other failure is fixed or filed. *verify_with: vitest*
 - A macOS dry run by a human on a real Mac, with a checklist in `INSTALL.md` (install the package, `ultron --version`, `ultron check` and an offline `run` of a shipped example, then `hello.ult` live on that Mac's own plan login); the result is recorded in the task report. Nobody can run it from the Windows machine. *verify_with: cli-output*
 - The Max-plan check and the login detection (T35) are shown to work with a Keychain-stored login (the dry run is the proof), or the gap is stated in `INSTALL.md`. *verify_with: cli-output*
+
+### T40 — Agent sessions carry no personal context (found by the OOP sample run, 2026-11-27)
+The agent that ran the eleven OOP sample programs live read all 14 session transcripts it produced (under the CLI's own projects folder, not under `.ultron/runs/`) and found that every one contains the owner's personal context: the owner's auto-memory index and notes, the owner's e-mail address and the working tree's git status, although the options say `settingSources: []` and no `CLAUDE.md` is loaded. So whatever the SDK's `claude_code` system-prompt preset and the CLI add on their own (auto-memory, account details, git state) reaches every agent and the model provider. The runtime's design rule is that agents see only what the program and the class give them.
+- The tester finds, with at most 8 tiny live calls (the live smoke rule) and by reading the resulting transcript, exactly which of these three sources adds what: auto-memory, the account e-mail, the git status; and which SDK or CLI switch removes each (for example an `autoMemoryEnabled`-style setting or environment variable, an option to leave out git status, or a custom system prompt instead of the preset). The measured list is pinned in a comment. *verify_with: cli-output*
+- Offline tests pin what `buildOptions` sends (the options and the environment of the child) so that each of those sources is switched off. Fresh live sessions then contain none of: the owner's memory text, an e-mail address, a git status block. A transcript scan test (on a recorded fixture from T32) fails if any appears. *verify_with: vitest*
+- Nothing else changes: the tool guard, the output schema, the log lines; the agents still know today's date and the model ids (the dated facts block the runtime injects on purpose). *verify_with: vitest*
+- Note for the parked Max-plan work: if the child's environment is ever restricted to an allow list again (decision 59 on the T21 branch), the switch's name must be on that list. *verify_with: none (note)*
