@@ -73,7 +73,7 @@ export function resolveSource(cwd: string, file: string): string {
   if (!/\.ult$/i.test(abs)) {
     throw new FileProblem(
       `ultron: not a .ult file: ${abs}`,
-      "ultron runs Vision programs, whose files end in .ult; rename the file or pick another one.",
+      "ultron runs ultron programs, whose files end in .ult; rename the file or pick another one.",
     );
   }
   return abs;

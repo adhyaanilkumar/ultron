@@ -17,7 +17,7 @@ const RUN_FLAGS = [
 export const TOP_HELP = [
   "usage: ultron <command> [flags]",
   "",
-  "Runs programs written in Vision (.ult files) with Claude Code, on your Claude plan.",
+  "Runs programs written in ultron (.ult files) with Claude Code, on your Claude plan.",
   "",
   "commands:",
   "  check <file.ult>    Parse and check a program file and its imports. Writes nothing",
