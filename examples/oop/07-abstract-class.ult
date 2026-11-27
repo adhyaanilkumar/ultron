@@ -1,0 +1,56 @@
+// 07 Abstract class: a class that cannot be created. It holds shared fields and shared methods, and leaves
+// some behaviour to its children.
+// ReportGenerator is abstract: its prompt and the `draft` method are shared by every child; `format` is
+// abstract (no prompt). PdfReport extends it and implements format. `new ReportGenerator()` is refused.
+//
+// Expected: a PdfReport object runs the inherited draft (the shared method) and its own format; the answers
+// carry the enum values the contracts require.
+// Refusal: 07-abstract-class-refused.ult fails `check` (abstract-new for `new ReportGenerator()`;
+// missing-abstract-method for a concrete child without format).
+//
+// Run (2 agent calls; the constructor has no prompt):
+//   node dist/cli/bin.js run examples/oop/07-abstract-class.ult --arg topic=sales
+// Mechanical check: result.draft.section == "summary" (shared method, from the parent),
+// result.formatted.format == "pdf" (the child's implementation).
+
+enum Section { summary, details }
+enum Format { pdf, html }
+
+type Draft {
+  section: Section
+  /// One short sentence.
+  line: text
+}
+
+type Formatted {
+  format: Format
+  title: text
+}
+
+abstract agent ReportGenerator {
+  model: "haiku"
+  tools: []
+  maxTurns: 4
+  prompt: """You generate tiny one-line reports for a demo."""
+  constructor()
+
+  /// Shared by every report generator.
+  draft(topic: text) -> Draft
+    """Write the summary section of a report on {{topic}}: section summary and one short line."""
+
+  /// Left to each child.
+  abstract format(title: text) -> Formatted
+}
+
+agent PdfReport extends ReportGenerator {
+  prompt: """You always produce PDF output."""
+  override format(title: text) -> Formatted
+    """Format the report titled {{title}} as a PDF: answer format pdf and the title."""
+}
+
+program AbstractDemo(topic: text) {
+  let r: ReportGenerator = new PdfReport()
+  let d = r.draft(topic: topic)
+  let f = r.format(title: topic)
+  return { draft: d, formatted: f }
+}

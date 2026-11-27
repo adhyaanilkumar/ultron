@@ -1,0 +1,46 @@
+// 08 Encapsulation: data and the methods that change it live together, and outside access is controlled.
+// The BankAccount keeps its balance in a private, typed state file (private/balance.json, type Ledger). Only
+// the object itself can read or write it (path guard), every write must fit Ledger (the doc validator hook),
+// and callers can change the balance only through deposit and withdraw. A caller sees only the contract
+// output (BalanceView), never the file or the transcript.
+//
+// Expected: open with 100, deposit 50 gives 150; withdraw 500 is refused (ok false) and leaves 150.
+// Refusal: 08-encapsulation-refused.ult fails `check` (access-denied) because the program reads the balance.
+//
+// Run (3 agent calls: the constructor, deposit, withdraw):
+//   node dist/cli/bin.js run examples/oop/08-encapsulation.ult
+// Mechanical check: result.afterDeposit.balance == 150 and .ok == true; result.afterWithdraw.balance == 150
+// and .ok == false; .agents/BankAccount/acct1/private/balance.json is {"balance": 150}.
+
+type Ledger {
+  balance: number
+}
+
+type BalanceView {
+  ok: bool
+  balance: number
+}
+
+agent BankAccount {
+  model: "haiku"
+  tools: ["Read", "Write"]
+  maxTurns: 8
+  prompt: """You are a bank account. Your balance lives only in private/balance.json as JSON like {"balance": 100}. Always Read it before a change and Write the whole new JSON after one. Never let the balance go below 0."""
+  private state balance: Ledger at "balance.json"
+
+  constructor(opening: number)
+    """Write {"balance": {{opening}}} to private/balance.json. Reply OK."""
+
+  deposit(amount: number) -> BalanceView
+    """Deposit {{amount}}: read the balance, add {{amount}}, write it back. Answer ok true and the new balance."""
+
+  withdraw(amount: number) -> BalanceView
+    """Withdraw {{amount}}: read the balance. If {{amount}} is more than the balance, change nothing and answer ok false with the unchanged balance. Otherwise subtract it, write it back, and answer ok true with the new balance."""
+}
+
+program EncapsulationDemo() {
+  let acct = new BankAccount(opening: 100) as "acct1"
+  let d = acct.deposit(amount: 50)
+  let w = acct.withdraw(amount: 500)
+  return { afterDeposit: d, afterWithdraw: w }
+}

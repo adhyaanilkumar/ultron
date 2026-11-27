@@ -1,0 +1,60 @@
+// 11 Polymorphism: the same call behaves according to the real object behind a parent type.
+// Three variables share one parent type (the interface Notifier); each holds a different class. The program
+// makes the identical call send(to, message) on each, and each object answers with its own channel. The third
+// object is made with `new Notifier()`, and `bind Notifier to PushNotification` picks its class: adding Push
+// needed a new class and a bind, and no change to the calling code.
+//
+// Expected: the same call answers email, sms and push. With `--bind Notifier=SmsNotification` the third
+// answer becomes sms with no source change.
+// Refusal: 11-polymorphism-refused.ult fails `check` (bind-not-implemented: binding Notifier to a class that
+// does not implement it).
+//
+// Run (3 agent calls; the constructors have no prompt):
+//   node dist/cli/bin.js run examples/oop/11-polymorphism.ult --arg to=asha
+// Mechanical check: result.first == "email", result.second == "sms", result.third == "push".
+
+enum Channel { email, sms, push }
+
+type Sent {
+  channel: Channel
+  delivered: text
+}
+
+interface Notifier {
+  send(to: text, message: text) -> Sent
+}
+
+abstract agent Notification implements Notifier {
+  model: "haiku"
+  tools: []
+  maxTurns: 4
+  prompt: """You deliver notifications in a demo. Answer through the structured output only."""
+  constructor()
+  abstract send(to: text, message: text) -> Sent
+}
+
+agent EmailNotification extends Notification {
+  override send(to: text, message: text) -> Sent
+    """Deliver {{message}} to {{to}} as an email: answer channel email and delivered = the message."""
+}
+
+agent SmsNotification extends Notification {
+  override send(to: text, message: text) -> Sent
+    """Deliver {{message}} to {{to}} as an SMS: answer channel sms and delivered = the message."""
+}
+
+agent PushNotification extends Notification {
+  override send(to: text, message: text) -> Sent
+    """Deliver {{message}} to {{to}} as a phone push notification: answer channel push and delivered = the message."""
+}
+
+program PolymorphismDemo(to: text) {
+  bind Notifier to PushNotification
+  let a: Notifier = new EmailNotification()
+  let b: Notifier = new SmsNotification()
+  let c: Notifier = new Notifier()
+  let r1 = a.send(to: to, message: "Your order shipped")
+  let r2 = b.send(to: to, message: "Your order shipped")
+  let r3 = c.send(to: to, message: "Your order shipped")
+  return { first: r1.channel, second: r2.channel, third: r3.channel }
+}

@@ -1,0 +1,20 @@
+// 08 Encapsulation, refused: `ultron check` must reject this file with exit 2.
+// The program reaches into the account and reads its private balance instead of calling a method:
+// rule access-denied.
+//   node dist/cli/bin.js check examples/oop/08-encapsulation-refused.ult
+
+type Ledger {
+  balance: number
+}
+
+agent BankAccount {
+  model: "haiku"
+  tools: ["Read", "Write"]
+  private state balance: Ledger at "balance.json"
+  constructor(opening: number) """Write {"balance": {{opening}}} to private/balance.json."""
+}
+
+program EncapsulationRefused() {
+  let acct = new BankAccount(opening: 100)
+  return acct.balance
+}
