@@ -50,6 +50,7 @@ Every stage commits an artifact the next stage reads, and the owner approves eac
    - **Models (owner, 2026-11-26):** developer round 1 runs on Opus 5.5; after a tester fail, rounds 2 and 3 run on Fable 5.2. The tester stays on Opus 5.5. One extra Fable 5.2 tester pass runs before any Jira escalation and on security-guard tasks (path guard, Max-plan check).
    - **Round-1 attack checklist:** the tester's first tests must probe every kind: missing, repeated, wrong type, nested, indirection, consumer's view. The developer fixes the model, not the latest bypass.
    - **Record model and effort:** every commit carries an `Effort: <level>` line next to `Co-Authored-By`; round records name both.
+   - **Live smoke rule (owner, 2026-11-27):** a task that changes what ultron sends to or reads back from the real Claude CLI/SDK (options, output schemas, tool names, hooks, result messages) is not done on offline tests alone. Its tester also makes at most 8 tiny live calls on the plan login (haiku, 1 turn, isolated temp folder, no API key set) and records each call and result in the report. Re-run them when the SDK or CLI version changes. Real CLI messages are kept as fixtures for the fake driver. Standing approval for these calls is given here; any longer live run still needs a stated estimate first (see Budget).
 6. **Deploy:** branches only; never push to `main`. The PR is the gate; the owner reviews and merges.
 7. **Maintain:** anything found becomes the next cycle's `intent.md`.
 
