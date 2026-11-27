@@ -386,6 +386,41 @@ describe("T32 verify (c): the recorder's live path (SDK mocked; no live call)", 
     });
   }, 90_000);
 
+  it("round 2: stops at the first failed case; the good case before it is written, no later case is", async () => {
+    vi.stubEnv("ULTRON_LIVE", "1");
+    const hello = fixture("hello").filter((m) => m.type !== "system" && m.type !== "thrown");
+    let n = 0;
+    sdk.make = () => {
+      n++;
+      return n === 1 ? hello : [result("success", { structured_output: { not: "the schema" } })];
+    };
+    const code = await runRecorder();
+    expect(code).toBe(1);
+    expect(caught.writes.map((f) => f.replace(/^.*[\\/]/, ""))).toEqual(["hello-summary.jsonl"]);
+    expect(sdk.calls).toBeLessThanOrEqual(4); // 1 for hello + at most 3 for the failed Lister case
+  }, 90_000);
+
+  for (const dir of [undefined, "Z:\\no\\such\\folder", join(REPO, "package.json")]) {
+    it(`round 2: billing refusal exits 2 and writes nothing (ULTRON_LIVE_DIR=${String(dir)})`, async () => {
+      vi.stubEnv("ULTRON_LIVE", "1");
+      vi.stubEnv("ANTHROPIC_API_KEY", "sk-ant-fake-for-test");
+      if (dir !== undefined) vi.stubEnv("ULTRON_LIVE_DIR", dir);
+      const code = await runRecorder();
+      expect(code).toBe(2);
+      expect(sdk.calls).toBe(0);
+      expect(caught.writes).toEqual([]);
+    }, 90_000);
+  }
+
+  it("round 2: an unusable ULTRON_LIVE_DIR (no billing variable) fails with no call and no fixture write", async () => {
+    vi.stubEnv("ULTRON_LIVE", "1");
+    vi.stubEnv("ULTRON_LIVE_DIR", join(REPO, "package.json"));
+    const code = await runRecorder();
+    expect(code).not.toBe(0);
+    expect(sdk.calls).toBe(0);
+    expect(caught.writes).toEqual([]);
+  }, 90_000);
+
   it("the fixtures used above are the committed ones (sanity: hello has a result)", () => {
     expect(fixture("hello").some((m) => m.type === "result")).toBe(true);
     expect(mapResult(result("error_max_turns")).subtype).toBe("error_max_turns");
