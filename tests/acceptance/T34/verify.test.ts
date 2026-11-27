@@ -219,13 +219,36 @@ describe("T34 verify: files that a tool, an editor or the OS leaves inside dist/
     if (!fileLink) expect(existsSync(join(r2, "examples", "link.txt"))).toBe(false);
   }, 300_000);
 
-  it("[over-refusal] a tracked-shape dot folder under std/ (T40's std/plugins/<name>/.claude-plugin/) still ships", async () => {
+  // Tester round 2 (2026-11-27): this probe planted the plugin files UNTRACKED in a copy with no git and expected
+  // them to ship. By the rule of T34 (the tarball is the tracked files + the build) an untracked file never ships,
+  // and the probe could not tell T40's folder from `std/desktop.ini`. What the consumer needs is that the folder
+  // ships once T40 TRACKS it: so the copy is now a git work tree, the files are `git add`ed, `npm run pack:files`
+  // regenerates the list, and they ship; an untracked file next to them still does not.
+  it("[over-refusal] a TRACKED dot folder under std/ (T40's std/plugins/<name>/.claude-plugin/) ships after `npm run pack:files`; an untracked file next to it does not", async () => {
     const r3 = copyTracked(join(work, "plugin"), true);
+    const g = (...a: string[]) => {
+      const r = spawnSync("git", ["-C", r3, "-c", "core.autocrlf=false", ...a], {
+        encoding: "utf8",
+        windowsHide: true,
+      });
+      if (r.status !== 0) throw new Error(`git ${a.join(" ")}: ${r.stderr}`);
+    };
+    g("init", "-q");
+    g("add", "-A");
     plant(r3, "std/plugins/ultron-context/.claude-plugin/plugin.json", '{"name":"ultron-context"}\n');
     plant(r3, "std/plugins/ultron-context/hooks/hooks.json", '{"modules":["./register.ts"]}\n');
+    g("add", "std/plugins");
+    plant(r3, "std/plugins/ultron-context/hooks/untracked.json", "{}\n");
+    const w = spawnSync(process.execPath, [join(r3, "scripts", "pack-files.mjs"), "write"], {
+      cwd: r3,
+      encoding: "utf8",
+      windowsHide: true,
+    });
+    expect(w.status, w.stderr).toBe(0);
     const list = (await dryRunIn(r3)).files.map((f) => f.path);
     expect(list).toContain("std/plugins/ultron-context/.claude-plugin/plugin.json");
     expect(list).toContain("std/plugins/ultron-context/hooks/hooks.json");
+    expect(list).not.toContain("std/plugins/ultron-context/hooks/untracked.json");
   }, 300_000);
 });
 
@@ -265,18 +288,26 @@ describe("T34 verify [consumer] [toctou] the README's offline SDLC run, then a p
 
 // ================================================================== `files` negation: which npm honours it
 
-describe("T34 verify [indirection] the `!` entries are what keeps run folders out (not .gitignore)", () => {
-  it("[indirection] with the `!` entries removed, a planted examples/.agents/ ships; with them, it does not", async () => {
+// Tester round 2 (2026-11-27): this group pinned round 1's mechanism (the `!` entries were what kept run folders
+// out, so removing them had to let a planted `.agents/` ship). Round 2 has no `!` entry: `files` names tracked files
+// only, so run folders stay out whatever npm does with negations (npm 7 and 8 ignore them). The behaviour pinned now:
+// there is no `!` entry, and planted run folders stay out both as committed and with any `!` entry stripped.
+describe("T34 verify [indirection] run folders stay out without any `!` entry (not by .gitignore, not by negation)", () => {
+  it("[indirection] `files` has no `!` entry, and planted examples/.agents/ and std/.ultron/ do not ship, before or after stripping `!` entries", async () => {
     const root = copyTracked(join(work, "neg"), true);
     plant(root, "examples/.agents/A/b/object.json", "{}\n");
     plant(root, "std/.ultron/runs/r/run.log.txt", "x\n");
     const withNeg = (await dryRunIn(root)).files.map((f) => f.path);
     expect(withNeg.filter((p) => p.includes("/.agents/") || p.includes("/.ultron/"))).toEqual([]);
     const pj = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as { files: string[] };
+    expect(
+      pj.files.filter((f) => f.startsWith("!")),
+      "no negation entry: npm 7 and 8 would ignore it",
+    ).toEqual([]);
     pj.files = pj.files.filter((f) => !f.startsWith("!"));
     writeFileSync(join(root, "package.json"), `${JSON.stringify(pj, null, 2)}\n`);
     const noNeg = (await dryRunIn(root)).files.map((f) => f.path);
-    expect(noNeg.filter((p) => p.includes("/.agents/") || p.includes("/.ultron/")).length).toBeGreaterThan(0);
+    expect(noNeg.filter((p) => p.includes("/.agents/") || p.includes("/.ultron/"))).toEqual([]);
   }, 300_000);
 
   it("[wrong type] the npm that packs honours `!` in `files` (npm 6 and npm 9+; npm 7 and 8 ignore it, npm/cli#2441)", async () => {

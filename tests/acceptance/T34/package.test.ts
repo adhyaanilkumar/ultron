@@ -24,6 +24,7 @@ import {
   cliEnv,
   expectedFiles,
   forbiddenReason,
+  gitFiles,
   guardPackage,
   IS_WIN,
   isFile,
@@ -237,17 +238,34 @@ describe("T34 c1 [missing] [wrong type] package.json declares what dist/ needs",
     expect(Object.keys(deps).length).toBeGreaterThan(0);
   });
 
-  it("[wrong type] `files` is an array of strings naming dist, std, reference and README.md", () => {
+  // Tester round 2 (2026-11-27): this used to require the literal folder entries `std` and `reference`. That pinned
+  // HOW (a folder entry), and a folder entry is exactly what shipped untracked junk in round 1 (npm ships everything
+  // inside a listed folder). The behaviour pinned now: `files` is an array of strings, holds `dist` and a root
+  // README entry, has no `!` entry, and equals what `git ls-files` gives for std/, reference/ and examples/ (every
+  // tracked file of std/ and reference/ is named, so both folders ship in full and nothing untracked does).
+  it("[wrong type] `files` is an array of strings: dist, the root README.md, and exactly the tracked files of std/, reference/, examples/", () => {
     const files = readPkg().files;
     expect(Array.isArray(files), "package.json `files`").toBe(true);
     const list = (Array.isArray(files) ? files : []) as unknown[];
     expect(list.every((f) => typeof f === "string")).toBe(true);
-    const norm = list.map((f) =>
-      String(f)
-        .replace(/^\.?\//, "")
-        .replace(/\/(\*\*)?$/, ""),
-    );
-    for (const want of ["dist", "std", "reference", "README.md"]) expect(norm, want).toContain(want);
+    const strs = list.map(String);
+    expect(strs, "the build output").toContain("dist");
+    expect(
+      strs.filter((f) => /^(\.\/|\/)?README\.md$/.test(f)),
+      "one root README entry",
+    ).toHaveLength(1);
+    expect(
+      strs.filter((f) => f.startsWith("!")),
+      "no `!` entry is needed",
+    ).toEqual([]);
+    const tracked = gitFiles("std", "reference", "examples");
+    expect(tracked).toContain("std/core.ult");
+    expect(tracked).toContain("reference/facts.yaml");
+    const listedFiles = strs.filter((f) => f !== "dist" && !/^(\.\/|\/)?(README\.md|licen[cs]e.*|copying.*)$/i.test(f));
+    expect(
+      [...listedFiles].sort(),
+      "`files` must equal git ls-files of std/ reference/ examples/ (run `npm run pack:files`)",
+    ).toEqual(tracked);
   });
 
   it("[missing] no license is invented: no license file ships and `license` is unset or UNLICENSED until the owner picks one", () => {
