@@ -1,5 +1,6 @@
 // 06 Interface, refused: `ultron check` must reject this file with exit 2.
-// - BrokenStorage says `implements FileStorage` but has no save(): rule missing-interface-method.
+// - BrokenStorage says `implements FileStorage` but has no save(): the compiler reports it first, as a file-level line: rule missing-implementation.
+//   The checker reports the same fault with its own line and column: rule missing-interface-method.
 // - `bind FileStorage to Printer`: Printer does not implement FileStorage: rule bind-not-implemented.
 //   node dist/cli/bin.js check examples/oop/06-interface-refused.ult
 

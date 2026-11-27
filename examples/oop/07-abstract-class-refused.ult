@@ -1,6 +1,7 @@
 // 07 Abstract class, refused: `ultron check` must reject this file with exit 2.
 // - `new ReportGenerator()` creates an abstract class: rule abstract-new.
-// - HtmlReport is concrete but does not implement the abstract format(): rule missing-abstract-method.
+// - HtmlReport is concrete but does not implement the abstract format(): the compiler reports it first, as a file-level line: rule missing-implementation.
+//   The checker reports the same fault with its own line and column: rule missing-abstract-method.
 //   node dist/cli/bin.js check examples/oop/07-abstract-class-refused.ult
 
 enum Format { pdf, html }
