@@ -19,6 +19,7 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 8 | T17, T26 | T12–T16, T24 | 5 + 1.5 |
 | 9 | T19 (round 4), T27 | T17 | 1 + 2 |
 | 10 | T28, T29 | T03, T16 | 2 + 0.5 |
+| 11 | T30 | T28 | 1 |
 Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
 
 ## Tasks
@@ -53,6 +54,7 @@ Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the READ
 | T27 | Wave gate shows escalations; `changes` re-runs them | T17 | yes | 2 | |
 | T28 | `ultron check`, `build` and `run` call the T03 checker | T03, T16 | yes | 2 | |
 | T29 | `ultron check std/core.ult` does not load core twice | T16 | yes | 0.5 | |
+| T30 | The output schema ultron sends the real CLI is one the CLI accepts | T28 | yes | 1 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -214,3 +216,9 @@ In `examples/sdlc/sdlc.vis` (and `std/sdlc.vis` if a doc type is needed), the en
 - `ultron check std/core.ult` prints `ok` and exits 0; `ultron build std/core.ult` exits 0. *verify_with: cli-output*
 - `ultron check std/sdlc.ult` has no duplicate-declaration diagnostics from `std/core.ult`. A file that really declares a name twice still reports it (a two-line fixture). *verify_with: cli-output*
 - If T28 lands first, the checker must still pass on `std/core.ult`. *verify_with: vitest*
+
+### T30 — The output schema ultron sends the real CLI is one the CLI accepts (bug found by the first live run, 2026-11-27)
+The first live run of `examples/hello.ult` (`ultron run`, real SDK driver, plan login) failed in 9 seconds: `Summarizer.summarize: driver failed: Claude Code process exited with code 1. stderr: Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https://json-schema.org/draft/2020-12/schema"`. The compiler stamps every schema with that `$schema` (`DIALECT` in `src/compiler/schema.ts`, `input.$schema` in `src/compiler/program.ts`) and `src/session/options.ts` passes it as `outputFormat.schema`; the real CLI's validator does not know that dialect. The offline fake driver never validates a schema against the real CLI, so no test caught it. Fix at the boundary to the CLI (what ultron sends), not the runtime's own validation, which keeps using 2020-12.
+- For every method output schema of `examples/hello.ult`, `examples/reviewers.ult` and `examples/sdlc/sdlc.ult`, the schema passed to the SDK (`outputFormat.schema`) is accepted by the real CLI. The tester finds, by a few tiny real `claude -p ... --json-schema` calls on the plan login, exactly which dialect URI and keywords the CLI accepts, and pins that list as a rule. *verify_with: vitest* (offline, against the pinned rule)
+- The runtime still validates a method's output with its own 2020-12 validator (T04/T05 unchanged); contracts, `contract.json` and `card.json` unchanged. *verify_with: vitest*
+- A live `ultron run examples/hello.ult --arg file=<a small markdown file>` finishes with exit 0 and a schema-valid `Summary`. Run once by the orchestrator after the fix, on the plan login (a few turns). *verify_with: cli-output*
