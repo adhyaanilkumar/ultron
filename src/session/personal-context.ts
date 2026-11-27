@@ -2,10 +2,14 @@
 // CLI add, on their own, the auto-memory of the object folder's git root, the login's account e-mail and the git
 // status block. Two env switches (forced on in the child env) and ultron's own plugin (a prompt.context hook that
 // drops the e-mail block) remove them; buildOptions sets both on every session. Round 2: SdkDriver starts a live
-// session only when every file the plugin needs is on disk (inspectPlugin, a list derived from its hooks.json) and
-// stops it when the CLI's start-up message says the plugin did not load (pluginLoadProblem).
+// session only when every file the plugin needs is on disk (inspectPlugin, a list derived from its hooks.json):
+// that check runs before query() and is the only one that PREVENTS a send. When the CLI's start-up message says
+// the plugin did not load (pluginLoadProblem) the run is stopped, but that is an ALARM after the fact (round 3,
+// measured live: the CLI sent the turn's requests about 83 ms after the abort). Neither check sees a hooks module
+// the CLI refuses to load: the start-up message still lists the plugin. `claude plugin validate` and a live
+// transcript scan see that (task T33, `npm run test:live`).
 import { lstatSync, readFileSync, realpathSync, type Stats } from "node:fs";
-import { extname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { logLine } from "../chars.js";
 import { DEFAULT_STD_DIR } from "../checker/index.js";
 
@@ -244,8 +248,9 @@ export function missingPlugins(options: Record<string, unknown>): string[] {
 
 /**
  * Fail closed before a live session: when a file the e-mail filter needs is not there, the CLI starts the session
- * unfiltered and reports nothing (or only in its start-up message). One line that names the file and the folder,
- * never file content or an environment value. Returns the verified plugins for `pluginLoadProblem`.
+ * unfiltered and reports nothing (or only in its start-up message). This is the check that prevents a send: it
+ * runs before `query()`, so no CLI process exists yet. One line that names the file and the folder, never file
+ * content or an environment value. Returns the verified plugins for `pluginLoadProblem`.
  */
 export function assertPluginsPresent(options: Record<string, unknown>): VerifiedPlugin[] {
   const { verified, problems } = namedPlugins(options);
@@ -255,18 +260,40 @@ export function assertPluginsPresent(options: Record<string, unknown>): Verified
   throw new Error(`ultron's session plugin is missing or broken: ${first.problem}${where}; reinstall ultron`);
 }
 
-// ------------------------------------------------------------------ check 2: the CLI's start-up message
+// ------------------------------------------------------------------ check 2: the CLI's start-up message (an alarm)
+
+/** Folder names compare as the platform compares them: case-folded on win32 only. */
+const foldName = (name: string): string => (process.platform === "win32" ? name.toLowerCase() : name);
+
+/** A path resolved against the session cwd, without the win32 long-path prefix. */
+function absolute(path: string, cwd: string | undefined): string {
+  const plain = path.startsWith("\\\\?\\") && !path.startsWith("\\\\?\\UNC\\") ? path.slice(4) : path;
+  return cwd === undefined ? resolve(plain) : resolve(cwd, plain);
+}
 
 /** A folder path as a comparison key: resolved against the session cwd, the real path when the folder exists. */
 function folderKey(path: string, cwd: string | undefined): string {
-  const plain = path.startsWith("\\\\?\\") && !path.startsWith("\\\\?\\UNC\\") ? path.slice(4) : path;
-  let abs = cwd === undefined ? resolve(plain) : resolve(cwd, plain);
+  let abs = absolute(path, cwd);
   try {
     abs = realpathSync.native(abs);
   } catch {
     // Not there: the resolved spelling is the key.
   }
-  return process.platform === "win32" ? abs.toLowerCase() : abs;
+  return foldName(abs);
+}
+
+/** The CLI's tag for a `--plugin-dir` entry that has a folder but, in the error, no path: `<folder name>@inline`. */
+const INLINE_TAG = "@inline";
+
+/**
+ * True when `tag` is `<folder>@inline` for the last segment of this plugin's path, as given or as the real path
+ * spells it (tester's live call 3, round 2: the CLI names a failed inline plugin by its folder, not its manifest).
+ */
+function isFolderTag(tag: string, path: string, cwd: string | undefined): boolean {
+  if (!tag.endsWith(INLINE_TAG)) return false;
+  const folder = foldName(tag.slice(0, -INLINE_TAG.length));
+  if (folder === "") return false;
+  return folder === foldName(basename(absolute(path, cwd))) || folder === basename(folderKey(path, cwd));
 }
 
 function sameFolder(a: string, b: string, cwd: string | undefined): boolean {
@@ -282,15 +309,16 @@ function rowIs(row: unknown, p: { name: string; path: string }, cwd: string | un
 
 /**
  * True when a `plugin_errors` entry is about this plugin: by name (`name`, `name@marketplace`, a managed lock on
- * the name), by its folder, or by the positional `inline[N]` tag of a `--plugin-dir` entry that carries no path
- * (with a path, the path decides). An entry ultron cannot read counts (fail closed).
+ * the name), by its folder, or, for an entry that carries no path, by the positional `inline[N]` tag or the
+ * `<folder name>@inline` tag of a `--plugin-dir` entry (with a path, the path decides). An entry ultron cannot
+ * read counts (fail closed).
  */
 function errorNames(e: unknown, p: { name: string; path: string }, cwd: string | undefined): boolean {
   if (!isRecord(e) || typeof e.plugin !== "string") return true;
   if (e.plugin === p.name || e.plugin.startsWith(`${p.name}@`)) return true;
   if (isRecord(e.managed_lock) && e.managed_lock.name === p.name) return true;
   if (typeof e.path === "string" && e.path !== "") return sameFolder(e.path, p.path, cwd);
-  return /^inline\[\d+\]$/.test(e.plugin);
+  return /^inline\[\d+\]$/.test(e.plugin) || isFolderTag(e.plugin, p.path, cwd);
 }
 
 /** The error's category as a short plain word; the CLI's `message` (display text) is never copied. */
@@ -305,8 +333,13 @@ function errorType(e: unknown): string {
  * - `plugin_errors` (omitted when there are none) has an entry about one of them;
  * - `plugins` (the plugins the CLI loaded) does not list one of them;
  * - either key holds something that is not a list.
- * A message without a `plugins` key is not judged (the real CLI always sends it; a fake stream may not). The
- * message cannot show that a module's `register` ran or that a hook works: only a live transcript shows that.
+ * A message without a `plugins` key is not judged (the real CLI always sends it; a fake stream may not).
+ *
+ * This is an ALARM, not a guard. The CLI does not wait for its host after this message: measured live (round 2
+ * tester, call 4), ultron aborted at once and the CLI still sent the turn's requests, e-mail included, about 83 ms
+ * later. The line says so. And the message cannot show that the CLI loaded a hooks module, that `register` ran or
+ * that a hook works: a module the CLI refuses still gives a listed plugin and no error. Only `claude plugin
+ * validate` and a live transcript scan show that (T33).
  */
 export function pluginLoadProblem(
   init: unknown,
@@ -314,7 +347,8 @@ export function pluginLoadProblem(
   cwd?: string,
 ): string | undefined {
   if (plugins.length === 0 || !isRecord(init)) return undefined;
-  const stop = (what: string) => `ultron's session plugin did not load: ${what}; session stopped`;
+  const stop = (what: string) =>
+    `ultron's session plugin did not load: ${what}; session stopped, but the CLI may already have sent this turn's requests with the account e-mail in them (this check is an alarm after the fact, not a guard)`;
   const errors = init.plugin_errors;
   if (errors !== undefined && errors !== null) {
     if (!Array.isArray(errors)) return stop("the CLI's start-up message has plugin errors ultron cannot read");

@@ -237,7 +237,16 @@ Alarm wording: every `did not load` line says the requests may already have been
 `npm run build`, `npm run lint`, the allowed vitest run (T40, T31, T30, T29, T28, T26, T24, T06, T16, T17 acceptance and all unit tests), one at a time, and `claude plugin validate std/plugins/ultron-context` on the PATH CLI and on the SDK's bundled CLI. No other `claude` command and no model session: the verifier does the live transcript scans. The developer does not judge the result.
 
 ## `claude plugin validate` results (round 3)
-Recorded in the fix commit.
+Run by the developer on 2026-11-27 in the worktree, on the files of the fix commit (plugin digest `412a754b0bd7f20d10d1a81f4f3f038c3c5a733c7a4a541cf9066f28575b7001`, the value pinned in `tests/unit/personal-context-r3.test.ts`). The command is exactly `claude plugin validate std/plugins/ultron-context`; for the bundled CLI the program is `node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe`.
+
+| CLI | Version | Hooks report | Result line | Exit |
+|---|---|---|---|---|
+| PATH `claude` | 2.1.332 | `./register.ts hooks: prompt.context` and `./register.ts calls: nothing on $` | `Validation passed with warnings` | 0 |
+| SDK 0.3.331 bundled `claude.exe` | 2.1.331 | `./register.ts hooks: prompt.context` and `./register.ts calls: nothing on $` | `Validation passed with warnings` | 0 |
+
+- **Before the fix** (round 2's module, same command, PATH CLI 2.1.332): `Validation failed`, exit 1, with the error "modules../register.ts: ... compiled line 40 [the line `const registration = on("prompt.context", dropPersonalContext);`]: the value of on("prompt.context") is kept (assigned, passed, read, or returned from a nested function); it takes .catch(handler) where it is called and nothing else; ...".
+- **The warnings** are the same on both CLIs and are not about loading: the manifest has no `author`; and the "plugin directory" checks (the public catalog, which ultron's plugin is never submitted to) note no LICENSE and no icon and say themselves that they "do not change the result".
+- **What this proves and what it does not:** both CLIs accept the module and read one `prompt.context` hook from it. The round 2 tester found that `plugin validate` and the session load fail the same way, so a pass is strong evidence the session loads it. It is not a session: that the hook fires, that `.catch` answers and what the model is sent are for the verifier's live transcript scan.
 
 ## MCPs used (round 3)
 None. The CLI's plugin API was read offline from the types and reference bundled with the `plugin-authoring` skill (loading that skill wrote nothing into the repo, and no mod was written).

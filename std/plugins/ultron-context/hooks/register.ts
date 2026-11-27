@@ -9,6 +9,13 @@
 // sends the context unfiltered. So nothing here may throw, the answer holds only well-shaped blocks, and both the
 // hook's own guard and the registration's `.catch` handler answer an EMPTY context: a hook that failed no longer
 // knows which block is the e-mail, and an agent needs none of these blocks (today's date is in the facts block).
+//
+// Round 3, the CLI's load rule (2.1.331 and 2.1.332, read by `claude plugin validate`): the value of `on(...)` is
+// never kept. It takes `.catch(handler)` where it is called and nothing else; a module that assigns, passes, reads
+// or returns that value DOES NOT LOAD, the CLI says so only in its debug log, and the e-mail is sent. So the
+// registration below is one statement, `on(...).catch(...)`. Offline tests cannot see whether the CLI loads this
+// file: after ANY change run `claude plugin validate std/plugins/ultron-context` on the real CLIs and
+// `npm run test:live` (tests/unit/personal-context-r3.test.ts pins the spelling and the plugin's digest).
 
 /** One context block as the CLI's `prompt.context` event carries it. */
 export interface ContextBlock {
@@ -27,9 +34,9 @@ export type Next = (e: ContextEvent) => Promise<ContextEvent>;
 export type ContextHook = ($: unknown, e: ContextEvent, next: Next) => Promise<ContextEvent>;
 /** What `on(...)` returns (CLI 2.1.332 `Registration`): it takes one `.catch` handler, run when the hook fails. */
 export interface Registration {
-  readonly catch?: (handler: () => ContextEvent) => unknown;
+  readonly catch: (handler: () => ContextEvent) => unknown;
 }
-export type On = (event: "prompt.context", hook: ContextHook) => unknown;
+export type On = (event: "prompt.context", hook: ContextHook) => Registration;
 
 /** Block names that carry the login's account details; never sent to an agent. */
 export const DROPPED_BLOCKS: readonly string[] = Object.freeze(["userEmail"]);
@@ -86,15 +93,14 @@ export const dropPersonalContext: ContextHook = async (_$, e, next) => {
 };
 
 /**
- * Adds the hook and its `.catch` handler (the hook's 10-second budget, or anything its own guard missed). Never
- * throws: a registration without `.catch`, or one that refuses the handler, leaves the hook in place.
+ * Adds the hook with its `.catch` handler chained at the call: the only spelling the CLI loads. The handler's
+ * answer stands when the hook throws, overruns its 10-second budget or answers a wrong shape. Never throws: when
+ * `on` answers something that takes no `.catch`, the hook is already in place and guards itself.
  */
 export const register = (on: On): void => {
-  const registration = on("prompt.context", dropPersonalContext);
   try {
-    const handle = (registration as Registration | null | undefined)?.catch;
-    if (typeof handle === "function") handle.call(registration, dropAllContext);
+    on("prompt.context", dropPersonalContext).catch(dropAllContext);
   } catch {
-    // The hook is registered; it guards itself.
+    // The hook, if `on` took it, guards itself.
   }
 };
