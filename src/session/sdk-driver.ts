@@ -71,7 +71,10 @@ export class SdkDriver implements AgentDriver {
       // T32 (measured live, SDK 0.3.331): after YIELDING an error result (error_max_turns, ...), query() THROWS
       // "Claude Code returned an error result: ...". The result it yielded is the answer, so its subtype decides
       // the error kind. A throw with no result before it, or after a success, stays a driver failure.
-      if (!last || mapResult(last).subtype === "success") throw e;
+      // Round 2: once the plugin alarm is set, NO error from the stream is reported in its place. Leaving the
+      // loop closes the stream (`return()`), and a close that throws (AbortError) lands here too; the alarm
+      // below is the error to report, whatever the stream did after the stop.
+      if (problem === undefined && (!last || mapResult(last).subtype === "success")) throw e;
     }
     if (problem !== undefined) throw new Error(problem);
     if (!last) throw new Error(`SdkDriver: query() for "${req.key}" ended without a result message`);

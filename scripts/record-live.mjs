@@ -4,11 +4,14 @@
 //   ULTRON_LIVE=1 node scripts/record-live.mjs [case ...]
 //
 // It makes at most 8 tiny live calls (the live smoke rule: haiku, 1 turn budget per case, an isolated temp folder
-// without spaces, the plan login and no API key: SdkDriver's Max-plan check runs before every call). Each call goes
-// through ultron's own SessionManager + SdkDriver + buildOptions (from dist/), with query() teed so every raw SDK
-// message is kept. The messages are scrubbed (scrub() below) and written to tests/fixtures/live/<case>.jsonl. A
-// throw from query() after the result is recorded as a last `{"type":"thrown","message":...}` line. Read every
-// written file in full before committing it; the T32 scan test fails the build on a key, an e-mail or a home path.
+// without spaces, the plan login and no API key). The cap is on real query() calls, repairs included: every call
+// goes through one meter and the 9th is refused. A billing variable stops the run before anything is created.
+// Each call goes through ultron's own SessionManager + SdkDriver + buildOptions (from dist/), with query() teed so
+// every raw SDK message is kept. The messages are scrubbed (scrub() below) and written to
+// tests/fixtures/live/<case>.jsonl, but only a recording of exactly one call that ended as the case expects: an
+// empty, failed or repaired recording never replaces a committed fixture, and the run exits non-zero. A throw from
+// query() after the result is recorded as a last `{"type":"thrown","message":...}` line. Read every written file
+// in full before committing it; the T32 scan test fails the build on a key, an e-mail or a home path.
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -19,26 +22,52 @@ const LIVE_DIR = join(REPO, "tests", "fixtures", "live");
 const PROGRAM = join(LIVE_DIR, "t32live.ult");
 const NOTE = "# Garden\n\nTomatoes need sun. Water them in the morning. Pick them when they are red.\n";
 
-/** The recorded cases (at most 8: the live smoke rule). Each is one call on a class of t32live.ult. */
+/** The live smoke rule: at most this many real query() calls in one run, whatever makes them. */
+export const LIVE_CALL_CAP = 8;
+
+/**
+ * The recorded cases (at most 8: the live smoke rule). Each is one call on a class of t32live.ult; `expect` is the
+ * result subtype the one call must end with for the recording to be kept.
+ */
 export const CASES = Object.freeze([
-  { name: "hello-summary", cls: "Summarizer", method: "summarize", args: "note" },
-  { name: "wrapped-list", cls: "Lister", method: "names", args: "none" },
-  { name: "hook-denied", cls: "Prober", method: "flag", args: "none" },
-  { name: "error-max-turns", cls: "Short", method: "summarize", args: "note" },
+  { name: "hello-summary", cls: "Summarizer", method: "summarize", args: "note", expect: "success" },
+  { name: "wrapped-list", cls: "Lister", method: "names", args: "none", expect: "success" },
+  { name: "hook-denied", cls: "Prober", method: "flag", args: "none", expect: "success" },
+  { name: "error-max-turns", cls: "Short", method: "summarize", args: "note", expect: "error_max_turns" },
 ]);
 
 // ------------------------------------------------------------------ the scrubber (pure)
+//
+// The model (round 2): a personal value is a list of WORDS (runs of letters and digits) with separators between
+// them. Only the words are personal; the separators are whatever the writer made of them. So each value is matched
+// as its words, every character plain or percent-encoded (any depth: %20, %2520), in any letter case, joined by ANY
+// separator run: a backslash run of any length (JSON inside JSON), `/`, `:`, space, `-`, `_`, `+`, `.`, a percent
+// escape (%20 %3A %5C), a backslash u or x escape, an HTML entity. One rule covers `C:\Users\Jane Q Doe`,
+// `c:/users/jane q doe`, `file:///c%3A/Users/Jane%20Q%20Doe`, `C:%5CUsers%5CJane%20Q%20Doe`, the CLI's projects form
+// `C--Users-Jane-Q-Doe`, `/mnt/c/Users/Jane Q Doe`, `Jane+Q+Doe` and `Jane_Q_Doe`: no list of spellings to keep up.
+// Object keys are judged by their words as well (`session_id` = `sessionId` = `Session-ID`), and an array's items
+// are judged under the array's key.
 
 const FIXED_TIME = "2000-01-01T00:00:00.000Z";
-/** Cost and timing numbers: set to 0. */
-const ZERO_KEYS = new Set(["total_cost_usd", "costUSD", "duration_ms", "duration_api_ms", "resetsAt", "utilization"]);
-const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}/g;
+/** A percent sign as written at any encoding depth: `%`, `%25`, `%2525`. */
+const PCT = "%(?:25)*";
+const HEX2 = "[0-9A-Fa-f]{2}";
+/** One separator unit between two words of a personal value (never `<` or `>`: a placeholder is not crossed). */
+const SEP_UNIT = `(?:${PCT}${HEX2}|\\\\+[uUx][0-9A-Fa-f]{2,4}|&#?[A-Za-z0-9]{1,8};|[^\\p{L}\\p{N}%<>])`;
+/** A path separator in any written form: a backslash run, a slash, or either percent-encoded. */
+const SLASH = `(?:\\\\+|\\/|${PCT}(?:5[Cc]|2[Ff]))`;
+const COLON = `(?::|${PCT}3[Aa])`;
+const AT = `(?:@|${PCT}40)`;
+const EMAIL = new RegExp(`[A-Za-z0-9._%+-]+${AT}[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)*\\.[A-Za-z]{2,}`, "g");
 const API_KEY = /sk-ant-[A-Za-z0-9_-]*/g;
-/** Any Windows home folder (`C:\Users\x`, `c:/users/x`, `C:\\Users\\x`, 8.3 names included). */
-const WIN_HOME = /[A-Za-z]:(?:\\{1,2}|\/)Users(?:\\{1,2}|\/)[^\\/"<>\s][^\\/"<>]*/gi;
-const POSIX_HOME = /(^|[^A-Za-z0-9.])\/(?:home|Users)\/[^/"<>\s]+/g;
-const SHORT_NAME = /[A-Za-z0-9]{1,6}~[0-9](?=[\\/])/g;
-/** The CLI's projects-folder name for a home path, e.g. `C--Users-Jane-Q-Doe-proj`. */
+/** Any other Windows home folder (`X:\Users\name` in every separator form above, 8.3 names included). */
+const WIN_HOME = new RegExp(
+  `[A-Za-z]${COLON}${SLASH}+Users${SLASH}+(?:(?!${SLASH})[^"<>\\s])(?:(?!${SLASH})[^"<>])*`,
+  "gi",
+);
+const POSIX_HOME = new RegExp(`(^|[^A-Za-z0-9.])${SLASH}(?:home|Users)${SLASH}(?:(?!${SLASH})[^"<>\\s])+`, "g");
+const SHORT_NAME = /[A-Za-z0-9]{1,6}~[0-9](?=[\\/%])/g;
+/** The CLI's projects-folder name for any other home path, e.g. `C--Users-Jane-Q-Doe-proj`. */
 const PROJECTS_HOME = /[A-Za-z]--Users-[^"\\/<>\s][^"\\/<>]*/g;
 
 function isRecord(v) {
@@ -49,21 +78,54 @@ function escapeRe(s) {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Every written form of an absolute path: as is, forward slashes, doubled backslashes, %20, the projects dash form. */
-function pathForms(p) {
-  const fwd = p.replace(/\\/g, "/");
-  const forms = [p, fwd, p.replace(/\\/g, "\\\\"), fwd.replace(/ /g, "%20"), p.replace(/[^A-Za-z0-9]/g, "-")];
-  return [...new Set(forms)].filter((f) => f.length > 3);
+/** One character of a word: itself, or its UTF-8 percent-encoding at any depth. */
+function charForm(ch) {
+  const bytes = [...new TextEncoder().encode(ch)].map((b) => `${PCT}${b.toString(16).padStart(2, "0")}`).join("");
+  return `(?:${escapeRe(ch)}|${bytes})`;
 }
 
-function collectSessionIds(v, ids) {
-  if (Array.isArray(v)) for (const x of v) collectSessionIds(x, ids);
-  else if (isRecord(v)) {
-    for (const [k, x] of Object.entries(v)) {
-      if (k === "session_id" && typeof x === "string" && x !== "" && !ids.has(x)) ids.set(x, `session-${ids.size + 1}`);
-      collectSessionIds(x, ids);
-    }
-  }
+/**
+ * The pattern source for a personal value in any written form, or undefined when it has under 3 letters and
+ * digits (too short to tell from ordinary text). `joined: true` (a name) also matches the words run together;
+ * a path needs a separator between two words. A path that starts at the root keeps its leading slash inside
+ * the match.
+ */
+function formsOf(value, { joined }) {
+  const words = value.match(/[\p{L}\p{N}]+/gu) ?? [];
+  if (words.join("").length < 3) return undefined;
+  const body = words.map((w) => [...w].map(charForm).join("")).join(`${SEP_UNIT}${joined ? "{0,16}" : "{1,16}"}`);
+  if (!/^[\\/]/.test(value)) return body;
+  return `${SLASH}${words.length > 1 ? "?" : ""}${body}`; // one word alone (/tmp) is a path only with its slash
+}
+
+/** A key's words, lower case: `session_id`, `sessionId` and `Session-ID` are all `["session", "id"]`. */
+function keyWords(key) {
+  const spaced = key.replace(/([\p{Ll}\p{N}])(\p{Lu})/gu, "$1 $2").replace(/(\p{Lu}+)(\p{Lu}\p{Ll})/gu, "$1 $2");
+  return spaced.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
+}
+
+/** What a key says about its value, whatever the key's case or style. */
+function keyKind(key) {
+  if (key === undefined) return {};
+  const w = keyWords(key);
+  const joined = w.join("");
+  const last = w[w.length - 1];
+  const stamp = joined === "timestamp" || (w.length > 1 && last === "at");
+  return {
+    sessionId: joined === "sessionid",
+    signature: joined === "signature",
+    /** A time: a string becomes the fixed time. */
+    stamp,
+    /** Cost and timing numbers: set to 0. */
+    zero: stamp || last === "ms" || joined === "utilization" || w.some((x) => x === "cost" || x === "duration"),
+  };
+}
+
+function collectSessionIds(v, ids, key) {
+  if (typeof v === "string") {
+    if (keyKind(key).sessionId && v !== "" && !ids.has(v)) ids.set(v, `session-${ids.size + 1}`);
+  } else if (Array.isArray(v)) for (const x of v) collectSessionIds(x, ids, key);
+  else if (isRecord(v)) for (const [k, x] of Object.entries(v)) collectSessionIds(x, ids, k);
 }
 
 function collectInitCwds(messages) {
@@ -78,30 +140,36 @@ function collectInitCwds(messages) {
 
 /**
  * Removes personal values from recorded SDK messages, at any depth, in strings and object keys: session ids (one
- * stable `session-N` per id), the init message's cwd (`<CWD>`), `ctx.named` paths (placeholder -> path),
- * `ctx.paths` (`<PATH>`), the home folder (`<HOME>`, any written form or case, and any other home folder), the
- * user name (`<USER>`, also dashed), e-mails and `sk-ant-` keys. Cost and timing numbers become 0, timestamps a
- * fixed time. Everything else is kept. Pure: the input is not changed.
+ * stable `session-N` per id, under any spelling of the key), the init message's cwd (`<CWD>`), `ctx.named` paths
+ * (placeholder -> path), `ctx.paths` (`<PATH>`), the home folder (`<HOME>`) and the user name (`<USER>`) in every
+ * written form (see the model above), any other home folder, e-mails (also with an encoded `@`) and `sk-ant-`
+ * keys. Cost and timing numbers become 0, timestamps a fixed time; an array's items count under the array's key.
+ * Everything else is kept. Pure: the input is not changed.
  * @param {unknown[]} messages
  * @param {{home: string, user: string, paths?: string[], named?: Record<string, string>}} ctx
  * @returns {unknown[]}
  */
 export function scrub(messages, ctx) {
   const ids = new Map();
-  collectSessionIds(messages, ids);
-  /** [pattern, replacement], longest literal first so a path inside another is not cut short. */
-  const literals = [];
+  collectSessionIds(messages, ids, undefined);
+  /** [path, placeholder], longest path first so a path inside another is not cut short. */
+  const paths = [];
   const addPath = (p, ph) => {
-    if (typeof p === "string" && p !== "") for (const f of pathForms(p)) literals.push([f, ph]);
+    // A value holding < or > is a placeholder from an earlier scrub, not a path: scrubbing twice changes nothing.
+    if (typeof p === "string" && p !== "" && !/[<>]/.test(p)) paths.push([p, ph]);
   };
   for (const c of collectInitCwds(messages)) addPath(c, "<CWD>");
   for (const [ph, p] of Object.entries(ctx.named ?? {})) addPath(p, ph);
   for (const p of ctx.paths ?? []) addPath(p, "<PATH>");
   addPath(ctx.home, "<HOME>");
-  literals.sort((a, b) => b[0].length - a[0].length);
-  const pathRes = literals.map(([f, ph]) => [new RegExp(escapeRe(f), "gi"), ph]);
-  const users = [ctx.user, ctx.user.replace(/\s+/g, "-")].filter((u) => typeof u === "string" && u.length >= 3);
-  const userRes = [...new Set(users)].map((u) => new RegExp(escapeRe(u), "gi"));
+  paths.sort((a, b) => b[0].length - a[0].length);
+  const pathRes = [];
+  for (const [p, ph] of paths) {
+    const src = formsOf(p, { joined: false });
+    if (src !== undefined) pathRes.push([new RegExp(src, "giu"), ph]);
+  }
+  const userSrc = typeof ctx.user === "string" ? formsOf(ctx.user, { joined: true }) : undefined;
+  const userRe = userSrc === undefined ? undefined : new RegExp(userSrc, "giu");
   const idList = [...ids.entries()].sort((a, b) => b[0].length - a[0].length);
 
   const text = (s) => {
@@ -111,25 +179,75 @@ export function scrub(messages, ctx) {
     out = out.replace(API_KEY, "<KEY>").replace(EMAIL, "<EMAIL>");
     out = out.replace(WIN_HOME, "<HOME>").replace(POSIX_HOME, "$1<HOME>");
     out = out.replace(PROJECTS_HOME, "<PROJECT>").replace(SHORT_NAME, "<SHORT>");
-    for (const re of userRes) out = out.replace(re, "<USER>");
+    if (userRe) out = out.replace(userRe, "<USER>");
     return out;
   };
 
   const walk = (v, key) => {
     if (typeof v === "string") {
-      if (key === "timestamp" || key?.endsWith("_at")) return FIXED_TIME;
-      if (key === "signature") return "<SIGNATURE>";
+      const kind = keyKind(key);
+      if (kind.stamp) return FIXED_TIME;
+      if (kind.signature) return "<SIGNATURE>";
       return text(v);
     }
-    if (typeof v === "number") {
-      if (key !== undefined && (ZERO_KEYS.has(key) || key.endsWith("_ms"))) return 0;
-      return v;
-    }
-    if (Array.isArray(v)) return v.map((x) => walk(x, undefined));
+    if (typeof v === "number") return keyKind(key).zero ? 0 : v;
+    if (Array.isArray(v)) return v.map((x) => walk(x, key)); // the items count under the array's key
     if (isRecord(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [text(k), walk(x, k)]));
     return v;
   };
   return messages.map((m) => walk(m, undefined));
+}
+
+// ------------------------------------------------------------------ the call meter and the keep rule (pure)
+
+/** Thrown in place of the call that would pass the cap; no query() is made for it. */
+export class LiveCapError extends Error {
+  constructor(cap) {
+    super(`record-live: refusing live call ${cap + 1}: the cap is ${cap} query() calls in one run`);
+    this.name = "LiveCapError";
+  }
+}
+
+/**
+ * Wraps the real query() so every call is counted where it is made: repairs, resumes and retries count as much as
+ * a case's first call. The call past `cap` throws LiveCapError before query() is reached, and so does every call
+ * after it.
+ * @template {(args: any) => any} Q
+ * @param {Q} query
+ * @param {number} [cap]
+ * @returns {{ query: Q, calls: () => number, refused: () => boolean }}
+ */
+export function meterCalls(query, cap = LIVE_CALL_CAP) {
+  let calls = 0;
+  let refused = false;
+  const metered = (args) => {
+    if (calls >= cap) {
+      refused = true;
+      throw new LiveCapError(cap);
+    }
+    calls++;
+    return query(args);
+  };
+  return { query: /** @type {Q} */ (metered), calls: () => calls, refused: () => refused };
+}
+
+/**
+ * Why a case's raw messages must NOT be written over its fixture, or undefined when they may. A fixture is one
+ * real call that ended as the case expects; anything else (no call, a refused or repaired call, no result, another
+ * subtype) is a failed recording.
+ * @param {{ expect: string }} c
+ * @param {unknown[]} messages
+ * @param {number} calls the query() calls this case made
+ * @returns {string | undefined}
+ */
+export function recordingProblem(c, messages, calls) {
+  if (calls !== 1) return `made ${calls} query() calls, not 1`;
+  const results = messages.filter((m) => isRecord(m) && m.type === "result");
+  if (results.length !== 1) return `has ${results.length} result messages, not 1`;
+  const subtype = results[0].subtype;
+  if (subtype !== c.expect) return `ended as ${String(subtype)}, not ${c.expect}`;
+  if (c.expect === "success" && results[0].is_error === true) return "ended on an API error";
+  return undefined;
 }
 
 // ------------------------------------------------------------------ the live run (opt-in)
@@ -137,20 +255,31 @@ export function scrub(messages, ctx) {
 async function main(argv) {
   if (process.env.ULTRON_LIVE !== "1") {
     process.stderr.write(
-      "record-live: refusing to make live calls. Set ULTRON_LIVE=1 to record (at most 8 tiny calls on the plan login, haiku, no API key).\n",
+      `record-live: refusing to make live calls. Set ULTRON_LIVE=1 to record (at most ${LIVE_CALL_CAP} tiny calls on the plan login, haiku, no API key).\n`,
     );
     return 2;
   }
   const wanted = argv.length > 0 ? CASES.filter((c) => argv.includes(c.name)) : [...CASES];
-  if (wanted.length === 0 || wanted.length > 8) {
-    process.stderr.write(`record-live: pick 1 to 8 of: ${CASES.map((c) => c.name).join(", ")}\n`);
+  if (wanted.length === 0 || wanted.length > LIVE_CALL_CAP) {
+    process.stderr.write(`record-live: pick 1 to ${LIVE_CALL_CAP} of: ${CASES.map((c) => c.name).join(", ")}\n`);
     return 2;
   }
   const dist = (p) => import(pathToFileURL(join(REPO, "dist", ...p.split("/"))).href);
+  // The billing check comes first: before the SDK is loaded, a folder is made or a fixture is touched. It is the
+  // CLI's own first-run check (credentials set, provider switches on or unclear); names only, never a value.
+  const { billingVars } = await dist("cli/setup.js");
+  const billing = billingVars(undefined, process.platform, "sdk");
+  const blocked = [...new Set([...billing.set, ...billing.unclear])];
+  if (blocked.length > 0) {
+    process.stderr.write(
+      `record-live: refusing to record: ${blocked.join(", ")} would bill per call (or cannot be read as off). Unset ${blocked.length === 1 ? "it" : "them"}; nothing was called or written.\n`,
+    );
+    return 2;
+  }
   const { loadProject } = await dist("cli/project.js");
   const { loadFacts } = await dist("facts.js");
   const { SdkDriver, SessionManager } = await dist("session/index.js");
-  const { query } = await import("@anthropic-ai/claude-agent-sdk");
+  const meter = meterCalls((await import("@anthropic-ai/claude-agent-sdk")).query);
 
   const base = process.env.ULTRON_LIVE_DIR ?? tmpdir();
   const root = mkdtempSync(join(base, "ultron-live-"));
@@ -161,6 +290,7 @@ async function main(argv) {
     );
     return 2;
   }
+  let failed = 0;
   try {
     const loaded = await loadProject(REPO, PROGRAM);
     if (!loaded.built) throw new Error(`t32live.ult did not build: ${JSON.stringify(loaded.errors)}`);
@@ -179,8 +309,9 @@ async function main(argv) {
         "utf8",
       );
       const messages = [];
+      const callsBefore = meter.calls();
       const teed = (args) => {
-        const stream = query(args);
+        const stream = meter.query(args);
         return (async function* () {
           try {
             for await (const m of stream) {
@@ -210,17 +341,31 @@ async function main(argv) {
       } catch (e) {
         outcome = `error ${e instanceof Error ? e.message : String(e)}`;
       }
+      const file = join(LIVE_DIR, `${c.name}.jsonl`);
+      const problem = meter.refused()
+        ? `the ${LIVE_CALL_CAP}-call cap was reached`
+        : recordingProblem(c, messages, meter.calls() - callsBefore);
+      if (problem !== undefined) {
+        // A failed recording never replaces a fixture, and no further call is spent after it.
+        failed++;
+        process.stderr.write(`${c.name}: NOT written (${problem}); ${outcome}; ${file} is unchanged\n`);
+        break;
+      }
       const clean = scrub(messages, {
         home: homedir(),
         user: userInfo().username,
         named: { "<CWD>": objectDir, "<ROOT>": root, "<REPO>": REPO },
       });
-      const file = join(LIVE_DIR, `${c.name}.jsonl`);
       writeFileSync(file, `${clean.map((m) => JSON.stringify(m)).join("\n")}\n`, "utf8");
       process.stdout.write(`${c.name}: ${outcome}; ${messages.length} messages -> ${file}\n`);
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
+  }
+  process.stdout.write(`record-live: ${meter.calls()} of at most ${LIVE_CALL_CAP} live calls made.\n`);
+  if (failed > 0) {
+    process.stderr.write("record-live: stopped at a failed recording; the cases after it were not run.\n");
+    return 1;
   }
   process.stdout.write("record-live: done. Read every written file in full, then run the T32 tests.\n");
   return 0;
