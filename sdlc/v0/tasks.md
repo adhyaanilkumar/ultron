@@ -21,7 +21,8 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 10 | T28, T29 | T03, T16 | 2 + 0.5 |
 | 11 | T30 | T28 | 1 |
 | 12 | T31 | T30 | 1 |
-Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
+| 13 | T32, T33 | T31 | 2 + 1.5 |
+Total ≈ 83 h over 13 waves, 33 tasks (T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -57,6 +58,8 @@ Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the READ
 | T29 | `ultron check std/core.ult` does not load core twice | T16 | yes | 0.5 | |
 | T30 | The output schema ultron sends the real CLI is one the CLI accepts | T28 | yes | 1 | |
 | T31 | The tool guard lets the CLI's built-in structured-output tool through | T30 | yes | 1 | |
+| T32 | Recorded real CLI messages replay in the fake driver | T31 | yes | 2 | |
+| T33 | `npm run test:live`: the live smoke test of the CLI boundary | T31 | yes | 1.5 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -230,3 +233,17 @@ With T30 fixed, the live `ultron run examples/hello.ult` reached the model (35 s
 - The tester confirms the cause with the real CLI (at most 6 tiny live calls on the plan login, the same limits as T30): which tool name is called, and which of the two layers (the hook, `allowedTools`/`dontAsk`) denies it. *verify_with: cli-output*
 - Offline tests: for a method with an output schema, the guard and the options let that tool through and nothing else new; for a constructor (no schema) nothing changes; a class whose `tools:` omits it still cannot call any other undeclared tool; Bash and every shell tool stay denied; a denied call shows its reason in `run.log` (the denial was invisible: add a line so the next one is not). *verify_with: vitest*
 - A live `ultron run examples/hello.ult --arg file=<a small markdown file>` finishes with exit 0 and a schema-valid `Summary`. Run once by the orchestrator after the fix (a few turns on the plan). *verify_with: cli-output*
+
+### T32 — Recorded real CLI messages replay in the fake driver (lesson LIVE-1, owner, 2026-11-27)
+The fake driver and the fake `query()` used by the tests never behaved like the real CLI, so about 3,300 offline tests passed over two live bugs. Record the real SDK messages once, keep them as fixtures, and let the fake driver replay them so the offline tests see the shapes the real CLI produces.
+- An opt-in recorder script (`scripts/record-live.mjs`, never run by `npm test`) makes a few tiny live calls on the plan login (the live smoke rule limits apply: at most 8 calls, haiku, 1 turn, isolated temp folder, no API key) and writes the raw SDK messages (system init, assistant messages, result with `structured_output` and `permission_denials`) to `tests/fixtures/live/<name>.jsonl`. Session ids, absolute paths, user names, cost and timing are scrubbed. *verify_with: vitest* (offline, on the scrubber with a sample)
+- At least four recorded cases are committed: a structured success (hello's `Summary`), a structured success with a wrapped non-object result (T30), a tool denied by the hook (`permission_denials` non-empty), and an error subtype (`error_max_turns`). A scan test fails the build if any fixture contains `sk-ant-`, an e-mail address, or a home-folder path. *verify_with: vitest*
+- `FakeDriver` (or a small `ReplayDriver` next to it) replays a recorded message list so `SdkDriver`'s result mapping (`resultOf` in `src/session/sdk-driver.ts`) and `SessionManager.run()` handle exactly what the real CLI sent; the hello fixture yields a schema-valid `Summary` end to end offline, and the denial fixture produces the T31 `deny` line in `run.log`. *verify_with: vitest*
+- The existing offline tests stay green and unchanged. *verify_with: vitest*
+
+### T33 — `npm run test:live`: the live smoke test of the CLI boundary (lesson LIVE-1, owner, 2026-11-27)
+A one-step, opt-in check of what ultron sends to and reads back from the real Claude CLI, to run whenever the SDK or CLI version changes and before any longer live run. It is not part of `npm test`.
+- `npm run test:live` refuses to run unless opted in (`ULTRON_LIVE=1`), refuses when any billing variable or API key is set (it reuses the Max-plan check), makes at most 8 tiny calls (haiku, 1 turn, isolated temp folder), and prints a one-screen report: CLI and SDK versions, calls made, and pass or fail per check, with no secrets. Exit code non-zero on any failure. *verify_with: cli-output*
+- Its checks: (1) the converted output schema of one example method per distinct shape (object, wrapped list, wrapped enum or bool, ref, `$defs`) is accepted by the CLI; (2) a call with a schema returns `structured_output` through the `StructuredOutput` tool; (3) a call whose tool the guard denies shows the `deny` line and a non-empty `permission_denials`; (4) a plain call with no schema still succeeds. *verify_with: cli-output*
+- The CLI and SDK versions it ran against are written to `tests/fixtures/live/versions.json`; a plain offline test warns (not fails) when the installed versions differ from the recorded ones. *verify_with: vitest*
+- Offline tests (with a fake `query()`) pin the script's own rules: the call cap, the opt-in, the billing-variable refusal and the report format. `npm test` does not run it. *verify_with: vitest*
