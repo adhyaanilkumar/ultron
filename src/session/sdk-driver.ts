@@ -42,29 +42,41 @@ export class SdkDriver implements AgentDriver {
     let last: Record<string, unknown> | undefined;
     let limited = false;
     const stream = query({ prompt: req.prompt, options: req.options as Parameters<QueryFn>[0]["options"] });
-    for await (const msg of stream as AsyncIterable<unknown>) {
-      if (typeof msg !== "object" || msg === null) continue;
-      const m = msg as Record<string, unknown>;
-      if (plugins.length > 0 && m.type === "system" && m.subtype === "init") {
-        // T40 round 2: the CLI says here which plugins it loaded. Without ultron's, the account e-mail is in the
-        // context, so ultron's run stops at this message: nothing more is read and no result is mapped. Round 3:
-        // this is an ALARM, not a guard. Measured live, the CLI still sent the turn's requests about 83 ms after
-        // the abort; the error says so.
-        const problem = pluginLoadProblem(m, plugins, cwd);
-        if (problem !== undefined) {
-          stopSession(stream, req.options);
-          throw new Error(problem);
+    let problem: string | undefined;
+    try {
+      for await (const msg of stream as AsyncIterable<unknown>) {
+        if (typeof msg !== "object" || msg === null) continue;
+        const m = msg as Record<string, unknown>;
+        if (plugins.length > 0 && m.type === "system" && m.subtype === "init") {
+          // T40 round 2: the CLI says here which plugins it loaded. Without ultron's, the account e-mail is in the
+          // context, so ultron's run stops at this message: nothing more is read and no result is mapped. Round 3:
+          // this is an ALARM, not a guard. Measured live, the CLI still sent the turn's requests about 83 ms after
+          // the abort; the error says so.
+          problem = pluginLoadProblem(m, plugins, cwd);
+          if (problem !== undefined) {
+            stopSession(stream, req.options);
+            break;
+          }
         }
+        if (m.type === "result") {
+          last = m;
+          continue;
+        }
+        const status = rateLimitStatus(m);
+        if (status !== undefined) limited = status === "rejected"; // a later allowed event lifts it (round 3)
+        // T10 round 2: every other message is progress, so the session manager's stall watchdog sees activity.
+        yield { type: "progress", sdkType: typeof m.type === "string" ? m.type : "unknown" };
       }
-      if (m.type === "result") {
-        last = m;
-        continue;
-      }
-      const status = rateLimitStatus(m);
-      if (status !== undefined) limited = status === "rejected"; // a later allowed event lifts it (round 3)
-      // T10 round 2: every other message is progress, so the session manager's stall watchdog sees activity.
-      yield { type: "progress", sdkType: typeof m.type === "string" ? m.type : "unknown" };
+    } catch (e) {
+      // T32 (measured live, SDK 0.3.331): after YIELDING an error result (error_max_turns, ...), query() THROWS
+      // "Claude Code returned an error result: ...". The result it yielded is the answer, so its subtype decides
+      // the error kind. A throw with no result before it, or after a success, stays a driver failure.
+      // Round 2: once the plugin alarm is set, NO error from the stream is reported in its place. Leaving the
+      // loop closes the stream (`return()`), and a close that throws (AbortError) lands here too; the alarm
+      // below is the error to report, whatever the stream did after the stop.
+      if (problem === undefined && (!last || mapResult(last).subtype === "success")) throw e;
     }
+    if (problem !== undefined) throw new Error(problem);
     if (!last) throw new Error(`SdkDriver: query() for "${req.key}" ended without a result message`);
     const result = mapResult(last);
     if (limited && result.subtype !== "success") result.usageLimit = true;
