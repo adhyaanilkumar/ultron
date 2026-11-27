@@ -11,3 +11,8 @@ The guard denies the `file:///` form on the first Read; the model retries with a
 
 ## 3. Task text said `resultOf`; the function is `mapResult`
 Doc slip only; fixed in tasks.md wording when T32 is merged.
+
+## Added 2026-11-28 (T32/T33 testers)
+4. **Read-only live folder (T33):** `ULTRON_LIVE_DIR` on an existing folder the user cannot write to is accepted; the run then fails every check with misleading reasons. Checking would need a write; refused by design so far.
+5. **Scrubber limits (T32):** a user name glued to letters or digits, or used as an identifier key or MCP server name, is not scrubbed. Read every new recording in full before committing it.
+6. **Very long live folder (T33):** the CLI may shorten (hash) the transcript folder name for a very long path, which would make the personal-context check fail. Unmeasured.
