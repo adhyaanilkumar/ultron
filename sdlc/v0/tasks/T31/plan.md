@@ -154,3 +154,8 @@ The built `dist/` is self-contained: its modules import only files inside `dist/
 
 ## MCPs used (round 3)
 None.
+
+## Round 3 red evidence (before the fix, at f379c1c, after `npm run build`)
+- `npx vitest run --project process --project default tests/acceptance/T29`: `Test Files  2 failed (2)`, `Tests  63 failed | 67 passed (130)`; every failure is `ERR_MODULE_NOT_FOUND ... scripts/lint-chars.mjs imported from <copy>/dist/chars.js`.
+- `npx vitest run --project process --project default tests/unit/dist-self-contained.test.ts tests/unit/chars.test.ts`: `Test Files  2 failed (2)`, `Tests  11 failed | 25 passed (36)`. Red: the `src/` and `dist/` import graphs (`src/chars.ts -> ../scripts/lint-chars.mjs`, `dist/chars.js` and `dist/chars.d.ts`), the three runs from the copy (check, load every module, the cleaner), the shared-definition tests (`src/char-class.js` does not exist; `scripts/` holds the list). Green already: the copy's contents, the bare-import list, the pinned path reads, and lint-versus-runtime parity (one function today, reached the wrong way round).
+- `npm run lint` is red at this commit (`tsc` cannot find `src/char-class.js`); the fix commit makes it green.

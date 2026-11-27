@@ -2,7 +2,7 @@
 // cleaners built on it in src/chars.ts: `logLine` (one plain line for a log or an error line) and `safeJson` (one
 // JSON line that parses back to the same value). Offline; no special character is written as escape text.
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { classify, scanText } from "../../scripts/lint-chars.mjs";
@@ -91,20 +91,25 @@ describe("T31 r2 one definition of bad characters", () => {
     expect(differ).toEqual([]);
   });
 
-  it("no file in src/ keeps its own list of bidi or zero-width code points", () => {
+  it("one file holds the list of bidi and zero-width code points: src/char-class.js; no other in src/ or scripts/", () => {
+    // Round 3: the definition lives in the runtime source, and the lint script imports it (never the other way).
     const hits: string[] = [];
     const walk = (dir: string) => {
       for (const e of readdirSync(dir, { withFileTypes: true })) {
         const full = join(dir, e.name);
         if (e.isDirectory()) {
           if (e.name !== "generated") walk(full);
-        } else if (e.name.endsWith(".ts") && /0x(202e|200b|2066|061c|200e|2060)\b/i.test(readFileSync(full, "utf8"))) {
-          hits.push(full);
+        } else if (
+          /\.(ts|mts|js|mjs)$/.test(e.name) &&
+          /0x(202e|200b|2066|061c|200e|2060)\b/i.test(readFileSync(full, "utf8"))
+        ) {
+          hits.push(relative(REPO, full).split(sep).join("/"));
         }
       }
     };
     walk(join(REPO, "src"));
-    expect(hits).toEqual([]);
+    walk(join(REPO, "scripts"));
+    expect(hits).toEqual(["src/char-class.js"]);
   });
 });
 
