@@ -8,3 +8,6 @@ Each item has: Status, Added (date and who), Problem, Idea, Open questions.
 |---|---|---|
 | [Constructor as an `init` skill](constructor-init-skill.md) | 2026-11-26 | parked |
 | [Max-plan check: remaining hardening (was T21)](max-plan-check-hardening.md) | 2026-11-27 | parked |
+| [A user file named through a junction can get `access-denied`](junction-user-file-path.md) | 2026-11-27 | parked |
+| [Flaky unit test: `guard-filter.test.ts` and the word "bad"](flaky-guard-filter-test.md) | 2026-11-27 | parked |
+| [T29 file identity on ReFS drives](refs-file-id-clash.md) | 2026-11-27 | parked |

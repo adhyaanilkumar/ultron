@@ -19,7 +19,7 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 8 | T17, T26 | T12–T16, T24 | 5 + 1.5 |
 | 9 | T19 (round 4), T27 | T17 | 1 + 2 |
 | 10 | T28, T29 | T03, T16 | 2 + 0.5 |
-Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave.
+Total ≈ 77 h over 10 waves, 29 tasks (T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
