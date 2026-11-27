@@ -1,0 +1,27 @@
+// 11 Polymorphism, refused: `ultron check` must reject this file with exit 2.
+// `bind Notifier to Logger`: Logger does not implement Notifier, so `new Notifier()` could not dispatch
+// send(): rule bind-not-implemented.
+//   node dist/cli/bin.js check examples/oop/11-polymorphism-refused.ult
+
+enum Channel { email, sms, push }
+
+type Sent {
+  channel: Channel
+  delivered: text
+}
+
+interface Notifier {
+  send(to: text, message: text) -> Sent
+}
+
+agent Logger {
+  model: "haiku"
+  tools: []
+  log(line: text) -> bool """Pretend to log {{line}}; answer true."""
+}
+
+program PolymorphismRefused() {
+  bind Notifier to Logger
+  let n: Notifier = new Notifier()
+  return n.send(to: "asha", message: "hi")
+}

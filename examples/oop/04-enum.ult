@@ -1,0 +1,47 @@
+// 04 Enum: a value from a fixed set. A typo or an outside value is caught, not silently accepted.
+// Here OrderStatus is { pending, shipped, delivered, cancelled }. It is the type of a program param (checked
+// before the run starts), of a method arg (checked before the session resumes) and of the method's answer
+// (the model must pick one of the four; the runtime re-checks). The program's `match` must cover all values.
+//
+// Expected: after pending the next status is shipped; the match turns it into a message.
+// Refusals: 04-enum-refused.ult fails `check` (unknown-name for a misspelt value, match-not-exhaustive);
+// `--arg status=shiped` fails before any session (Bad program args).
+//
+// Run (1 agent call):
+//   node dist/cli/bin.js run examples/oop/04-enum.ult --arg status=pending
+// Refused run (0 agent calls, must exit 1):
+//   node dist/cli/bin.js run examples/oop/04-enum.ult --arg status=shiped
+// Mechanical check: result.change.from == "pending", result.change.to == "shipped",
+// result.message == "on its way".
+
+enum OrderStatus { pending, shipped, delivered, cancelled }
+
+type StatusChange {
+  from: OrderStatus
+  to: OrderStatus
+}
+
+agent OrderDesk {
+  model: "haiku"
+  tools: []
+  maxTurns: 5
+  prompt: """You track order statuses. The normal flow is pending, then shipped, then delivered."""
+
+  constructor()
+
+  advance(status: OrderStatus) -> StatusChange
+    """An order is {{status}}. Answer from = {{status}} and to = the next status in the normal flow."""
+}
+
+program EnumDemo(status: OrderStatus) {
+  let desk = new OrderDesk()
+  let c = desk.advance(status: status)
+  let msg = ""
+  match c.to {
+    pending => { msg = "waiting" }
+    shipped => { msg = "on its way" }
+    delivered => { msg = "arrived" }
+    cancelled => { msg = "stopped" }
+  }
+  return { change: c, message: msg }
+}
