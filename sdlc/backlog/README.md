@@ -14,4 +14,4 @@ Each item has: Status, Added (date and who), Problem, Idea, Open questions.
 | [Agent relationships: association, aggregation, dependency (composition dropped)](agent-relationships.md) | 2026-11-27 | parked |
 | [`dist` is not fully self-contained: facts file and langium dependency](dist-self-contained.md) | 2026-11-27 | parked |
 | [Findings from the live OOP sample run (5 items)](oop-sample-findings.md) | 2026-11-27 | parked |
-| [Why `program Name(...)` and not `main()`?](program-entry-name.md) | 2026-11-27 | parked |
+| [Why `program Name(...)` and not `main()`?](program-entry-name.md) | 2026-11-27 | decided, task T41 |

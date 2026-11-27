@@ -1,6 +1,6 @@
 # Why is the entry point `program Name(...)` and not `main()`?
 
-**Status:** parked
+**Status:** decided 2026-11-27, filed as task T41 (waits for wave 14)
 **Added:** 2026-11-27, owner ("why isn't the program called main(), add that to backlog, lets get it done later")
 
 ## What exists today
@@ -24,3 +24,6 @@ The grammar rule and its generated parser, the compiler's `ProgramIR`, the check
 1. Is one program per file the rule? (If a file could hold several programs, a name is needed to pick one.)
 2. Does anything else use the name (the run id, the journal, escalation docs)?
 3. Is this worth a breaking change before the first release, since after publishing it costs more?
+
+## Decision (owner, 2026-11-27)
+The owner prefers `main`: "put a datatype before main like some agentic datatype", i.e. `Summary main(file: uri) { ... }` with the result type first. The old `program Name(...)` form stays working alongside it ("keep both for now"). Built as task T41 in `sdlc/v0/tasks.md`; the method-style spelling `main(params) -> Type` is left as an open question.

@@ -23,10 +23,10 @@ Rules for every task (CLAUDE.md): own subagent, branch `v0/T<nn>-<slug>`, worktr
 | 12 | T31 | T30 | 1 |
 | 13 | T32, T33 | T31 | 2 + 1.5 |
 | 14 | T34, T35, T40 | T31 | 2 + 2 + 2 |
-| 15 | T36 | T33, T34, T35 | 1.5 |
+| 15 | T36, T41 | T33, T34, T35 (T41: wave 14 merged) | 1.5 + 3 |
 | gate | T37 publish (owner approval, not a build task) | T36 | owner |
 | 16 | T38, T39 | T36 (and T37 for the demo on his machine) | 3 + 3 |
-Total ≈ 97 h over 16 waves, 39 tasks plus the T37 owner gate (T38-T39: the demo for the owner's father, who uses a Mac, owner, 2026-11-27; T34-T37: how a user gets and runs ultron, owner, 2026-11-27; T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog. **Waves 11-12 (T30, T31) merged into `v0-lang` 2026-11-27 (80e0db1)** with `examples/oop`: T30 needed 1 round, T31 needed 3 (round 1 live-verified but its log lines passed control characters; round 2 passed but its shared sanitiser imported a lint script that a copied `dist` does not have, found only when the merged tree ran T29's tests). Final run: 215 test files, 3653 passed, 3 skipped, stress passed; live `hello.ult` and the 11 OOP programs passed.
+Total ≈ 100 h over 16 waves, 40 tasks plus the T37 owner gate (T38-T39: the demo for the owner's father, who uses a Mac, owner, 2026-11-27; T34-T37: how a user gets and runs ultron, owner, 2026-11-27; T30-T31 from the first live run; T32-T33 from lesson LIVE-1, 2026-11-27; T28–T29 added 2026-11-27 from the README check; T18–T20 added 2026-11-25 from wave 2 testing; T21–T22 from wave 3; T23 from wave 5; T24–T25 from wave 6; T26 from wave 7; T27 from wave 8). T21 is unblocked (ESC-10 fixed 2026-11-25). Owner review after each wave. **Wave 10 (T28, T29) merged into `v0-lang` 2026-11-27 (820b834)** after a separate tester each (T29 round 1, T28 round 2) and a merge tester; 204 test files, 3344 passed, 3 skipped, stress passed. Open: T21 parked in the backlog. **Waves 11-12 (T30, T31) merged into `v0-lang` 2026-11-27 (80e0db1)** with `examples/oop`: T30 needed 1 round, T31 needed 3 (round 1 live-verified but its log lines passed control characters; round 2 passed but its shared sanitiser imported a lint script that a copied `dist` does not have, found only when the merged tree ran T29's tests). Final run: 215 test files, 3653 passed, 3 skipped, stress passed; live `hello.ult` and the 11 OOP programs passed.
 
 ## Tasks
 | ID | Title | Depends on | Ships independently | Est. h | Jira |
@@ -70,6 +70,7 @@ Total ≈ 97 h over 16 waves, 39 tasks plus the T37 owner gate (T38-T39: the dem
 | T38 | Demo program "Mini build": agents write a small piece of software and the runtime proves it with tests | T36 | yes | 3 | |
 | T39 | ultron runs on Linux and macOS | T36 | yes | 3 | |
 | T40 | Agent sessions carry no personal context | T31 | yes | 2 | |
+| T41 | A typed `main` entry point next to `program` | wave 14 merged | yes | 3 | |
 
 ### T01 — Scaffold
 npm (not pnpm), ESM, Node 20+, TypeScript, Biome, Vitest, Langium dev deps, `.gitattributes eol=lf`, `scripts/lint-chars.mjs`, `reference/facts.yaml` (dated: model aliases, INR rate, Jira site/project/epic). Layout per §5.6. Add build/lint/test commands to CLAUDE.md.
@@ -296,3 +297,18 @@ The agent that ran the eleven OOP sample programs live read all 14 session trans
 - Offline tests pin what `buildOptions` sends (the options and the environment of the child) so that each of those sources is switched off. Fresh live sessions then contain none of: the owner's memory text, an e-mail address, a git status block. A transcript scan test (on a recorded fixture from T32) fails if any appears. *verify_with: vitest*
 - Nothing else changes: the tool guard, the output schema, the log lines; the agents still know today's date and the model ids (the dated facts block the runtime injects on purpose). *verify_with: vitest*
 - Note for the parked Max-plan work: if the child's environment is ever restricted to an allow list again (decision 59 on the T21 branch), the switch's name must be on that list. *verify_with: none (note)*
+
+### T41 — A typed `main` entry point next to `program` (owner, 2026-11-27: "i like main better")
+The entry point of a file is `program Name(params) { ... }` today. The owner prefers `main`, with a datatype before it "like some agentic datatype", and wants the old form to keep working for now. The cheapest moment is before the package is published (T37). New form:
+```text
+Summary main(file: uri) {
+  let s = new Summarizer(tone: plain)
+  return s.summarize(path: file)
+}
+```
+The type before `main` is the program's result type, any type a method can return (`type`, `enum`, `doc`, `ref<T>`, `text`, `bool`, `number`, a list). A file has exactly one entry point, either `main` or `program`; both in one file is an error naming both lines. The parameters are typed and filled from `--arg`, as today.
+- Grammar, checker, compiler (`ProgramIR` gets the declared result type; its name for messages and the run record is `main`), interpreter and CLI accept the new form and the old one; `ultron run`, `check`, `build` and `resume` work with either. *verify_with: cli-output*
+- The returned value is checked against the declared type (a wrong shape or a missing `return` is a checker error where it can be seen statically, and a runtime contract error where not), with the same repair and error rules as a method result. A `main` with no return type declared is an error with a one-line hint (`Summary main(...)`). *verify_with: vitest*
+- The old `program Name(...)` form behaves exactly as before: every existing example, fixture and test passes unchanged; a copy of each shipped example in the new form (`examples/main/`) checks `ok`, and `hello` and one OOP sample run live once on the plan login (the live smoke rule). *verify_with: cli-output*
+- README and spec show the new form first and the old one as supported; a spec decision records the choice, the exclusion of both in one file, and the open question below. The backlog item `program-entry-name.md` is marked decided. *verify_with: none (documents)*
+- Open question for the owner when this is built: the method form is `name(params) -> Type` and the entry point is `Type main(params)`; keep the two forms or add `main(params) -> Type` as a third spelling?
