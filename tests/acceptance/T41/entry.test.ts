@@ -18,6 +18,7 @@
 // - Reserved-word tests are in reserved.test.ts; examples/main/ and the "no Vision" scan in examples.test.ts.
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, describe, expect, it } from "vitest";
 import { writeDoc } from "../T16/helpers.js";
 import {
@@ -129,7 +130,7 @@ describe("T41 [consumer] `main(...)` runs, checks and builds", () => {
       const p = project();
       const f = p.write("hello.ult", HELLO_MAIN);
       p.write("notes.md", "# notes\n");
-      const uri = `file:///${join(p.root, "notes.md").replaceAll("\\", "/")}`;
+      const uri = pathToFileURL(join(p.root, "notes.md")).href;
       const r = await cli(p.root, ["run", f, ...fake(p, HELLO_FX), "--arg", `file=${uri}`]);
       expectExit(r, 0);
       expect(resultOf(r)).toEqual(SUMMARY);
@@ -143,7 +144,7 @@ describe("T41 [consumer] `main(...)` runs, checks and builds", () => {
     async () => {
       const p = project();
       p.write("notes.md", "# notes\n");
-      const uri = `file:///${join(p.root, "notes.md").replaceAll("\\", "/")}`;
+      const uri = pathToFileURL(join(p.root, "notes.md")).href;
       const a = await cli(p.root, ["run", p.write("m.ult", HELLO_MAIN), ...fake(p, HELLO_FX), "--arg", `file=${uri}`]);
       const b = await cli(p.root, [
         "run",
