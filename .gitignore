@@ -12,3 +12,6 @@ generated/
 
 # local MCP config (machine paths)
 .mcp.json
+
+# Local notes and shareable briefs that must not be committed
+*.local.md
