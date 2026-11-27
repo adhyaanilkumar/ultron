@@ -19,7 +19,8 @@ import {
   pluginLoadProblem,
   pluginProblems,
 } from "../../src/session/personal-context.js";
-import { type DriverEvent, SdkDriver } from "../../src/session/sdk-driver.js";
+import { SdkDriver } from "../../src/session/sdk-driver.js";
+import type { DriverEvent } from "../../src/session/types.js";
 import {
   dropAllContext,
   dropPersonalContext,
