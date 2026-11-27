@@ -78,3 +78,90 @@ None (the plugin API was read from the CLI's bundled types file, offline).
 - `options.env` now carries the whole parent environment explicitly (the SDK replaced it before only when absent, so the child saw the same values). Nothing in ultron logs `options`.
 - Resumed sessions: the hook runs at the first message of a conversation and after compaction; a resumed session created before this fix keeps its old context.
 - Parallel sessions share no state: the env object is built per call; the plugin module keeps no variables.
+
+---
+
+# Round 2 (developer: Fable 5.2, effort high, 2026-11-27)
+On `9f1037a` (round 1 fix `7d80ea6`, tester tests `6f47c53`, round 1 verify `9f1037a`). The tester's files under `tests/acceptance/` are never edited here.
+Reads this round: `tests/acceptance/T40/verify.test.ts` (the red probe and the live findings in its header); the SDK 0.3.331 types (`sdk.d.ts`: `SDKSystemMessage.plugins`, `SDKSystemMessage.plugin_errors`, `Query.close()`, `SDKControlInitializeResponse.plugins_applied`); the CLI 2.1.332 plugin API types and reference (bundled, offline: `prompt.context`, `Registration.catch`, `HookBudget`, the hooks-module file rules).
+
+## Attempt history (honest)
+- **Round 1 (Opus 5.5)** made the two env switches and the plugin, and a fail-closed check, `missingPlugins`, that looked for two fixed files: `.claude-plugin/plugin.json` and `hooks/hooks.json`. Live it worked (8 calls, memory 0, e-mail 0, git status 0).
+- **Why it failed:** the check tested a hard-coded pair of files, not what the hook needs. The file that does the work, `hooks/register.ts`, was not in the pair, so a copy without it (a packaging `files` list or an ignore pattern that drops `.ts`) passes the check, the CLI starts the session unfiltered and the e-mail reaches the model with no error. The tester also measured that the CLI's own report of the load (its start-up message) was ignored, and that a hook that fails at run time is skipped by the CLI, which then sends the e-mail (fail open).
+- **Round 2 does three things differently:** (1) the required file list is DERIVED from the plugin itself (`hooks.json` is read and every module it names is required), and every required file must be a real, non-empty, regular file inside the plugin folder; (2) the CLI's start-up message is read, and a plugin the CLI did not load, or reports an error for, stops the session; (3) the hook itself can no longer fail open: it catches its own errors and carries the CLI's `.catch` handler, and both answer with an empty context.
+
+## 1. The fail-closed file check (before `query()`)
+`pluginProblem(dir)` in `src/session/personal-context.ts` returns the first problem of one plugin folder, or its manifest name and the files it needs. `missingPlugins(options)` and `assertPluginsPresent(options)` (same names as round 1, so `SdkDriver` and the tests keep their calls) are built on it. A plugin passes only when ALL of this holds:
+- the entry in `options.plugins` is `{ type: "local", path: <absolute path> }` (anything else in the list, or a `plugins` value that is not a list, cannot be verified and refuses; an absent `plugins` names nothing and passes, as before);
+- the folder, `.claude-plugin/` and `hooks/` are real directories (no link);
+- `.claude-plugin/plugin.json` is a regular, non-empty file (no link, no directory) holding a JSON object with a non-empty string `name`;
+- `hooks/hooks.json` is the same kind of file, holding a JSON object whose `modules` is a non-empty list of non-empty strings;
+- every `modules` entry, resolved relative to `hooks.json` as the CLI resolves it ("one path, relative to that file"), (a) stays inside the plugin folder (no `..` escape, no absolute path), (b) has one of the suffixes the CLI loads, exactly as written (`.ts .tsx .jsx .js .mjs .cjs .mts .cts`; "a file named otherwise is not loaded"; no `.ts` to `.js` guessing), (c) is reached through real directories only, and (d) is a regular file that is not empty or blank and is not a link.
+
+The list is read from `hooks.json` at every call, so a module added later is covered without touching the runtime, and the register module is covered because it is a named module. Links are refused with `lstat` on every step from the plugin folder down (a link can point outside the package, to a file that is not shipped). Folders ABOVE the plugin are not examined (a temp folder or a home behind a link is normal).
+
+The refusal is one line: `ultron's session plugin is missing or broken: <what> (<plugin folder>); reinstall ultron`. `<what>` names the file and the reason in fixed words ("hooks/register.ts is missing", "hooks/hooks.json is not valid JSON", "the module ../x.ts named in hooks/hooks.json is outside the plugin folder"). It never carries a parser message (Node's JSON errors quote the text), file content or an environment value.
+
+Not checked: what the module's code does, and files a module imports (the shipped module imports nothing, pinned by a unit test and by the tester's probe). That is check 2 and the live check below.
+
+## 2. The start-up message check (in `SdkDriver`, after `query()`)
+**What the SDK exposes (0.3.331, `SDKSystemMessage`, `type: "system"`, `subtype: "init"`):**
+- `plugins: { name, path, version? }[]`: the plugins the CLI loaded. A plugin that did not load is absent.
+- `plugin_errors?: { plugin, type, message, path?, managed_lock? }[]`: load errors; the key is omitted when there are none. `plugin` is `name@marketplace`, or the positional tag `inline[N]` for a `--plugin-dir` / SDK `plugins` entry that failed before it had a name, and then `path` is that entry's path. `type` is from an open set (`path-not-found`, `manifest-validation-error`, `hook-load-failed`, ...).
+- **What it does NOT expose:** whether a module's `register` ran, which events were hooked, or whether a hook failed. The tester measured it: a syntax error in the module, a throwing `register` and a renamed event all give a loaded row and no error. Only a missing module file or a bad `hooks.json` give an error. `initializationResult().plugins_applied` says the same thing as the row (loaded at launch), and its reply also carries the account, so ultron does not call it.
+
+`pluginLoadProblem(init, options)` (pure, in `personal-context.ts`) judges one init message for every local plugin `options.plugins` names:
+- **an error names it**: `plugin` is its manifest name or `name@...`, or `plugin` is an `inline[N]` tag (ultron's own entries are the only `--plugin-dir` entries a session has), or the error's `path` is its folder. Errors of other plugins (the owner's user-level plugins also load: backlog, not this task) are ignored: refusing on them would be over-refusal;
+- **it is not listed**: no row of `plugins` has its manifest name and its folder. Paths are compared as folders (resolved against the session cwd, real path when the folder exists, case-folded on win32), so another spelling of the same folder still counts; a row with the name and no path string counts;
+- `plugins` present but not a list, or `plugin_errors` present but not a list: refused (a start-up message ultron cannot read);
+- **`plugins` absent: not judged.** The real CLI always sends it. The fake `query()` streams of the acceptance tests (T06, T31, T40 `capture()`) send an init message without it and must keep passing, and a developer may not edit them; so an init message without the key passes. Recorded as a residual risk.
+
+`SdkDriver.run` judges every init message (the CLI sends one per turn). On a problem it calls the stream's `close()` when it has one (SDK `Query.close()`: "terminates the underlying process"), aborts `options.abortController` when one was passed, and throws; leaving the `for await` also calls the iterator's `return()`. No further message is read, no result is mapped, and no progress event is sent for that init message. The error is one line: `ultron's session plugin did not load: <name> is not in the CLI's start-up list (<folder>); session stopped`, or `...: the CLI reported a load error for <name> (<type>) ...`. Only the error's `type` is quoted, cut to `[A-Za-z0-9_-]` and 40 characters; the CLI's `message` text is never copied (it is display text that may quote a file).
+
+**When it aborts (honest):** the init message is the first message of the stream, ahead of every other message of the turn, so the abort lands before any assistant message is read. With a string prompt the CLI does not wait for the host between its init message and its first model request, so ultron cannot prove the first request was not already on its way. What guarantees "never sent" is check 1, which runs before `query()` and covers the two cases the CLI reports as errors (a missing module, a bad `hooks.json`). Check 2 is the second line: it turns a load failure check 1 could not foresee (a CLI that refuses the manifest, a managed-settings lock, a path the CLI cannot read) from a silent leak that lasts the whole session into a stopped session with a clear error at its first message. Holding the first user message back until the init reply was judged needs streaming input and `initializationResult()`; that changes how every session is driven and could not be tried without a live call, so it is not done here (a v0.1 idea if the owner wants a hard gate).
+
+## 3. The hook cannot fail open (the silent cases)
+The CLI's rule (plugin API types): "a hook that fails (throws, overruns its budget, answers a wrong shape) is skipped: the hooks beneath and core run in its place". So a failing e-mail filter means the e-mail is sent. A registration takes one `.catch` handler whose answer "stands as the hook's result".
+
+**Decision: a failing hook drops the whole context block list (`{ blocks: [] }`), not just the e-mail block and not the message.** Reasons: (a) a `prompt.context` hook can only answer blocks; it has no way to drop the message or end the session; (b) when the hook has failed it no longer knows which block is the e-mail, so anything it keeps may be the e-mail: only an empty list is certainly clean; (c) an empty list costs an ultron agent nothing it relies on: `settingSources: []` keeps `claudeMd` empty, today's date is in the facts block of the system prompt, and the engine sends its own `currentDate`; (d) the session still runs, so a privacy failure does not become an outage.
+
+In `std/plugins/ultron-context/hooks/register.ts`:
+- `withoutPersonalBlocks` keeps only well-shaped blocks (an object with a string `name` and a string `text`) that are not dropped by name; an entry it cannot read (a throwing getter, a revoked proxy) is dropped, never kept. A malformed entry in the answer would make the CLI call the answer a wrong shape and skip the hook.
+- `dropPersonalContext` wraps its whole body: an input it cannot read, a `next` that throws or rejects, or an answer it cannot read all give `{ blocks: [] }`.
+- `register` adds `.catch(dropAllContext)` to the registration (covers the 10 s budget overrun and anything the body's own guard missed). It tolerates an `on` that returns nothing or a `.catch` that throws, so `register` itself never throws (a throwing `register` is one of the silent cases).
+
+What stays silent: a module the CLI cannot compile, an event the CLI renames, a block the CLI renames. The runtime gets no transcript scanner (owner's instruction). **The check for those is task T33: `npm run test:live` now carries a personal-context check with the T40 scanner (`scanTranscript` / `personalFound` in `tests/acceptance/T40/helpers.ts`); the orchestrator added it to T33.** Run it whenever the SDK or CLI version changes.
+
+## Files (round 2)
+| File | Change |
+|---|---|
+| `src/session/personal-context.ts` | `pluginProblem` (derived file list, every odd-file case), `missingPlugins`/`assertPluginsPresent` on it, `pluginLoadProblem` (init message) |
+| `src/session/sdk-driver.ts` | judge every init message; close the stream, abort, throw |
+| `std/plugins/ultron-context/hooks/register.ts` | fail-closed hook, `.catch` handler, tolerant `register` |
+| `tests/unit/personal-context-r2.test.ts` | new: the file-check cases, the init-message cases (fake SDK stream), the throwing-hook cases |
+| `tests/unit/personal-context.test.ts` | only where round 1's own unit tests pinned the old behaviour (noted in the fix commit) |
+
+## Unit tests (before the fix)
+File check: the shipped plugin passes and its derived list is exactly manifest, `hooks.json`, `hooks/register.ts`; a copy without the module, with an empty or blank module, a directory in the module's place, a link in its place (file link and directory junction, skipped where the OS refuses links); a second module added to `hooks.json` is required at once (missing: refused; present: passes); malformed `hooks.json` (not JSON, a list, `modules` absent, empty, not a list, a non-string entry, an empty string); a `modules` entry that escapes (`../x.ts`, an absolute path, the folder itself) or has a suffix the CLI does not load; manifest missing, empty, not JSON, without a name; a relative plugin path; an entry that is not a local object; `plugins` not a list; no `plugins` passes; the message is one line, names the file, quotes no file content. `SdkDriver`: each of those refuses with `query()` never called.
+
+Init message: listed and no errors passes; not listed refuses; an error by name, by `name@marketplace`, by `inline[N]`, by path refuses; an error of another plugin passes; `plugins` absent passes; `plugins` or `plugin_errors` of a wrong type refuses; the same folder in another spelling counts; a same-named row at another folder does not; a later (second-turn) init is judged too; on refusal the stream's `close()` is called, the abort controller is aborted, the iterator is returned, no result event is sent, and the message carries neither the CLI's `message` text nor an environment value; options with no plugins are never judged.
+
+Hook: `next` throws or rejects, input `null` or a string or a throwing `blocks` getter, entries with a throwing `name` getter or a revoked proxy, an answer that is a string or a list: each answers `{ blocks: [] }` or drops the entry, never throws, never keeps the e-mail; malformed entries are dropped from the answer; `register` calls `.catch` once with a handler that answers `{ blocks: [] }`; `register` does not throw when `on` returns nothing or `.catch` throws.
+
+## Order
+1. Commit this section. 2. Commit the failing unit tests. 3. Commit the fix (and this file again if the code departs).
+
+## Proof
+`npm run build`, `npm run lint`, and the allowed vitest run (T40, T31, T30, T29, T28, T26, T24, T06, T16, T17 acceptance and all unit tests), one at a time. No live call and no `claude` program here: the verifying tester does the live check and `claude plugin validate`.
+
+## MCPs used (round 2)
+None. The plugin API was read offline from the CLI's bundled types and reference (the `plugin-authoring` skill's files), the SDK from `node_modules`.
+
+## Risks (round 2)
+- **The `.catch` registration is unmeasured live.** It is in the CLI 2.1.332 types (`Registration.catch`, "takes one `.catch`"); `register` tolerates its absence. The verifier should run `claude plugin validate std/plugins/ultron-context` and one live call.
+- **An init message without `plugins` is not judged** (forced by the fake streams of the acceptance tests). A CLI that stopped sending the key would turn check 2 off silently; T33's live check would still see the e-mail.
+- **The abort is a race with the CLI's first request** (see "When it aborts"); check 1 is the guarantee for the cases the CLI reports.
+- **The path comparison** trusts that the CLI reports the folder it was given (`sdk.d.ts`: "resolved against the cwd"). Another spelling of the same folder is accepted through the real path; if a CLI reported something that is not a path to the folder at all, every session would be refused (loud, not silent).
+- **Old sessions:** a session created before the fix keeps memory and e-mail in its history, and on resume the CLI writes its git status block again (tester's live call 4). Existing `.agents/` objects need a fresh session (`--rebind`, or delete the object); nothing in this task rewrites old transcripts.
+- **The owner's user-level plugins** also load into agent sessions: a backlog item, not this task. Their load errors are deliberately ignored by check 2.
+- Stricter block filtering drops malformed entries another plugin might add; ultron loads no other plugin.
