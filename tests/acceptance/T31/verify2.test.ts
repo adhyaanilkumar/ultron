@@ -698,9 +698,9 @@ program X() {
   );
 });
 
-// ======================================================================== 7. dist/chars.js imports scripts/lint-chars.mjs
+// ======================================================================== 7. dist/chars.js and scripts/ (inverted in round 3)
 
-describe("T31 verify2 [missing] dist/chars.js imports ../scripts/lint-chars.mjs", () => {
+describe("T31 verify2 [missing] dist/chars.js imported ../scripts/lint-chars.mjs in round 2; since round 3 it must not", () => {
   it(
     "[missing] importing the built cleaner from another folder runs no lint scan, prints nothing and leaves the exit code 0",
     async () => {
@@ -738,6 +738,13 @@ describe("T31 verify2 [missing] dist/chars.js imports ../scripts/lint-chars.mjs"
     const npmignore = join(REPO, ".npmignore");
     if (existsSync(npmignore)) expect(readFileSync(npmignore, "utf8")).not.toMatch(/^\/?scripts\/?$/m);
     expect(existsSync(join(REPO, "scripts", "lint-chars.mjs"))).toBe(true);
-    expect(readFileSync(join(REPO, "dist", "chars.js"), "utf8")).toContain("../scripts/lint-chars.mjs");
+    // Round 3 (tester, 2026-11-27): this line used to pin `toContain("../scripts/lint-chars.mjs")`. That pinned a
+    // regression: a copy of the package without scripts/ (the T29 sandbox, 63 red tests on the merged tree) died at
+    // startup with ERR_MODULE_NOT_FOUND. The rule now is the opposite: the built dist/ is self-contained, so
+    // dist/chars.js imports only files inside dist/ (./char-class.js). verify3.test.ts checks every dist module.
+    const built = readFileSync(join(REPO, "dist", "chars.js"), "utf8");
+    expect(built).not.toContain("../scripts/");
+    const specs = [...built.matchAll(/^\s*(?:import|export)\b[^;]*?\bfrom\s*"([^"]+)"/gm)].map((m) => m[1]);
+    expect(specs).toEqual(["./char-class.js"]);
   });
 });
