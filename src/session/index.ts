@@ -32,6 +32,12 @@ export {
   type PlanGuardOptions,
   withPlanGuard,
 } from "./plan-guard.js";
+export {
+  REPLAY_REPO_ROOT,
+  ReplayDriver,
+  type ReplayDriverOptions,
+  readRecording,
+} from "./replay-driver.js";
 export { mapResult, type QueryFn, SdkDriver, type SdkDriverOptions } from "./sdk-driver.js";
 export {
   type AgentDriver,
