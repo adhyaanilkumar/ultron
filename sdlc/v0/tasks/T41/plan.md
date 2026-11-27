@@ -34,3 +34,39 @@ Two entry tests (`the hello program in the new form ...`, `[consumer] main and p
 
 ## MCPs used
 None.
+
+## Round 2 (Developer subagent, Fable 5.2, effort low, 2026-11-28)
+Tester's failing test: `try { ... } escalate (main) to jira` checked ok. Round 1 listed the refused spots one by one and missed one. The model is now a rule about **scopes**, not a list:
+
+> `main` is reserved in the two scopes where a bare name is looked up: the file's declarations, and a program's variables and functions. A name reached only through an owner (`obj.main()`, `b.main`, `main: value`) is not in either scope and stays allowed.
+
+Enforcement: every user-written name that enters a program scope goes through one helper, `Rules.bind(scope, node, prop, what, ty)` (reserved-name rule, then `Scope.define`). `checkProgram` and `stmt` no longer call `Scope.define` for a user-written name; the only direct `define` calls left there are the fixed names `lastError` and `round`. A new binding statement has to call `bind` to get a variable at all, so it cannot skip the rule. `params()` lost its `entry` flag (the caller's `bind` judges the name). The message article is now right ("An enum value", "An error variable").
+
+Every place the grammar (`src/language/ultron.langium`) introduces a name:
+
+| # | Position (grammar rule) | Scope | Judged by | `main` is |
+|---|---|---|---|---|
+| 1 | `enum`/`type`/`doc`/`interface`/`agent` name (`DeclName`) | file | `reserved(d, "name")` in `run()` | refused, `reserved-name` |
+| 2 | enum value (`Enum.values`) | file (bare in `match` labels, args) | `reserved` in `checkEnum` | refused, `reserved-name` |
+| 3 | `main(...)` / `program Name(...)` name (`Program.name`) | file | grammar (`'program' name=ID`), `entryPoints` | `main` is the entry; `program main` is a syntax error; a second entry is `multiple-entry-points` |
+| 4 | parameter of `main`/`program` (`Param`) | program | `bind` in `checkProgram` | refused, `reserved-name` |
+| 5 | `fn` name (`Fn.name`) | program (functions) | `reserved(f, "name")` in `checkProgram` | refused, `reserved-name` |
+| 6 | parameter of a `fn` (`Param`) | program | `bind` in `checkProgram` | refused, `reserved-name` |
+| 7 | `let` name (`Let.name`) | program | `bind` in `stmt` | refused, `reserved-name` |
+| 8 | `for` / `parallel for` variable (`For.item`) | program | `bind` in `stmt` | refused, `reserved-name` |
+| 9 | `escalate (name)` error variable (`Try.err`), with or without a handler block | program | `bind` in `stmt` (**new in round 2**) | refused, `reserved-name` |
+| 10 | `lastError`, `round` inside `try` | program | fixed names, not user-written | n/a |
+| 11 | type/doc field (`Field.name`) | owner (`b.main`) | none | allowed (tester pin) |
+| 12 | state field (`StateDecl.name`) | owner (agent; `{{main}}`, `ensures`) | none | allowed (tester pin) |
+| 13 | method name (`Method.name`, `MethodSig.name`) | owner (`obj.main()`) | none | allowed (tester pin) |
+| 14 | named constructor / factory (`Constructor.name`, `new G.main(...)`) | owner (the class) | none | allowed (same reason as 13) |
+| 15 | parameter of a method, interface method or constructor (`Param`) | owner (the method's prompt and `ensures`) | none | allowed (tester pin) |
+| 16 | named argument, object key (`NamedArg.name`, `Entry.name`) | none (a label) | none | allowed (tester pin) |
+| 17 | `package` name (`QualifiedName`, ID only) | package | grammar | syntax error, as for every keyword (`package state` fails the same way; not changed here) |
+| 18 | `new X(...) as "id"`, `import "path"` | strings | none | allowed (a string, tester pin for imports) |
+
+Not bindings, uses of a name (listed so the table is complete): `match` case label `main` (`unknown-name`: not an enum value, by row 2); `main = 1` and a bare `main` (`unknown-name`, by rows 4-9); `main(...)` call (`reserved-name`); `new main()`, `let x: main`, `bind I to main`, `raise main(...)`, `extends main` (ID-only positions: syntax error). There are no match-arm bindings, type aliases or ref aliases in the V0 grammar.
+
+Probed by hand with the built CLI (throwaway files, not committed): rows 9 (with a handler block), 8 (`parallel for` inside a `fn`), 12-15 in one file (`ok`), 17, and the uses above. The tester owns the acceptance tests for them.
+
+Spec: decision 64 now states the scope rule and names the `escalate` variable; the 3.4 note reads "The preferred way to write the entry point is `main`".

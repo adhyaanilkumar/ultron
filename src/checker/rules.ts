@@ -147,8 +147,18 @@ export class Checker {
     this.report(
       "reserved-name",
       propPos(n, prop, index),
-      `A ${what} may not be named 'main': 'main' is reserved for the entry point; pick another name.`,
+      `${/^[aeiou]/.test(what) ? "An" : "A"} ${what} may not be named 'main': 'main' is reserved for the entry point; pick another name.`,
     );
+  }
+
+  /**
+   * T41: the one way a program-scope name is bound (a parameter of the entry point or of a `fn`, `let`, a `for`
+   * variable, an `escalate (name)` error variable). The name is judged by the reserved-name rule, then defined.
+   * Program code never calls `Scope.define` for a name the user wrote; plan.md lists every binding position.
+   */
+  private bind(scope: Scope, n: Node, prop: string, what: string, ty: Ty): void {
+    this.reserved(n, prop, what);
+    scope.define(str(n, prop), ty);
   }
 
   /** T41: one entry point per file (`main(...)` or `program Name(...)`); a second one names both lines. */
@@ -193,10 +203,9 @@ export class Checker {
     }
   }
 
-  private params(owner: Node, entry = false): Node[] {
+  private params(owner: Node): Node[] {
     const ps = arr(owner, "params");
     this.duplicates(ps, (p) => [str(p, "name"), propPos(p, "name")], "parameter");
-    if (entry) for (const p of ps) this.reserved(p, "name", "parameter");
     for (const p of ps) this.checkTypeRef(obj(p, "type"));
     return ps;
   }
@@ -710,7 +719,7 @@ export class Checker {
 
   private checkProgram(p: Node): void {
     const scope = new Scope();
-    for (const prm of this.params(p, true)) scope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
+    for (const prm of this.params(p)) this.bind(scope, prm, "name", "parameter", this.tyOf(obj(prm, "type")));
     const binds = new Map<Node, Node>();
     for (const b of arr(p, "binds")) {
       const iface = this.resolveOrReport(ref(b, "iface"), "interface", "Interface");
@@ -735,7 +744,7 @@ export class Checker {
     for (const f of fnList) {
       const fnScope = new Scope(scope);
       this.reserved(f, "name", "function");
-      for (const prm of this.params(f, true)) fnScope.define(str(prm, "name"), this.tyOf(obj(prm, "type")));
+      for (const prm of this.params(f)) this.bind(fnScope, prm, "name", "parameter", this.tyOf(obj(prm, "type")));
       this.checkTypeRef(obj(f, "result"));
       this.block(obj(f, "body"), { scope: fnScope, fns, binds });
     }
@@ -755,11 +764,10 @@ export class Checker {
   private stmt(s: Node, ctx: Ctx): void {
     switch (s.$type) {
       case "Let": {
-        this.reserved(s, "name", "variable");
         const value = this.expr(obj(s, "value"), ctx);
         const declared = obj(s, "type");
         this.checkTypeRef(declared);
-        ctx.scope.define(str(s, "name"), declared ? this.tyOf(declared) : value);
+        this.bind(ctx.scope, s, "name", "variable", declared ? this.tyOf(declared) : value);
         return;
       }
       case "Assign": {
@@ -783,10 +791,9 @@ export class Checker {
         this.block(obj(s, "body"), ctx);
         return;
       case "For": {
-        this.reserved(s, "item", "loop variable");
         const coll = this.expr(obj(s, "coll"), ctx);
         const item = coll.k === "list" ? coll.of : UNKNOWN;
-        this.block(obj(s, "body"), ctx, (sc) => sc.define(str(s, "item"), item));
+        this.block(obj(s, "body"), ctx, (sc) => this.bind(sc, s, "item", "loop variable", item));
         return;
       }
       case "Match":
@@ -800,7 +807,8 @@ export class Checker {
         this.expr(obj(s, "target"), ctx);
         const escalation = this.names.get("Escalation");
         const errTy: Ty = escalation ? { k: "decl", decl: escalation } : UNKNOWN;
-        this.block(obj(s, "handler"), ctx, (sc) => sc.define(str(s, "err"), errTy));
+        // `block` runs the binder even when there is no handler block, so the error variable is always judged.
+        this.block(obj(s, "handler"), ctx, (sc) => this.bind(sc, s, "err", "error variable", errTy));
         return;
       }
       case "Raise":
