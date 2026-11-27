@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { loadProject } from "../../src/cli/project.js";
 import {
   billingProblem,
-  billingVarsSet,
+  billingVars,
   canStartSession,
   checkNodeVersion,
   LOGIN_TIMEOUT_MS,
@@ -110,21 +110,22 @@ describe("billing variables", () => {
   });
 
   it("names every set variable, in list order; blanks do not count; values never come back", () => {
-    const env = { CLAUDE_CODE_USE_VERTEX: "zz-v", ANTHROPIC_API_KEY: "zz-k", ANTHROPIC_AUTH_TOKEN: "  " };
-    const names = billingVarsSet(env, process.platform);
-    expect(names).toEqual(["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX"]);
-    expect(JSON.stringify(names)).not.toContain("zz-");
-    expect(billingVarsSet({}, process.platform)).toEqual([]);
+    // Round 2: a switch is a boolean (cli-billing.test.ts has every spelling); a credential is set when non-blank.
+    const env = { CLAUDE_CODE_USE_VERTEX: "true", ANTHROPIC_API_KEY: "zz-k", ANTHROPIC_AUTH_TOKEN: "  " };
+    const found = billingVars(env, process.platform, "sdk");
+    expect(found).toEqual({ set: ["ANTHROPIC_API_KEY", "CLAUDE_CODE_USE_VERTEX"], unclear: [] });
+    expect(JSON.stringify(found)).not.toContain("zz-");
+    expect(billingVars({}, process.platform, "sdk")).toEqual({ set: [], unclear: [] });
   });
 
   it("process.env counts too (the env the session guard reads)", () => {
     vi.stubEnv("CLAUDE_CODE_USE_BEDROCK", "1");
-    expect(billingVarsSet({}, process.platform)).toEqual(["CLAUDE_CODE_USE_BEDROCK"]);
+    expect(billingVars({}, process.platform, "sdk").set).toEqual(["CLAUDE_CODE_USE_BEDROCK"]);
   });
 
   it("win32 folds names to upper case; linux does not", () => {
-    expect(billingVarsSet({ anthropic_api_key: "zz" }, "win32")).toEqual(["ANTHROPIC_API_KEY"]);
-    expect(billingVarsSet({ anthropic_api_key: "zz" }, "linux")).toEqual([]);
+    expect(billingVars({ anthropic_api_key: "zz" }, "win32", "sdk").set).toEqual(["ANTHROPIC_API_KEY"]);
+    expect(billingVars({ anthropic_api_key: "zz" }, "linux", "sdk").set).toEqual([]);
   });
 
   it("one name: the T16 sentence, both shells, --allow-api-key, per call", () => {
