@@ -1,6 +1,6 @@
 // T33: the environment and the folder of a live run. Not a test file (never selected by `npm test`), so
 // tests/unit/t33-live-versions.test.ts checks it offline (liveTempRoot reads the disk: real paths). Used by run.live.ts only.
-import { lstatSync, realpathSync } from "node:fs";
+import { lstatSync, realpathSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { BILLING_VARS } from "../../src/session/plan-guard.js";
 
@@ -70,6 +70,38 @@ export function realPathOf(path: string): string | undefined {
 const PLAIN_WIN_PATH = /^[A-Za-z]:(?:[\\/](?:[^\\/:]*[^\\/:.])?)*$/;
 
 /**
+ * Windows only: a name that is a device in every folder (`CON`, `NUL`, `COM1`, ... alone or before a dot, as in
+ * `nul.txt`), in any letter case. Such an entry is never a folder, whatever the disk says about it.
+ */
+const WIN_DEVICE_NAME = /^(?:con|prn|aux|nul|conin\$|conout\$|com\d|lpt\d)(?:\..*)?$/i;
+
+/** True when a part of `path` is a Windows device name (false on other systems: the names are plain there). */
+function hasDeviceName(path: string): boolean {
+  if (process.platform !== "win32") return false;
+  return path.split(/[\\/]/).some((part) => WIN_DEVICE_NAME.test(part.trim()));
+}
+
+/**
+ * True when a folder can be made at `path` as far as the entries on the way tell: its nearest existing ancestor
+ * (the path itself when it is there) is a directory. A file, a device, a pipe or a socket anywhere on the way
+ * is a `false`, and so is a path with nothing there at all (a drive that does not exist). `statSync` follows
+ * links, so a link to a folder counts as the folder it names.
+ */
+function landsInFolder(path: string): boolean {
+  let head = resolve(path);
+  for (;;) {
+    try {
+      return statSync(head).isDirectory();
+    } catch {
+      // missing (or below a file): go up
+    }
+    const up = dirname(head);
+    if (up === head) return false;
+    head = up;
+  }
+}
+
+/**
  * The folder every live call runs in: `ULTRON_LIVE_DIR` when set (non-blank), else `<repo>/../.ultron-live`.
  * The rule (CLAUDE.md "Things Claude gets wrong": tools break on a path with spaces): the folder must be an
  * absolute path with no white space, outside the repo. Every check after "absolute" is made on REAL paths
@@ -79,6 +111,8 @@ const PLAIN_WIN_PATH = /^[A-Za-z]:(?:[\\/](?:[^\\/:]*[^\\/:.])?)*$/;
  * (PLAIN_WIN_PATH). There is no silent fallback: a folder that breaks the rule is
  * a refusal that says what to set, so the run never starts in a folder nobody chose. The problem text names the
  * rule and the variable, never the path (the report must not show the home folder).
+ * It must also be a place where a folder is or can be made: an existing directory, or a missing path whose
+ * nearest existing ancestor is a directory (no file or device anywhere on the way; no Windows device name).
  */
 export function liveTempRoot(
   repo: string,
@@ -97,6 +131,8 @@ export function liveTempRoot(
   if (dir === undefined || home === undefined) return refuse("cannot be checked (a link in its path does not resolve)");
   if (/\s/.test(dir)) return refuse("has a space in its real path (behind a link or a short name)");
   if (process.platform === "win32" && !PLAIN_WIN_PATH.test(dir)) return refuse("is not a plain local drive path");
+  if (hasDeviceName(text) || hasDeviceName(dir)) return refuse("has a device name in its path, not a folder");
+  if (!landsInFolder(dir)) return refuse("is not a folder (a file, or a path below something that is not a folder)");
   // Windows and macOS names are case-insensitive; the missing tail keeps the case it was written in.
   const fold = (p: string) => (process.platform === "win32" || process.platform === "darwin" ? p.toLowerCase() : p);
   const rel = relative(fold(home), fold(dir));

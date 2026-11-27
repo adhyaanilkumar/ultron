@@ -3,7 +3,7 @@
 // ran against, or when that recorded run failed. The installed `claude` program is not started offline (no process
 // in `npm test`); `npm run test:live` compares it. Round 2: the record merge, the parent-session variables and the
 // live folder rule (all pure, in tests/live/versions.ts and tests/live/env.ts).
-import { mkdirSync, realpathSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { mkdirSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
@@ -320,5 +320,52 @@ describe("T33 round 3: the live folder rule is checked on real paths", () => {
       expect(r.dir, bad).toBeUndefined();
       expect(r.problem, bad).toMatch(/^REFUSED/);
     }
+  });
+
+  it("round 4 [wrong type]: a file, a path below a file (any depth), a link to a file: refused, path not shown", () => {
+    const file = join(other, "zz-file.txt");
+    writeFileSync(file, "x", "utf8");
+    const bads: (string | undefined)[] = [file, join(file, "zz"), join(file, "a", "b", "zz")];
+    try {
+      const l = join(base, "to-file");
+      symlinkSync(file, l, "file");
+      made.push(l);
+      bads.push(l, join(l, "zz"));
+    } catch {
+      // no file link possible on this machine
+    }
+    for (const bad of bads) {
+      if (bad === undefined) continue;
+      const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: bad });
+      expect(r.dir, bad).toBeUndefined();
+      expect(r.problem, bad).toMatch(/^REFUSED/);
+      expect(r.problem, bad).toContain(LIVE_DIR_VAR);
+      expect(r.problem, bad).not.toContain("zz-file");
+      expect(r.problem, bad).not.toContain("zz-t33-unit");
+    }
+  });
+
+  it("round 4: an existing folder, a missing folder in it and a deeper missing one are still allowed", () => {
+    if (!plain) return;
+    const real = realpathSync.native(other);
+    for (const ok of [other, join(other, "zz-new"), join(other, "zz-new", "deeper")]) {
+      const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: ok });
+      expect(r.problem, ok).toBeUndefined();
+      expect(r.dir, ok).toBe(join(real, ok.slice(other.length)));
+    }
+  });
+
+  it("round 4 win32: a device name anywhere on the path (any case, with an extension) is refused", () => {
+    if (!win) return;
+    for (const name of ["NUL", "con", "Aux", "PRN", "COM1", "lpt9", "nul.txt", "CONOUT$"]) {
+      for (const bad of [join(other, name), join(other, name, "zz"), join(other, "zz-new", name)]) {
+        const r = liveTempRoot(repo, { [LIVE_DIR_VAR]: bad });
+        expect(r.dir, bad).toBeUndefined();
+        expect(r.problem, bad).toMatch(/^REFUSED/);
+        expect(r.problem, bad).toContain(LIVE_DIR_VAR);
+      }
+    }
+    // A name that only starts like a device is a plain folder name.
+    if (plain) expect(liveTempRoot(repo, { [LIVE_DIR_VAR]: join(other, "console") }).problem).toBeUndefined();
   });
 });
