@@ -651,6 +651,21 @@ const MERGED_T28: Record<string, (abs: string) => string[]> = {
   ),
 };
 
+// Wave 12 merge (OOP samples): files named *-refused.ult are rejected by design with the rules their header names (tester aligned the sweep).
+const isRefused = (rel: string) => rel.startsWith("examples/oop/") && rel.endsWith("-refused.ult");
+/** The rule ids a refused sample's leading `//` header names (`... rule <id>.`), in order, no repeats. */
+function headerRules(abs: string): string[] {
+  const head: string[] = [];
+  for (const l of readFileSync(abs, "utf8").split(/\r?\n/)) {
+    if (!l.startsWith("//")) break;
+    head.push(l);
+  }
+  return [...new Set([...head.join("\n").matchAll(/\brule ([a-z]+(?:-[a-z]+)+)\b/g)].map((m) => m[1] as string))];
+}
+/** Every `[rule-id]` that ends an output line. */
+const ruleIdsOf = (lines: string[]) =>
+  lines.map((l) => /\[([a-z]+(?:-[a-z]+)*)\]$/.exec(l)?.[1]).filter((c): c is string => c !== undefined);
+
 const tracked = spawnSync("git", ["-C", REPO, "ls-files", "*.ult"], { encoding: "utf8", windowsHide: true })
   .stdout.split(/\r?\n/)
   .filter((l) => l.endsWith(".ult"));
@@ -667,6 +682,9 @@ describe("T29 verify [over-refusal] every tracked .ult file checks as on v0-lang
     ]) {
       expect(tracked).toContain(f);
     }
+    // Wave 12 merge (OOP samples): files named *-refused.ult are rejected by design with the rules their header names (tester aligned the sweep).
+    expect(tracked.filter(isRefused)).toHaveLength(7);
+    expect(tracked.filter((r) => r.startsWith("examples/oop/") && !isRefused(r))).toHaveLength(11);
   });
 
   for (const rel of tracked) {
@@ -677,9 +695,26 @@ describe("T29 verify [over-refusal] every tracked .ult file checks as on v0-lang
         const abs = join(REPO, ...rel.split("/"));
         const syntax = /\/syntax-[^/]+\.ult$/.test(rel);
         const merged = MERGED_T28[rel];
+        // Wave 12 merge (OOP samples): files named *-refused.ult are rejected by design with the rules their header names (tester aligned the sweep).
+        const refused = isRefused(rel) ? headerRules(abs) : undefined;
         // Wave 10 merge (T28): the checker now runs, so this fixture exits 2 with its rule (owner-reviewed process: tester aligned the baseline).
-        const want = syntax || BASELINE_EXIT_2.has(rel) || merged ? 2 : 0;
+        const want = syntax || BASELINE_EXIT_2.has(rel) || merged || refused ? 2 : 0;
         expect(r.code, r.all).toBe(want);
+        if (refused) {
+          expect(refused.length, `${rel}: its header names no rule`).toBeGreaterThan(0);
+          expect(r.stdout, r.all).not.toMatch(/^ok: /m);
+          const errLines = linesOf(r.all).filter((l) => / error: /.test(l) && !/^\d+ error\(s\) in /.test(l));
+          for (const rule of refused) {
+            expect(
+              errLines.some((l) => l.startsWith(`${abs}:`) && l.endsWith(`[${rule}]`)),
+              `${rel}: no [${rule}] line for this file\n${r.all}`,
+            ).toBe(true);
+          }
+          // Exactly the header's rules: no other rule id, no repeat, and every error line names this file.
+          expect(ruleIdsOf(linesOf(r.all)).sort(), r.all).toEqual([...refused].sort());
+          for (const l of errLines) expect(l.startsWith(`${abs}:`), l).toBe(true);
+          expect(linesOf(r.all), r.all).toContain(`${refused.length} error(s) in ${abs}`);
+        }
         expect(dupLines(r.all), r.all).toHaveLength(BASELINE_DUPS[rel] ?? 0);
         expect(noTrace(r.all)).toEqual([]);
         if (want === 0) expect(r.stdout).toBe(`ok: ${abs}\n`);

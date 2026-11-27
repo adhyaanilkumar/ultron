@@ -618,6 +618,20 @@ const expectLine = (f: string) => /^\/\/ expect: ([a-z-]+)/.exec(readFileSync(f,
 // T29's bug (core loaded twice: 13 duplicate-* lines), not T28's: std/core.ult and its T03 stub.
 const T29 = new Set(["std/core.ult", "tests/fixtures/check/std/core.ult"]);
 
+// Wave 12 merge (OOP samples): files named *-refused.ult are rejected by design with the rules their header names (tester aligned the sweep).
+const isRefused = (rel: string) => rel.startsWith("examples/oop/") && rel.endsWith("-refused.ult");
+/** The rule ids a refused sample's leading `//` header names (`... rule <id>.`), in order, no repeats. */
+function headerRules(abs: string): string[] {
+  const head: string[] = [];
+  for (const l of readFileSync(abs, "utf8").split(/\r?\n/)) {
+    if (!l.startsWith("//")) break;
+    head.push(l);
+  }
+  return [...new Set([...head.join("\n").matchAll(/\brule ([a-z]+(?:-[a-z]+)+)\b/g)].map((m) => m[1] as string))];
+}
+/** Every `[rule-id]` that ends an output line. */
+const ruleIdsOf = (text: string) => [...text.matchAll(/\[([a-z]+(?:-[a-z]+)*)\]\r?$/gm)].map((m) => m[1] as string);
+
 const sweep = [
   ...ultFiles(join(REPO, "examples")),
   ...ultFiles(join(REPO, "std")),
@@ -632,17 +646,39 @@ describe("T28 verify [over-refusal] ultron check on every .ult file in examples/
     for (const ex of ["examples/hello.ult", "examples/reviewers.ult", "examples/sdlc/sdlc.ult", "std/sdlc.ult"]) {
       expect(rels).toContain(ex);
     }
+    // Wave 12 merge (OOP samples): files named *-refused.ult are rejected by design with the rules their header names (tester aligned the sweep).
+    expect(rels.filter(isRefused)).toHaveLength(7);
+    expect(rels.filter((r) => r.startsWith("examples/oop/") && !isRefused(r))).toHaveLength(11);
   });
 
   for (const f of sweep) {
     const code = expectLine(f.abs);
     const syntax = f.rel.startsWith("tests/fixtures/bad/syntax-");
-    const valid = !code && !syntax;
+    // Wave 12 merge (OOP samples): files named *-refused.ult are rejected by design with the rules their header names (tester aligned the sweep).
+    const refused = isRefused(f.rel) ? headerRules(f.abs) : undefined;
+    const valid = !code && !syntax && !refused;
     it(
-      `[over-refusal] ${f.rel}: ${valid ? "ok, exit 0" : syntax ? "syntax error, exit 2" : `exit 2 with [${code}]`}`,
+      `[over-refusal] ${f.rel}: ${valid ? "ok, exit 0" : syntax ? "syntax error, exit 2" : `exit 2 with [${refused ? refused.join("] [") : code}]`}`,
       async () => {
         const proj = project();
         const r = await runCli(["check", f.abs], { cwd: REPO, env: proj.env(), timeoutMs: 60_000 });
+        if (refused) {
+          expect(refused.length, `${f.rel}: its header names no rule`).toBeGreaterThan(0);
+          expectExit(r, 2);
+          expect(r.stdout, show(r)).not.toMatch(/^ok: /m);
+          const errLines = r.stderr.split(/\r?\n/).filter((l) => / error: /.test(l));
+          for (const rule of refused) {
+            expect(
+              errLines.some((l) => l.startsWith(`${f.abs}:`) && l.endsWith(`[${rule}]`)),
+              `${f.rel}: no [${rule}] line for this file\n${show(r)}`,
+            ).toBe(true);
+          }
+          // Exactly the header's rules: no other rule id, no repeat, and every error line names this file.
+          expect(ruleIdsOf(r.stdout + r.stderr).sort(), show(r)).toEqual([...refused].sort());
+          for (const l of errLines) expect(l.startsWith(`${f.abs}:`), l).toBe(true);
+          expect(r.stderr, show(r)).toContain(`${refused.length} error(s) in ${f.abs}`);
+          return;
+        }
         if (valid) {
           expectOk(r, f.abs);
           return;
