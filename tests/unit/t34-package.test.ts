@@ -126,13 +126,14 @@ describe("T34 unit: loadFacts reports a missing or unreadable facts file clearly
 
   it("a missing file: one message naming the path and reference/facts.yaml, not Node's raw ENOENT text", () => {
     const missing = join(tmp, "nope", "facts.yaml");
-    expect(() => loadFacts(missing)).toThrow(`the facts file ${missing} is missing`);
-    expect(() => loadFacts(missing)).toThrow(/reference\/facts\.yaml/);
-    expect(() => loadFacts(missing)).not.toThrow(/ENOENT|no such file/);
+    // The errno code stays, before the path (T31 verify3 pins `ENOENT ... reference/facts.yaml`).
+    expect(() => loadFacts(missing)).toThrow(`the facts file is missing (ENOENT): ${missing}`);
+    expect(() => loadFacts(missing)).toThrow(/reference\/facts\.yaml in its package/);
+    expect(() => loadFacts(missing)).not.toThrow(/no such file or directory/);
   });
 
   it("a folder in its place: `cannot be read`, naming the path", () => {
-    expect(() => loadFacts(tmp)).toThrow(`the facts file ${tmp} cannot be read`);
+    expect(() => loadFacts(tmp)).toThrow(`the facts file cannot be read (EISDIR): ${tmp}`);
   });
 });
 
@@ -162,9 +163,9 @@ describe("T34 unit: the facts file in a copy of the package", () => {
     expect(r.code, r.all).toBe(1);
     const errors = r.stderr.split(/\r?\n/).filter((l) => l !== "");
     expect(errors).toHaveLength(1);
-    expect(errors[0]).toContain(`the facts file ${join(sb.root, "reference", "facts.yaml")} is missing`);
+    expect(errors[0]).toContain(`the facts file is missing (ENOENT): ${join(sb.root, "reference", "facts.yaml")}`);
     expect(r.all).not.toMatch(STACK);
-    expect(r.all).not.toMatch(/ENOENT/);
+    expect(r.all).not.toMatch(/no such file or directory/);
   }, 90_000);
 
   it("with reference/facts.yaml copied in: DEFAULT_FACTS_PATH is the copy's own file and the same run exits 0", async () => {
