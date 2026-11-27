@@ -107,3 +107,50 @@ Decisions (the spec is silent; the reader of the log decides):
 
 ## MCPs used (round 2)
 None.
+
+# Round 3 (developer: Fable 5.2, effort high, 2026-11-27)
+
+## Attempt history
+- **Round 1 (Opus 5.5, d76a532):** the `StructuredOutput` allowance and the deny log line, cleaned by a private five-character list at one call site. Failed verify (200e559): the list was not the set a line splitter or a terminal acts on.
+- **Round 2 (Fable 5.2, 90cb363):** one definition of bad characters (`classify()` in `scripts/lint-chars.mjs`) and cleaning at the sinks through `src/chars.ts`. Passed verify (ba3387b). To reach the one definition, `src/chars.ts` imported `../scripts/lint-chars.mjs`: the runtime depended on a lint script.
+- **The regression:** the built `dist/chars.js` imports `../scripts/lint-chars.mjs`, a file outside `dist/`. A copy of the package with `dist/`, `std/`, `package.json` and `node_modules` but no `scripts/` dies at startup with `ERR_MODULE_NOT_FOUND`. The T29 acceptance sandbox is exactly such a copy; on the merged tree 63 T29 tests fail (48 in `core-twice.test.ts`, 15 in `verify.test.ts`).
+- **Why it slipped:** (1) the round 2 allowed test sets (developer and verifier) left out T28 and T29, the only groups that run the built CLI from a copy; (2) the round 2 plan listed the dependency under Risks ("the runtime now needs `scripts/` next to `dist/`") as if it were acceptable; (3) the verifier saw "without `scripts/` the bin fails to load", judged it not a bug, and pinned the import in `tests/acceptance/T31/verify2.test.ts` (its last assertion: `dist/chars.js` contains `../scripts/lint-chars.mjs`).
+- **What round 3 does differently:** it turns the dependency round. The definition moves into the runtime source; the lint script imports it from there. And the rule "the built `dist/` is self-contained" becomes a test of its own, so it no longer depends on which acceptance groups a run happens to include.
+
+## The model
+The built `dist/` is self-contained: its modules import only files inside `dist/`, Node built-ins, and packages in `node_modules`. Data files read at run time by path are a short, pinned list (`std/` as before). Tooling (`scripts/`, tests) may depend on the runtime source; the runtime never depends on tooling.
+
+- **Where the one definition lives:** `src/char-class.js`, a plain ES module (JSDoc types, `// @ts-check`): the `INVISIBLE` and `BIDI` sets and `classify(cp)`, moved as they are from `scripts/lint-chars.mjs`. Plain JS, because `node scripts/lint-chars.mjs` must run on a fresh checkout with no build, and Node 20 cannot import a `.ts` file.
+- **Who imports whom:** `src/chars.ts` imports `./char-class.js`. `scripts/lint-chars.mjs` imports `../src/char-class.js` and re-exports `classify` (its exports stay as they are: `scanText`, `scanFiles`, `classify`, ...). `scripts/lint-chars.d.mts` re-exports the type and the function from the same file. No list of code points is left in `scripts/`.
+- **Build and lint order:** `tsconfig.json` gets `allowJs: true`; `tsc` then emits `dist/char-class.js` (and its `.d.ts`) from the import in `chars.ts`. No copy step, no new build script, and `npm run build` stays `langium generate && tsc`. `npm run lint` needs no build: Biome checks the `.js` file, `tsc -p tsconfig.check.json` reads its JSDoc types, and `lint-chars.mjs` imports it from `src/`.
+- **Nothing else changes:** `badChar`, `logLine`, `safeJson`, `MAX_LOG_LINE`, every sink, the `StructuredOutput` allowance and the T30 conversion are untouched; `classify` is the same function body.
+
+## Files
+| File | Change |
+|---|---|
+| `src/char-class.js` (new) | the one definition: `INVISIBLE`, `BIDI`, `classify`, the `CharClass` typedef |
+| `src/chars.ts` | imports `./char-class.js`; header comment says where the definition lives and the direction |
+| `scripts/lint-chars.mjs` | imports `classify` from `../src/char-class.js` and re-exports it; its two sets and its `classify` body are deleted |
+| `scripts/lint-chars.d.mts` | `classify` and `CharClass` re-exported from `../src/char-class.js` |
+| `tsconfig.json` | `allowJs: true` |
+| `tests/unit/dist-self-contained.test.ts` (new) | the guard: import graph of `src/` and of the built `dist/`, the pinned list of files that read a path outside `dist/`, the run from a copy without `scripts/`, `src/` and `tests/` (the T29 sandbox helper, imported, not edited), lint-versus-runtime parity for every code point |
+| `tests/unit/chars.test.ts` | "no file in `src/` keeps its own list" now names the one definition file as the only place, and adds `scripts/` |
+
+## Order
+1. Commit this section.
+2. Confirm the regression is red here (`npx vitest run --project process --project default tests/acceptance/T29`), record the result line below; add the failing guard tests; commit.
+3. The fix; commit (with this plan, if the code departs from it).
+
+## Risks
+- `tests/acceptance/T31/verify2.test.ts` (the tester's, never edited here) ends with `expect(readFileSync("dist/chars.js")).toContain("../scripts/lint-chars.mjs")`: it pins the regression. A real fix turns that one assertion red. It is not kept green with a comment that happens to hold the string; it is reported to the tester, who owns the file.
+- `allowJs` makes `tsc` follow imports of `.js` files that have no declaration file. Today the only one is `src/char-class.js`. `tsconfig.check.json` inherits it: test imports of `scripts/lint-chars.mjs` still resolve to `lint-chars.d.mts` (a declaration wins over the `.mjs`).
+- T24 build copies copy the whole tree, so they get `src/char-class.js`; a copy made by file extension would miss it.
+- `scripts/lint-chars.mjs` no longer runs when copied alone out of the repo (it needs `../src/char-class.js`). No test or script does that (checked by search).
+- A stale `dist/` (built before the fix) keeps the old import: the guard reads the built files, and T29's `assertBuilt` refuses a `dist/` older than `src/*.ts` (it does not look at `.js` sources).
+- Found, not changed here (reported): `src/facts.ts` reads `<dist>/../reference/facts.yaml` by default (`loadFacts()` in `cli/run.ts` and `session/manager.ts`), and `langium` is imported by the runtime but listed under `devDependencies`. The guard pins the first as a known path read; the second is reported.
+
+## Proof
+`npm run build`, `npm run lint`, and `npx vitest run --project process --project default tests/acceptance/T31 tests/acceptance/T30 tests/acceptance/T29 tests/acceptance/T28 tests/acceptance/T26 tests/acceptance/T24 tests/acceptance/T16 tests/acceptance/T12 tests/acceptance/T14 tests/acceptance/T17 tests/unit`. No `npm test`, no stress run, no live call. A separate tester verifies.
+
+## MCPs used (round 3)
+None.
