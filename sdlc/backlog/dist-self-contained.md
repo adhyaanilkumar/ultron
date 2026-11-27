@@ -14,3 +14,7 @@ Decide what a shipped ultron contains (`dist`, `std`, `reference`, `package.json
 ## Open questions
 1. Is ultron meant to be installed as a package at all in V0, or only run from a checkout?
 2. Should `reference/facts.yaml` move into `std/` or be compiled into `dist`?
+
+## Added 2026-11-27 (T34 tester)
+3. **`import "std/sdlc.ult"` does not work for an installed user.** Decision 49 resolves `import "std/..."` inside the user's project, so an installed package's own `std/` is not found; only `std/core.ult` (the implicit prelude) is. The T34 install test copies `std/sdlc.ult` into the project to run an SDLC example. Decide whether `std/` imports should resolve to the installed package.
+4. **`reference/facts.yaml` holds the owner's Jira site name** and would be published; see the pre-publish scan in task T37.
