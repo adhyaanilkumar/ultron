@@ -157,10 +157,8 @@ describe("T31 r3 the import graph stays inside its own tree", () => {
       }
     }
     expect([...unknown].sort(), "imported by dist/ but in no dependency list").toEqual([]);
-    // Known gap, older than T31 and reported in sdlc/v0/tasks/T31/plan.md (round 3): the parser needs langium at
-    // run time, yet package.json lists it under devDependencies. Pinned so the gap cannot grow unseen; when
-    // langium moves to dependencies this list becomes [].
-    expect([...devOnly].sort(), "imported by dist/ but only a devDependency").toEqual(["langium"]);
+    // T34 closed the gap T31 round 3 pinned here: langium (the parser runtime) is now a dependency.
+    expect([...devOnly].sort(), "imported by dist/ but only a devDependency").toEqual([]);
   });
 
   it("the source files that find a path from their own location are a pinned list (std/ and the facts file)", () => {
