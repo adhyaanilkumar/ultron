@@ -258,8 +258,8 @@ describe("cliOutputSchema: R3 root and $defs", () => {
     expect(Object.keys(defs)).toEqual(["A", "B", "C"]);
     expect(defs.C).toEqual({ type: "number" });
     expect((s.properties as Record<string, JsonSchema>).a).toEqual({ type: "array", items: { $ref: "#/$defs/B" } });
-    expect(JSON.stringify(s.properties)).not.toContain("$defs");
-    expect(JSON.stringify(defs)).not.toContain("$defs");
+    expect(JSON.stringify(s.properties)).not.toContain('"$defs":');
+    expect(JSON.stringify(defs)).not.toContain('"$defs":');
   });
 });
 

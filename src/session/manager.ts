@@ -8,6 +8,7 @@ import type { ClassIR, ConstructorIR, JsonSchema, MethodIR } from "../compiler/i
 import { type Facts, loadFacts } from "../facts.js";
 import { type Guard, type JournalEntry, MAX_DENIALS, type WriteClaims } from "../guard/index.js";
 import { classHash } from "../runtime/classhash.js";
+import { cliWrapperKey, unwrapOutput } from "./cli-schema.js";
 import { checkDocRef, checkEnsures, renderPrompt, type Schemas, Validator } from "./contracts.js";
 import { kindOfSubtype, SessionError } from "./errors.js";
 import { buildOptions, hasCommands } from "./options.js";
@@ -205,8 +206,14 @@ export class SessionManager implements SessionRunner {
     const denials = new Set<string>();
     let sessionId = p.resume;
     let prompt = p.prompt;
+    // T30: a non-object result was sent wrapped in one property; the program and the contract see the raw value.
+    const wrapper = p.method ? cliWrapperKey(p.method.output) : undefined;
     for (let n = 1; ; n++) {
-      const r = await this.request(c, p, prompt, sessionId, denials);
+      const answered = await this.request(c, p, prompt, sessionId, denials);
+      const r =
+        wrapper !== undefined && answered.structured !== undefined
+          ? { ...answered, structured: unwrapOutput(answered.structured, wrapper) }
+          : answered;
       sessionId = r.sessionId;
       const problems = this.contractProblems(c, p, r);
       if (problems.length === 0) return r;

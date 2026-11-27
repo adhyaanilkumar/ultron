@@ -12,6 +12,7 @@ import {
   type JournalEntry,
   type WriteClaims,
 } from "../guard/index.js";
+import { cliOutputSchema } from "./cli-schema.js";
 import { type Schemas, stateFiles } from "./contracts.js";
 import { ULTRON_RUN_TOOL } from "./ultron-mcp.js";
 
@@ -78,7 +79,7 @@ export interface BuildOptionsInput {
   workspaceRoot: string;
   facts: Facts;
   schemas: Schemas;
-  /** Method output schema; undefined for constructors (no outputFormat). */
+  /** Compiled method output schema (sent as its CLI view); undefined for constructors (no outputFormat). */
   output?: JsonSchema;
   resume?: string;
   abortController: AbortController;
@@ -197,7 +198,9 @@ export function buildOptions(x: BuildOptionsInput): Record<string, unknown> {
   if (model !== undefined) options.model = model;
   if (ir.maxTurns !== undefined) options.maxTurns = ir.maxTurns;
   if (ir.budget !== undefined) options.maxBudgetUsd = ir.budget;
-  if (x.output) options.outputFormat = { type: "json_schema", schema: x.output };
+  // T30: the CLI gets a fresh CLI view of the compiled schema (draft-07 strict, object root); the compiled one
+  // stays the contract the manager validates against.
+  if (x.output) options.outputFormat = { type: "json_schema", schema: cliOutputSchema(x.output) };
   if (x.ultronServer) options.mcpServers = { ultron: x.ultronServer };
   if (x.resume !== undefined) options.resume = x.resume;
   return options;
