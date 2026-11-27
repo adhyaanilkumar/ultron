@@ -1,0 +1,7 @@
+{
+  "sdk": "0.3.331",
+  "cli": "2.1.332",
+  "bundledCli": "2.1.331",
+  "recorded": "2026-11-27",
+  "note": "measured by the T33 tester; rewritten by npm run test:live"
+}
