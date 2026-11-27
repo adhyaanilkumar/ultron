@@ -56,7 +56,8 @@ const BUILD_MJS = [
   '  console.error("BUILD-FAILED-LINE");',
   "  process.exit(3);",
   "}",
-  'writeFileSync("dist/index.js", `export const mark = ${JSON.stringify(readFileSync("src/mark.txt", "utf8"))};\\n`);',
+  'const mark = JSON.stringify(readFileSync("src/mark.txt", "utf8"));',
+  'writeFileSync("dist/index.js", "export const mark = " + mark + ";\\n");',
   'writeFileSync("dist/cli/bin.js", "#!/usr/bin/env node\\n");',
   "",
 ].join("\n");
@@ -329,7 +330,7 @@ describe("T34 r2 unit: untracked files inside the shipped folders never ship, wi
     fx = fixture("junk");
     expect(fx.run("prepack", "npm", "run", "build").code).toBe(0);
     for (const files of Object.values(CLASSES)) for (const [rel, data] of files) put(fx.root, rel, data);
-    packed = packedByNpm(fx.root);
+    packed = packedByNpm(fx.root, env);
   }, T);
 
   for (const [name, files] of Object.entries(CLASSES)) {
@@ -355,7 +356,7 @@ describe("T34 r2 unit: untracked files inside the shipped folders never ship, wi
     expect(c.stdout).toBe("");
     const p = fx.run("prepack", "npm", "run", "build");
     expect(p.code, p.stderr).toBe(0);
-    expect([...packedByNpm(fx.root)].sort()).toEqual(EXPECTED);
+    expect([...packedByNpm(fx.root, env)].sort()).toEqual(EXPECTED);
   });
 });
 
@@ -550,44 +551,52 @@ describe("T34 r2 unit: prepack keeps stdout clean, ships a fresh dist/ and never
 // ================================================================== without git
 
 describe("T34 r2 unit: a copy that is not a git work tree packs by the committed list", () => {
-  it("no git: trackedFiles says so; `check` and `prepack` pass, say so on stderr, and planted junk does not ship", () => {
-    const fx = fixture("nogit", { gitRepo: false });
-    const t = trackedFiles(fx.root);
-    expect(t.git).toBe(false);
-    put(fx.root, "examples/scratch.ult");
-    put(fx.root, "std/desktop.ini");
-    const p = fx.run("prepack", "npm", "run", "build");
-    expect(p.code, p.stderr).toBe(0);
-    expect(p.stdout).toBe("");
-    expect(p.stderr).toMatch(/^prepack: .*git/m);
-    expect([...packedByNpm(fx.root)].sort()).toEqual(EXPECTED);
-    const c = fx.run("check");
-    expect(c.code, c.stderr).toBe(0);
-    // The pack-list check still runs without git.
-    put(fx.root, "README.old.md");
-    const bad = fx.run("check");
-    expect(bad.code).toBe(1);
-    expect(bad.stderr).toContain("README.old.md");
-    // `write` needs git: it refuses instead of emptying the list.
-    const text = readFileSync(join(fx.root, "package.json"), "utf8");
-    const w = fx.run("write");
-    expect(w.code).toBe(1);
-    expect(readFileSync(join(fx.root, "package.json"), "utf8")).toBe(text);
-  }, T);
+  it(
+    "no git: trackedFiles says so; `check` and `prepack` pass, say so on stderr, and planted junk does not ship",
+    () => {
+      const fx = fixture("nogit", { gitRepo: false });
+      const t = trackedFiles(fx.root);
+      expect(t.git).toBe(false);
+      put(fx.root, "examples/scratch.ult");
+      put(fx.root, "std/desktop.ini");
+      const p = fx.run("prepack", "npm", "run", "build");
+      expect(p.code, p.stderr).toBe(0);
+      expect(p.stdout).toBe("");
+      expect(p.stderr).toMatch(/^prepack: .*git/m);
+      expect([...packedByNpm(fx.root, env)].sort()).toEqual(EXPECTED);
+      const c = fx.run("check");
+      expect(c.code, c.stderr).toBe(0);
+      // The pack-list check still runs without git.
+      put(fx.root, "README.old.md");
+      const bad = fx.run("check");
+      expect(bad.code).toBe(1);
+      expect(bad.stderr).toContain("README.old.md");
+      // `write` needs git: it refuses instead of emptying the list.
+      const text = readFileSync(join(fx.root, "package.json"), "utf8");
+      const w = fx.run("write");
+      expect(w.code).toBe(1);
+      expect(readFileSync(join(fx.root, "package.json"), "utf8")).toBe(text);
+    },
+    T,
+  );
 
-  it("a package folder inside another repo (a build copy) does not take that repo's index for its own", () => {
-    const outer = join(work, "outer");
-    mkdirSync(outer, { recursive: true });
-    git(outer, "init", "-q");
-    const fx = fixture("outer/pkg", { gitRepo: false });
-    put(fx.root, "examples/scratch.ult");
-    git(outer, "add", "-A");
-    const t = trackedFiles(fx.root);
-    expect(t.git).toBe(false);
-    const c = fx.run("check");
-    expect(c.code, c.stderr).toBe(0);
-    expect(packedByNpm(fx.root)).not.toContain("examples/scratch.ult");
-  }, T);
+  it(
+    "a package folder inside another repo (a build copy) does not take that repo's index for its own",
+    () => {
+      const outer = join(work, "outer");
+      mkdirSync(outer, { recursive: true });
+      git(outer, "init", "-q");
+      const fx = fixture("outer/pkg", { gitRepo: false });
+      put(fx.root, "examples/scratch.ult");
+      git(outer, "add", "-A");
+      const t = trackedFiles(fx.root);
+      expect(t.git).toBe(false);
+      const c = fx.run("check");
+      expect(c.code, c.stderr).toBe(0);
+      expect(packedByNpm(fx.root, env)).not.toContain("examples/scratch.ult");
+    },
+    T,
+  );
 });
 
 // ================================================================== the real package
@@ -639,15 +648,19 @@ describe("T34 r2 unit: the real package.json", () => {
     expect(imports.filter((s) => !s?.startsWith("node:"))).toEqual([]);
   });
 
-  it("`pack:check` passes in the checkout and prints nothing on stdout", () => {
-    const r = spawnSync(process.execPath, [SCRIPT, "check"], {
-      cwd: REPO,
-      env,
-      encoding: "utf8",
-      windowsHide: true,
-      timeout: T,
-    });
-    expect(r.status, r.stderr).toBe(0);
-    expect(r.stdout).toBe("");
-  }, T);
+  it(
+    "`pack:check` passes in the checkout and prints nothing on stdout",
+    () => {
+      const r = spawnSync(process.execPath, [SCRIPT, "check"], {
+        cwd: REPO,
+        env,
+        encoding: "utf8",
+        windowsHide: true,
+        timeout: T,
+      });
+      expect(r.status, r.stderr).toBe(0);
+      expect(r.stdout).toBe("");
+    },
+    T,
+  );
 });

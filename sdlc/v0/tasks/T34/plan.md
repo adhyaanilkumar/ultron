@@ -99,7 +99,7 @@ Also found by the verify: the prepack build log lands on stdout before the JSON 
 | Command | npm script | Does |
 |---|---|---|
 | `write` | `npm run pack:files` | Rewrites `files` in `package.json` from `git ls-files`: `dist`, `./README.md`, a tracked root license file if one exists, then every tracked file under `std/`, `reference/`, `examples/` (sorted). Only the `files` array text changes |
-| `check` | `npm run pack:check` | (1) `files` equals that generated list; (2) what `npm pack --dry-run --json --ignore-scripts` lists equals the expected set. No build |
+| `check` | `npm run pack:check` | (1) `files` equals that generated list; (2) what `npm pack --dry-run --json --ignore-scripts` lists outside `dist/` equals the expected set. No build, so `dist/` is not judged (it may be stale or absent) |
 | `prepack npm run build` | `prepack` | (1) the list check; (2) a fresh build with the old `dist` kept aside; (3) the pack-list check against the fresh `dist` |
 
 Why both layers:
@@ -122,10 +122,12 @@ Candidate (c), a staging folder, was not chosen: `npm pack` in the repo root wou
 - **A failed build does not cost `dist`.** The old `dist` is renamed to `.dist-prepack-backup` (gitignored), `npm run build` runs, and on failure the partial `dist` is removed and the backup renamed back; on success the backup is deleted. A backup found at start means an earlier pack was killed mid-build: it is restored first. If `dist` cannot be moved aside (in use on Windows) the pack stops before anything is deleted. Chosen over "build into a temp folder and swap" because the build command stays exactly `npm run build` (one definition of the build, no `--outDir` override that depends on the script's shape).
 - The command after `prepack` must be `npm run <script>`; it is run through the npm that started the pack. `package.json` keeps the words `npm run build` in `prepack`, which T34's acceptance test reads.
 - **`engines.npm: ">=9"`.** The pack list is measured on npm 10 and the acceptance tests run on the npm of Node 20+ (9.6 or newer). npm 7 and 8 compute the pack list differently (they ignore `!` in `files`; not tested here). The pin is advisory for a consumer (npm warns), and the pack-list check is the hard gate for whoever packs. `package-lock.json` gets the same line.
-- A tracked name with a glob character (`* ? [ ] { } \`, or `+(`, `@(`, `!(`) is refused by `write` and `check` with its name: npm reads `files` entries as patterns. A tracked symlink or submodule inside a shipped folder is refused too.
+- A tracked name with a glob character (`* ? [ ] { } \`, or `+(`, `@(`, `!(`) is refused by `write` and `check` with its name: npm reads `files` entries as patterns. A tracked symlink or submodule inside a shipped folder is refused too (read from the index modes of `git ls-files --stage`, so it also works where a link is checked out as a plain file).
+- The script imports only Node built-ins and finds its package from its own location, so a copy of the package runs it unchanged (the unit tests copy it into temp packages). The two lists are compared in Unicode normal form C.
+- In a tree without git, `write` refuses (it would empty the list); `check` and `prepack` also refuse a committed list that holds a pattern, a `!` entry, a folder other than `dist`, or a path outside the three folders.
 
 ### The README's offline SDLC command
-The command is unchanged (the fixtures name `examples/sdlc/toy-repo`; changing where it writes would change what the fixtures test). The paragraph after it now says: which four files it writes, to run it in a copy (copy `examples/` and `std/` into an empty folder and run the same command there), how to remove the files from a checkout (`git clean -fd examples/sdlc/toy-repo`), and that a package is not affected either way because a pack ships tracked files only. The Developing table gets the `npm pack` and `npm run pack:files` rows.
+The command is unchanged (the fixtures name `examples/sdlc/toy-repo`; changing where it writes would change what the fixtures test). The paragraph after it now says: which four files it writes, to run it in a copy (copy `examples/` and `std/` into an empty folder and run the same command there), how to remove the files from a checkout (`git clean -fd examples/sdlc/toy-repo`), and that a package is not affected either way because a pack ships tracked files only. The Developing table gets the `npm pack`, `npm run pack:files` and `npm run pack:check` rows.
 
 ## Removed from round 1
 The ten `!` entries (a deny list is not the mechanism any more, and npm 7/8 ignore it), the `clean` script (the script moves `dist` aside itself), the folder entries `std`, `reference`, `examples`.
@@ -165,7 +167,7 @@ None.
 
 ## Risks (for the verifier)
 - **`--ignore-scripts`** skips `prepack`: the `files` list still holds for tracked content, but `dist` ships as it is on disk and a root `README.old.md` or untracked `LICENSE*` would ship.
-- **npm 7 and 8**: not measured. Path entries are plain names, so no negation is needed, but the pack-list check is the only proof on such an npm.
+- **npm 7 and 8**: not measured (running another npm through `npx` was not permitted in this session). Path entries are plain names, so no negation is needed, but the pack-list check is the only proof on such an npm, and whether they read `./README.md` as the root file is unknown.
 - **Case-insensitive matching**: npm matches `files` entries without regard to case, so on a case-sensitive file system an untracked `examples/HELLO.ult` next to the tracked `examples/hello.ult` would ship under `--ignore-scripts`; with scripts the pack-list check refuses it. Not measurable on Windows.
 - **Symlinks**: an untracked link is not listed, so it does not ship; npm does not follow links. A tracked link is refused by name.
 - **Windows long paths and locked files**: moving `dist` aside is one rename of a folder; if a file in it is open the pack stops with `dist` untouched. A path over 260 characters inside `dist` would fail the build or the rename the same way as today.
