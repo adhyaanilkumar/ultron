@@ -11,7 +11,7 @@ import { loadFacts } from "../../src/facts.js";
 import { type QueryFn, SdkDriver, SessionError, SessionManager } from "../../src/session/index.js";
 import { CONTEXT_PLUGIN_DIR } from "../../src/session/personal-context.js";
 import { personalFound } from "../acceptance/T40/helpers.js";
-import { readRecorded, versionWarnings as warnings } from "./versions.js";
+import { labelOf, mergeVersions, readRecorded, type Versions, versionWarnings as warnings } from "./versions.js";
 
 export { readRecorded, VERSIONS_FILE, type Versions } from "./versions.js";
 export const versionWarnings = warnings;
@@ -342,26 +342,44 @@ export async function runLive(deps: LiveDeps, opts: { maxCalls?: unknown } = {})
     bad.length === 0 ? "both CLIs accept std/plugins/ultron-context" : `refused: ${bad.join("; ")}`,
   );
 
-  // versions.json, after every run that was not refused.
+  const checks = CHECK_IDS.map((id) => ({ id, ok: results.get(id)?.ok === true }));
+  const passed = checks.filter((c) => c.ok).length;
+
+  // versions.json, after every run that was not refused (a failed run too: it says `result: "failed"`, and the
+  // offline check warns on that). A version this run could not read never replaces a recorded one.
   const previous = readRecorded(deps.versionsFile);
+  const merged = mergeVersions(previous, now);
+  const versionNotes = merged.unread.map((f) => {
+    const kept = merged.record[f];
+    const tail = kept === undefined ? "nothing is recorded for it" : `versions.json keeps ${kept}`;
+    return `the ${labelOf(f)} version could not be read; ${tail}`;
+  });
+  // Compare only what this run read: an unread field stands as recorded (it gets the note above, not a "changed").
+  const compared: Versions = { ...now, ...merged.record };
   let recordNote: string | undefined;
   try {
     mkdirSync(join(deps.versionsFile, ".."), { recursive: true });
+    const record = {
+      ...merged.record,
+      recorded: new Date().toISOString().slice(0, 10),
+      result: passed === checks.length ? "passed" : "failed",
+      ...(merged.unread.length > 0 ? { unread: merged.unread } : {}),
+    };
     writeFileSync(
       deps.versionsFile,
-      `${JSON.stringify({ ...now, recorded: new Date().toISOString().slice(0, 10) }, null, 2)}\n`,
+      `${JSON.stringify(record, null, 2)}
+`,
       "utf8",
     );
   } catch {
     recordNote = "versions.json could not be written";
   }
 
-  const checks = CHECK_IDS.map((id) => ({ id, ok: results.get(id)?.ok === true }));
-  const passed = checks.filter((c) => c.ok).length;
   const lines = [
     "ultron live smoke test (T33)",
     `versions: installed CLI ${installed}, bundled CLI ${bundled}, SDK ${deps.sdkVersion}`,
-    ...(previous === undefined ? [] : versionWarnings(previous, now).slice(0, 3)),
+    ...versionNotes,
+    ...(previous === undefined ? [] : versionWarnings(previous, compared).slice(0, 3)),
     ...(recordNote ? [recordNote] : []),
     `calls: ${meter.used} of ${MAX_LIVE_CALLS}${cap < MAX_LIVE_CALLS ? ` (this run capped at ${cap})` : ""}`,
     ...CHECK_IDS.map((id) => {

@@ -1,33 +1,20 @@
 // T33: the `npm run test:live` entry (vitest project `live`, never selected by `npm test`). Builds the real deps
 // (the SDK's query(), the installed `claude`, the SDK's bundled CLI, the CLI's transcript folder), runs runLive
 // once, prints its one-screen report and fails when its exit code is not 0. The opt-in (ULTRON_LIVE=1) and the
-// billing-variable refusal are runLive's own, so a refused run makes no call and starts no program.
+// billing-variable refusal are runLive's own, so a refused run makes no call and starts no program. The folder
+// rule and the parent-session variables are in env.ts (pure, tested offline).
 import { type SpawnOptions, spawn } from "node:child_process";
 import { mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { expect, it } from "vitest";
 import { cmdLine, killTree, resolveExecutable } from "../../src/runtime/exec.js";
-import { BILLING_VARS } from "../../src/session/plan-guard.js";
+import { dropParentSessionVars, liveTempRoot } from "./env.js";
 import { type ExecResult, type LiveDeps, runLive, VERSIONS_FILE } from "./smoke.js";
 import { REPO, sdkDir, sdkVersions } from "./versions.js";
 
-/** Every call's folder: outside the repo and free of spaces (the user folder has some). */
-const TEMP_ROOT = join(REPO, "..", ".ultron-live");
 const EXEC_TIMEOUT_MS = 60_000;
 const MAX_OUTPUT = 256 * 1024;
-
-/**
- * The CLI refuses to start inside another Claude Code session's markers; the tester's probe removed the parent
- * CLAUDE_CODE_* variables too. Billing variables are never removed here: runLive refuses on them first.
- */
-function dropParentSessionVars(): void {
-  const keep = new Set(BILLING_VARS.map((n) => n.toUpperCase()));
-  for (const k of Object.keys(process.env)) {
-    const u = k.toUpperCase();
-    if ((u === "CLAUDECODE" || u.startsWith("CLAUDE_CODE_")) && !keep.has(u)) delete process.env[k];
-  }
-}
 
 function exec(file: string, args: readonly string[], o: { cwd: string }): Promise<ExecResult> {
   mkdirSync(o.cwd, { recursive: true });
@@ -62,19 +49,29 @@ function exec(file: string, args: readonly string[], o: { cwd: string }): Promis
   });
 }
 
-/** `<home>/.claude/projects/<cwd, every non-alphanumeric character as '-'>/<session id>.jsonl` (measured). */
+/**
+ * `<config>/projects/<cwd, every non-alphanumeric character as '-'>/<session id>.jsonl`, where config is
+ * CLAUDE_CONFIG_DIR when set, else `<home>/.claude` (the default is the measured one; the other is not measured).
+ */
 async function readTranscript(sessionId: string, cwd: string): Promise<string | undefined> {
   if (!/^[A-Za-z0-9-]+$/.test(sessionId)) return undefined;
   const folder = cwd.replace(/[^A-Za-z0-9]/g, "-");
   try {
-    return readFileSync(join(homedir(), ".claude", "projects", folder, `${sessionId}.jsonl`), "utf8");
+    const config = process.env.CLAUDE_CONFIG_DIR?.trim() || join(homedir(), ".claude");
+    return readFileSync(join(config, "projects", folder, `${sessionId}.jsonl`), "utf8");
   } catch {
     return undefined;
   }
 }
 
 it("npm run test:live: the live smoke test of the CLI boundary", { timeout: 15 * 60_000 }, async () => {
-  dropParentSessionVars();
+  // The folder first: a path with a space (or inside the repo) is refused before any program or call.
+  const temp = liveTempRoot(REPO, process.env);
+  if (temp.problem !== undefined) {
+    process.stdout.write(`\n${temp.problem}\n`);
+    expect.fail(temp.problem);
+  }
+  dropParentSessionVars(process.env);
   const { query } = await import("@anthropic-ai/claude-agent-sdk");
   const bundledName = process.platform === "win32" ? "claude.exe" : "claude";
   const deps: LiveDeps = {
@@ -86,7 +83,7 @@ it("npm run test:live: the live smoke test of the CLI boundary", { timeout: 15 *
       bundled: join(sdkDir(), "..", `claude-agent-sdk-${process.platform}-${process.arch}`, bundledName),
     },
     sdkVersion: sdkVersions().sdk,
-    tempRoot: TEMP_ROOT,
+    tempRoot: temp.dir,
     versionsFile: VERSIONS_FILE,
   };
   const outcome = await runLive(deps);

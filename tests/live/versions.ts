@@ -6,7 +6,10 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const REPO = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
-/** The committed record, rewritten by every `npm run test:live` that was not refused. */
+/**
+ * The committed record, rewritten by every `npm run test:live` that was not refused. A version that could not be
+ * read never replaces a recorded one (mergeVersions), and the record says whether that run passed (`result`).
+ */
 export const VERSIONS_FILE = join(REPO, "tests", "fixtures", "live", "versions.json");
 
 export interface Versions {
@@ -48,6 +51,58 @@ export function versionWarnings(recorded: unknown, installed: Versions): string[
     out.push(`${LABEL[f]} changed: recorded ${shown(was)}, installed ${shown(now)}; run npm run test:live`);
   }
   return out;
+}
+
+/** A version as a program or package states it: `1.2.3` and an optional short suffix. Never "unknown". */
+export function isVersion(v: unknown): v is string {
+  return typeof v === "string" && v.length <= 40 && /^\d+\.\d+\.\d+[0-9A-Za-z.+-]*$/.test(v);
+}
+
+export interface MergedVersions {
+  /** What versions.json gets: per field this run's version, else the last recorded one, else nothing. */
+  record: Partial<Versions>;
+  /** The fields this run could not read (the program failed, did not start or printed no version). */
+  unread: (keyof Versions)[];
+}
+
+/**
+ * The versions to record after a run. A field this run read as a version is recorded; a field it could not read
+ * keeps the last recorded version (when that is a version) and is otherwise left out. So "unknown" or any other
+ * non-version text is never written, whichever of the three fields it is. Never throws.
+ */
+export function mergeVersions(previous: unknown, now: Versions): MergedVersions {
+  const record: Partial<Versions> = {};
+  const unread: (keyof Versions)[] = [];
+  for (const f of FIELDS) {
+    const read: unknown = now[f];
+    if (isVersion(read)) {
+      record[f] = read;
+      continue;
+    }
+    unread.push(f);
+    const was = isRecord(previous) ? previous[f] : undefined;
+    if (isVersion(was)) record[f] = was;
+  }
+  return { record, unread };
+}
+
+/** The label of a field in a report line ("installed CLI"). */
+export function labelOf(f: keyof Versions): string {
+  return LABEL[f];
+}
+
+/**
+ * A warning when the recorded live run did not pass (`result: "failed"`) or could not read a version (`unread`):
+ * the recorded versions are then not proof that the boundary works on them. undefined for a clean record (and for
+ * a record written before these fields existed).
+ */
+export function runWarning(recorded: unknown): string | undefined {
+  if (!isRecord(recorded)) return undefined;
+  if (recorded.result === "failed") return "the last recorded live run failed; run npm run test:live";
+  if (Array.isArray(recorded.unread) && recorded.unread.length > 0) {
+    return "the last recorded live run could not read every version; run npm run test:live";
+  }
+  return undefined;
 }
 
 /** The recorded versions file, parsed; undefined when it is missing or not JSON. */
