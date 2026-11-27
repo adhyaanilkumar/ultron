@@ -14,6 +14,7 @@
   "files": [
     "dist",
     "./README.md",
+    "./INSTALL.md",
     "examples/hello.ult",
     "examples/main/hello.ult",
     "examples/main/oop/01-class.ult",
@@ -119,6 +120,7 @@
     "test": "vitest run --project process --project default",
     "test:stress": "vitest run --project load",
     "test:live": "vitest run --config tests/live/vitest.config.ts",
+    "test:install": "node scripts/test-install.mjs",
     "generate": "langium generate",
     "pack:files": "node scripts/pack-files.mjs write",
     "pack:check": "node scripts/pack-files.mjs check",

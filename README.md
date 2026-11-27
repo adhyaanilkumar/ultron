@@ -58,6 +58,8 @@ main(file: uri) {
 
 ## Install and run
 
+To install ultron as a package and run a first program step by step (with the expected output, the logs, a gate and the commonest errors), read [INSTALL.md](INSTALL.md). This section runs ultron from a checkout.
+
 You need:
 
 - Node 20 or newer, and npm.
@@ -335,7 +337,8 @@ npm (not pnpm), ESM, TypeScript, Langium for the grammar. Tests run offline on t
 | `npm run lint` | Biome, a type check, and `scripts/lint-chars.mjs` (BOMs, invisible and control characters, literal unicode escapes) | `lint-chars: N files clean` |
 | `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
 | `npm run test:stress` | The process-heavy test files under CPU load | `Tests  N passed (N)` |
-| `npm pack` | Builds a fresh `dist/`, then packs exactly the tracked files of `std/`, `reference/` and `examples/`, the build, `README.md` and `package.json`. It refuses, naming the files, when the list in `package.json` differs from `git ls-files` or npm would pack anything else. Needs npm 9 or newer | `prepack: ok: N files` (on stderr) |
+| `npm run test:install` | Not part of `npm test`. Packs the project, installs the tarball into an empty temp prefix (needs the npm registry for the dependencies), then runs the installed `ultron --version`, `ultron check` and an offline run of the SDLC example. With `ULTRON_LIVE=1` it also runs `hello.ult` live once | `PASS` per step, `test:install: no step failed` |
+| `npm pack` | Builds a fresh `dist/`, then packs exactly the tracked files of `std/`, `reference/` and `examples/`, the build, `README.md`, `INSTALL.md` and `package.json`. It refuses, naming the files, when the list in `package.json` differs from `git ls-files` or npm would pack anything else. Needs npm 9 or newer | `prepack: ok: N files` (on stderr) |
 | `npm run pack:files` | Rewrites `files` in `package.json` from `git ls-files`. Run it after adding, removing or renaming a file in `std/`, `reference/` or `examples/`, and commit the result | `pack:files: ... N entries` |
 | `npm run pack:check` | The same two checks as `npm pack`, without the build | `pack:check: ok: N files` |
 

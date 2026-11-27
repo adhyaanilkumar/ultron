@@ -261,7 +261,14 @@ describe("T34 c1 [missing] [wrong type] package.json declares what dist/ needs",
     const tracked = gitFiles("std", "reference", "examples");
     expect(tracked).toContain("std/core.ult");
     expect(tracked).toContain("reference/facts.yaml");
-    const listedFiles = strs.filter((f) => f !== "dist" && !/^(\.\/|\/)?(README\.md|licen[cs]e.*|copying.*)$/i.test(f));
+    // T36: INSTALL.md ships, owner-approved wave 15 merge
+    expect(
+      strs.filter((f) => /INSTALL\.md$/i.test(f)),
+      "one root INSTALL.md entry, written ./INSTALL.md",
+    ).toEqual(["./INSTALL.md"]);
+    const listedFiles = strs.filter(
+      (f) => f !== "dist" && f !== "./INSTALL.md" && !/^(\.\/|\/)?(README\.md|licen[cs]e.*|copying.*)$/i.test(f),
+    );
     expect(
       [...listedFiles].sort(),
       "`files` must equal git ls-files of std/ reference/ examples/ (run `npm run pack:files`)",

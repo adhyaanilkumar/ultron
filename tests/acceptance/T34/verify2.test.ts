@@ -176,12 +176,17 @@ describe("T34 v2 [consumer] the equality rule, read from the checkout", () => {
     const rootLicense = gitFiles()
       .filter((f) => !f.includes("/") && /^(licen[cs]e|copying)(\.[^/]*)?$/i.test(f))
       .map((f) => `./${f}`);
-    expect(readPkg().files).toEqual(["dist", "./README.md", ...rootLicense, ...tracked]);
+    // T36: INSTALL.md ships, owner-approved wave 15 merge (a tracked root extra, sorted with any license file)
+    const rootExtras = [...rootLicense, "./INSTALL.md"].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    expect(readPkg().files).toEqual(["dist", "./README.md", ...rootExtras, ...tracked]);
   });
 
   it("[consumer] outside dist/, the scripts-off pack list of the checkout is exactly the tracked files + README.md + package.json", async () => {
     const list = paths(await dryRunIn(REPO)).filter((p) => !p.startsWith("dist/"));
-    const want = [...gitFiles("std", "reference", "examples"), "README.md", "package.json"].map(nfc).sort();
+    // T36: INSTALL.md ships, owner-approved wave 15 merge
+    const want = [...gitFiles("std", "reference", "examples"), "README.md", "INSTALL.md", "package.json"]
+      .map(nfc)
+      .sort();
     expect(list).toEqual(want);
   }, 300_000);
 
