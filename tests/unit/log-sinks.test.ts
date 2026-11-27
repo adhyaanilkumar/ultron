@@ -144,7 +144,13 @@ describe("T31 r2 sink: the SessionManager's log callback", () => {
   });
 
   it("ordinary names keep reading as they are: non-ASCII letters, an emoji, NBSP, spaces, a backslash", async () => {
-    const names = [`Outil-${cp(0xe9)}`, cp(0x5de5, 0x5177), `Emoji${cp(0x1f600)}Tool`, `${cp(0xa0)}Nb sp`, "Back\\slash"];
+    const names = [
+      `Outil-${cp(0xe9)}`,
+      cp(0x5de5, 0x5177),
+      `Emoji${cp(0x1f600)}Tool`,
+      `${cp(0xa0)}Nb sp`,
+      "Back\\slash",
+    ];
     expect(names.length).toBeLessThanOrEqual(MAX_DENIALS);
     const lines = await denied(
       names.map((tool) => ({ tool, input: {} })),

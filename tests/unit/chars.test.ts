@@ -184,7 +184,23 @@ describe("T31 r2 logLine: one plain line", () => {
   });
 
   it("the result never holds a bad character, a line break, a TAB or a lone surrogate (random corpus)", () => {
-    const pool = [...CONTROL, ...BIDI, ...INVISIBLE, 0xfffd, TAB, LF, CR, LS, PS, 0x41, 0x20, 0xe9, 0x1f600, 0x3c, 0x3e];
+    const pool = [
+      ...CONTROL,
+      ...BIDI,
+      ...INVISIBLE,
+      0xfffd,
+      TAB,
+      LF,
+      CR,
+      LS,
+      PS,
+      0x41,
+      0x20,
+      0xe9,
+      0x1f600,
+      0x3c,
+      0x3e,
+    ];
     let seed = 20261127;
     const next = (n: number) => {
       seed = (Math.imul(seed, 1103515245) + 12345) >>> 0;

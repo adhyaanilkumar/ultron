@@ -58,8 +58,11 @@ function isHex(cp) {
   return (cp >= 0x30 && cp <= 0x39) || (cp >= 0x41 && cp <= 0x46) || (cp >= 0x61 && cp <= 0x66);
 }
 
-/** Classify one code point; returns a problem code or null. */
-function classify(cp) {
+/**
+ * Classify one code point; returns a problem code or null. This is the repo's one definition of a bad character:
+ * the runtime's log, error and journal cleaners (src/chars.ts) use it too.
+ */
+export function classify(cp) {
   if (INVISIBLE.has(cp)) return "invisible";
   if (BIDI.has(cp)) return "bidi";
   if (cp === 0x2028) return "line-separator";

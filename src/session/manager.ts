@@ -4,6 +4,7 @@
 // watches for stalls. Design and open-item decisions: sdlc/v0/tasks/T10/plan.md.
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { logLine } from "../chars.js";
 import type { ClassIR, ConstructorIR, JsonSchema, MethodIR } from "../compiler/index.js";
 import { type Facts, loadFacts } from "../facts.js";
 import { type Guard, type JournalEntry, MAX_DENIALS, type WriteClaims } from "../guard/index.js";
@@ -29,6 +30,10 @@ export interface SessionManagerOptions {
   projectRoot: string;
   workspaceRoot: string;
   facts?: Facts;
+  /**
+   * Receives every line the manager logs. T31 round 2: each is already one line with no control, bidi or
+   * line-break character (the shared cleaner, keepInvisible); the run.log sink (cli/run.ts) applies the full rule.
+   */
   log?: (line: string) => void;
   journal?: (e: JournalEntry) => void;
   runCommand?: RunCommand;
@@ -68,12 +73,16 @@ export class SessionManager implements SessionRunner {
   private readonly opts: SessionManagerOptions;
   private readonly facts: Facts;
   private readonly validator = new Validator();
+  /** The only way a line leaves the manager (T31 round 2): cleaned here, once, whatever call site built it. */
+  private readonly log: (line: string) => void;
   private spentUsd = 0;
   /** Last `total_cost_usd` seen per session id: SDK totals are cumulative per session, so add only increases. */
   private readonly sessionTotals = new Map<string, number>();
 
   constructor(opts: SessionManagerOptions) {
     this.opts = opts;
+    const out = opts.log;
+    this.log = out ? (line) => out(logLine(line, { keepInvisible: true })) : () => {};
     this.facts = opts.facts ?? loadFacts();
   }
 
@@ -98,7 +107,7 @@ export class SessionManager implements SessionRunner {
     try {
       saveSessionCost(objectDir, r.sessionId, total);
     } catch (e) {
-      this.opts.log?.(`cost: could not save the session total in ${objectDir}: ${(e as Error).message}`);
+      this.log(`cost: could not save the session total in ${objectDir}: ${(e as Error).message}`);
     }
   }
 
@@ -111,7 +120,7 @@ export class SessionManager implements SessionRunner {
     const p = this.prepare(c);
     const started = Date.now();
     const hb = setInterval(() => {
-      this.opts.log?.(`heartbeat ${p.key} ${Math.round((Date.now() - started) / 1000)}s`);
+      this.log(`heartbeat ${p.key} ${Math.round((Date.now() - started) / 1000)}s`);
     }, HEARTBEAT_MS);
     try {
       return await this.run(c, p);
@@ -187,7 +196,7 @@ export class SessionManager implements SessionRunner {
     const have = objectJson?.classHash;
     if (have === want) return c.sessionId;
     if (this.opts.rebind === true) {
-      this.opts.log?.(`rebind ${ir.name} at ${c.objectDir}: class changed, starting a new session`);
+      this.log(`rebind ${ir.name} at ${c.objectDir}: class changed, starting a new session`);
       return undefined;
     }
     const why =
@@ -224,7 +233,7 @@ export class SessionManager implements SessionRunner {
           problems,
         );
       }
-      this.opts.log?.(`repair ${p.key} #${n}: ${problems.length} problem(s)`);
+      this.log(`repair ${p.key} #${n}: ${problems.length} problem(s)`);
       prompt = repairPrompt(problems);
     }
   }
@@ -261,7 +270,7 @@ export class SessionManager implements SessionRunner {
       const act = new Activity();
       let seenSession: string | undefined;
       let violation: SessionError | undefined;
-      const log = this.opts.log;
+      const log = this.log;
       const recorder = {
         onHook(input: unknown) {
           act.touch();
@@ -270,7 +279,8 @@ export class SessionManager implements SessionRunner {
         },
         onDeny(id: string, tool: string, reason: string) {
           // T31: every hook denial is visible in the run log (never the tool input, which may hold file contents).
-          log?.(`deny ${p.key} ${oneLine(tool)}: ${oneLine(reason)}`);
+          // The tool name and the reason quote text the model chose; `this.log` cleans the whole line.
+          log(`deny ${p.key} ${tool}: ${reason}`);
           denials.add(id);
           if (denials.size > MAX_DENIALS && !violation) {
             violation = new SessionError(
@@ -335,7 +345,7 @@ export class SessionManager implements SessionRunner {
             `${p.key}: no activity for ${STALL_MS / 60_000} min${stalls > 1 ? " twice" : " and no session to resume"}`,
           );
         }
-        this.opts.log?.(`stall ${p.key}: aborted after ${STALL_MS / 60_000} min, resuming session ${again}`);
+        this.log(`stall ${p.key}: aborted after ${STALL_MS / 60_000} min, resuming session ${again}`);
         target = again;
         text = `${STALL_PROMPT}\n\nThen finish this task:\n\n${prompt}`;
         continue;
@@ -430,12 +440,6 @@ function wrapDriverError(key: string, e: unknown): Error {
   if (e instanceof SessionError || e instanceof PlanAuthError) return e;
   const msg = e instanceof Error ? e.message : String(e);
   return new SessionError("ApiError", `${key}: driver failed: ${msg}`, [msg], { cause: e });
-}
-
-const LINE_BREAKS = new RegExp(`[\r\n${String.fromCodePoint(0x85, 0x2028, 0x2029)}]+`, "g");
-/** Line breaks become spaces, so a model-chosen tool name cannot start a forged run-log line. */
-function oneLine(s: string): string {
-  return s.replace(LINE_BREAKS, " ");
 }
 
 function repairPrompt(problems: string[]): string {
