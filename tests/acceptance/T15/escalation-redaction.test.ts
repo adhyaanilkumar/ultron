@@ -96,7 +96,8 @@ describe("T15 redaction edge cases (round 2)", () => {
     try {
       await new JiraEscalator({
         fetch,
-        env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN },
+        // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+        env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
         facts,
         log: (l: string) => logs.push(l),
       }).escalate(input(dir));
@@ -119,7 +120,8 @@ describe("T15 redaction edge cases (round 2)", () => {
     try {
       await new JiraEscalator({
         fetch,
-        env: { JIRA_EMAIL: rawEmail, JIRA_API_TOKEN: rawToken },
+        // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+        env: { JIRA_EMAIL: rawEmail, JIRA_API_TOKEN: rawToken, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
         facts,
         log: (l: string) => logs.push(l),
       }).escalate(input(dir));
@@ -144,7 +146,8 @@ describe("T15 redaction edge cases (round 2)", () => {
     const dir = runDir();
     const res = await new JiraEscalator({
       fetch,
-      env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN },
+      // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+      env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
       facts,
       log: (l: string) => logs.push(l),
     }).escalate(

@@ -100,10 +100,15 @@ describe("T34 unit: the `files` allow list (round 2: every tracked file by name;
   });
 
   it("never names sources, tests, dev scripts, SDLC records, docs, configs or a license, and has no `!` entry", () => {
-    const bad = files().filter((f) =>
-      /^!|^(\.\/)?(src|tests|scripts|sdlc|docs|node_modules|\.agents|\.ultron)(\/|$)|^(\.\/)?(CLAUDE\.md|biome\.json|tsconfig.*|vitest\.config\.ts|langium-config\.json|package-lock\.json)$|^(\.\/)?licen[cs]e/i.test(
-        f,
-      ),
+    // T37a: the MIT LICENSE ships as the one rooted entry ./LICENSE (owner decision 2026-11-28); any other
+    // license-like entry is still refused.
+    expect(files().filter((f) => f === "./LICENSE").length).toBeLessThanOrEqual(1);
+    const bad = files().filter(
+      (f) =>
+        f !== "./LICENSE" &&
+        /^!|^(\.\/)?(src|tests|scripts|sdlc|docs|node_modules|\.agents|\.ultron)(\/|$)|^(\.\/)?(CLAUDE\.md|biome\.json|tsconfig.*|vitest\.config\.ts|langium-config\.json|package-lock\.json)$|^(\.\/)?licen[cs]e/i.test(
+          f,
+        ),
     );
     expect(bad).toEqual([]);
   });

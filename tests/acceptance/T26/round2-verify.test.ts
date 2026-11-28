@@ -55,6 +55,8 @@ describe(`T26 round 2: since ${START_COMMIT}, only T17's reviewed test changes`,
       'tests/acceptance/T14/adversarial.test.ts: expect(w.approve(gate, {subject: "vis://Writer/w1/public/../private/secret.md"})).rejects.toThrow()',
       'tests/acceptance/T14/core.test.ts: expect(props.subject?.["x-vision-ref"]).toBe("Doc")',
       'tests/acceptance/T14/helpers-proof.test.ts: expect(input({subject: "vis://Writer/w1/public/../private/secret.md"})).toBe(false)',
+      // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28 (the shipped facts.yaml holds a placeholder site)
+      "tests/acceptance/T15/escalation.test.ts: expect(new URL(c.url).host).toBe(facts.jira.site)",
       "tests/acceptance/T16/cli-main.test.ts: expect(all).toMatch(/hello\\.vis:3:7: error: /)",
       'tests/acceptance/T16/cli-process.test.ts: expect(Number(m?.[1]), "line 5 of the user\'s file, not of std/core.vis + file").toBe(5)',
       'tests/acceptance/T16/cli-process.test.ts: expect(r.stderr).toContain("no such.vis")',

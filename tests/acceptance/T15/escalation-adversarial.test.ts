@@ -116,7 +116,12 @@ describe("T15 tokens never leak, even when the transport or Jira echoes the Auth
       throw new TypeError(`Headers.append: "${auth ?? `Basic ${basic}`}" is an invalid header value.`);
     });
     const dir = runDir();
-    const err = await failure({ JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: token }, fetch, dir);
+    // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+    const err = await failure(
+      { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: token, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
+      fetch,
+      dir,
+    );
     const all = everything(err, dir);
     expect(all).not.toContain(TOKEN);
     expect(all).not.toContain(basic);
@@ -125,7 +130,12 @@ describe("T15 tokens never leak, even when the transport or Jira echoes the Auth
   it("Jira 401 body echoes the Authorization header: no secret in error, doc or logs", async () => {
     const fetch = stub((auth) => json(401, { errorMessages: [`Client must be authenticated. Received: ${auth}`] }));
     const dir = runDir();
-    const err = await failure({ JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN }, fetch, dir);
+    // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+    const err = await failure(
+      { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
+      fetch,
+      dir,
+    );
     expect(err.message).toMatch(/401/);
     const all = everything(err, dir);
     expect(all).not.toContain(TOKEN);
@@ -140,7 +150,8 @@ describe("T15 Escalation doc survives hostile text and the issue-key write-back"
     const fetch = stub(() => json(201, { key: "ESC-77" }));
     const res = await new JiraEscalator({
       fetch,
-      env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN },
+      // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+      env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
       facts,
     }).escalate(
       input(dir, {
