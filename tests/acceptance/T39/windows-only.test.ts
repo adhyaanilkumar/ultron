@@ -118,6 +118,12 @@ const GATES: Entry[] = [
     reason: "POSIX-only: process groups and an sh `claude`; T35 covers the Windows tree kill",
   },
   {
+    file: "tests/acceptance/T39/probe-answer-kill.test.ts",
+    win: 0,
+    posix: 5,
+    reason: "POSIX-only: process groups, setsid and an sh `claude`; on Windows the answer path has no tree to kill",
+  },
+  {
     file: "tests/acceptance/T39/probe-dies-with-ultron.test.ts",
     win: 0,
     posix: 13,
