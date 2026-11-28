@@ -19,7 +19,10 @@ How to read the blocks:
 You need three things.
 
 1. **Node 22 or newer** (22.22.2 at least), with npm. Check with `node --version`. Install it from
-   https://nodejs.org if it is older or missing. On macOS, `brew install node@22` (Homebrew) works too.
+   https://nodejs.org if it is older or missing. On macOS with Homebrew, `brew install node` installs the current
+   Node and puts it on your PATH. If you want Node 22 itself, Homebrew does not put a versioned Node on your PATH:
+   after `brew install node@22`, also run `brew link --overwrite --force node@22`.
+   Either way, open a new terminal and run `node --version`: it must print `v22.22.2` or newer.
 2. **Claude Code**, the `claude` program. Install it with `npm install -g @anthropic-ai/claude-code`, then check
    that `claude --version` works in a new terminal.
 3. **A plan login.** ultron runs its agents on your Claude plan (Pro or Max), not on an API key. Start `claude`,
@@ -315,8 +318,11 @@ ultron needs Node 22.22.2 or newer, but this is Node 18.19.0.
 Install a newer Node (the LTS from https://nodejs.org, or nvm install 22), then run ultron again.
 ```
 
-Your Node is too old. Install Node 22 or newer (the LTS from https://nodejs.org is fine; on macOS `brew install node@22`), open a new terminal, and
-check with `node --version`. If an older Node still answers, an old copy is first on your PATH.
+Your Node is too old. Install Node 22 or newer (the LTS from https://nodejs.org is fine; on macOS with Homebrew,
+`brew install node`), open a new terminal, and check with `node --version`: it must print `v22.22.2` or newer. If
+an older Node still answers, an old copy is first on your PATH. On a Mac this also happens after
+`brew install node@22` alone, because Homebrew does not put a versioned Node on your PATH: run
+`brew link --overwrite --force node@22`, then check again.
 
 ```text error
 Claude Code (the claude program) was not found on PATH.
@@ -369,12 +375,15 @@ in the Keychain, not in a file, so ultron's plan-login check (it reads `claude a
 until a person runs this list once on a real Mac and records the result. Until then, treat a login message on a
 Mac as possibly wrong and run `claude auth status` yourself.
 
-1. Install Node 22 or newer (`brew install node@22`) and Claude Code, and log in with `/login` in `claude`.
-2. Install the package as in "Install ultron", then check that `ultron --version` prints the version.
-3. In a new project folder, save `hello.ult` from "Your first program" and check that `ultron check hello.ult`
+1. Install Node 22 or newer (`brew install node`, which also puts it on your PATH), then open a new terminal and
+   check that `node --version` prints `v22.22.2` or newer. If it prints an older version or nothing, stop and fix
+   that first (see "Before you install").
+2. Install Claude Code and log in with `/login` in `claude`.
+3. Install the package as in "Install ultron", then check that `ultron --version` prints the version.
+4. In a new project folder, save `hello.ult` from "Your first program" and check that `ultron check hello.ult`
    prints `ok: <path>`.
-4. Run a shipped example offline, as in "The SDLC example" (with `--driver fake`), and check that it exits 0.
-5. Run `hello.ult` live, on that Mac's own plan login (no `ANTHROPIC_API_KEY` set), and check that it prints a
+5. Run a shipped example offline, as in "The SDLC example" (with `--driver fake`), and check that it exits 0.
+6. Run `hello.ult` live, on that Mac's own plan login (no `ANTHROPIC_API_KEY` set), and check that it prints a
    result instead of a login or billing message.
-6. Write down the macOS version, `node --version`, `claude --version` and what each step printed, and send it
+7. Write down the macOS version, `node --version`, `claude --version` and what each step printed, and send it
    to the ultron maintainers.

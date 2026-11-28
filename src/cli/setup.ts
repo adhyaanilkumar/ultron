@@ -2,9 +2,9 @@
 // two plain lines (the problem, then one line of advice) with no internal terms and never a value: not a key, not
 // an account detail. The login is read from `claude auth status --json`, and only its `loggedIn` and `authMethod`
 // fields and the exit code are looked at. Where and when main runs them: sdlc/v0/tasks/T35/plan.md.
-import { type SpawnOptions, spawn } from "node:child_process";
+import { type SpawnOptions, spawn, spawnSync } from "node:child_process";
 import type { ClassIR, ProgramIR } from "../compiler/index.js";
-import { cmdLine, killTree, resolveExecutable } from "../runtime/exec.js";
+import { cmdLine, killTree, resolveExecutable, systemExe } from "../runtime/exec.js";
 import { BILLING_VARS, effectiveChildEnv, PROVIDER_SWITCH_VARS, planAuthVarsSet } from "../session/plan-guard.js";
 
 /** Two lines: the problem, then one line of advice. */
@@ -241,7 +241,36 @@ export function probeClaudeLogin(o: ProbeOptions): Promise<LoginProbe> {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      unguard();
       done(r);
+    };
+    // The probe dies with ultron. On POSIX it leads its own process group, so a terminal's Ctrl+C (or a kill of
+    // ultron) does not reach it: until it answers, a signal or an exit of this process kills that group first.
+    // A signal is then passed on (re-raised) unless someone else also listens for it. All of it is synchronous.
+    const killNow = () => {
+      const pid = child?.pid;
+      if (typeof pid !== "number" || child.exitCode !== null || child.signalCode !== null) return;
+      try {
+        if (process.platform === "win32") {
+          // taskkill /T also ends what a .cmd shim started; child.kill() would end only its cmd.exe.
+          spawnSync(systemExe("taskkill.exe"), ["/T", "/F", "/PID", String(pid)], {
+            stdio: "ignore",
+            windowsHide: true,
+          });
+        } else process.kill(-pid, "SIGKILL");
+      } catch {
+        // already gone
+      }
+    };
+    const SIGNALS = process.platform === "win32" ? [] : (["SIGINT", "SIGTERM", "SIGHUP"] as const);
+    const onSignal = (sig: NodeJS.Signals) => {
+      killNow();
+      unguard();
+      if (process.listenerCount(sig) === 0) process.kill(process.pid, sig);
+    };
+    const unguard = () => {
+      process.removeListener("exit", killNow);
+      for (const sig of SIGNALS) process.removeListener(sig, onSignal);
     };
     let child: ReturnType<typeof spawn>;
     try {
@@ -255,6 +284,8 @@ export function probeClaudeLogin(o: ProbeOptions): Promise<LoginProbe> {
     } catch {
       return done({ kind: "failed" });
     }
+    process.once("exit", killNow);
+    for (const sig of SIGNALS) process.on(sig, onSignal);
     const chunks: Buffer[] = [];
     let size = 0;
     child.stdout?.on("data", (b: Buffer) => {
@@ -274,9 +305,11 @@ export function probeClaudeLogin(o: ProbeOptions): Promise<LoginProbe> {
       void Promise.race([kill, cap]).then(() => finish({ kind: "timeout" }));
     }, o.timeoutMs);
     child.on("error", () => {
+      unguard();
       if (!timedOut) finish({ kind: "failed" });
     });
     child.on("close", (code) => {
+      unguard();
       if (timedOut) return;
       finish({ kind: "exited", code, stdout: Buffer.concat(chunks).subarray(0, MAX_STATUS_BYTES).toString("utf8") });
     });

@@ -62,7 +62,7 @@ To install ultron as a package and run a first program step by step (with the ex
 
 You need:
 
-- Node 22 or newer (22.22.2 at least), and npm.
+- Node 22 or newer (22.22.2 at least), and npm. `node --version` must print `v22.22.2` or newer; [INSTALL.md](INSTALL.md) says how to install it (and how on macOS with Homebrew).
 - A Claude plan login (`claude login`) for live runs. The runtime refuses to start a session when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, because that would bill per call. `--allow-api-key` skips the check.
 
 ```sh
