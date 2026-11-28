@@ -189,6 +189,27 @@ function writeLog(runDir: string, text: string): string {
   }
 }
 
+/** Shortest environment value that is masked (shorter ones, like `1` or `true`, would mask ordinary text). */
+export const SECRET_MIN_CHARS = 6;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^ANTHROPIC_|^CLAUDE_CODE_OAUTH/i;
+export const REDACTED = "[redacted]";
+
+/**
+ * Decision 65: `text` with the value of every secret-looking environment variable replaced by `[redacted]`: a
+ * name that contains KEY, TOKEN, SECRET or PASSWORD, or starts with ANTHROPIC_ or CLAUDE_CODE_OAUTH (any case),
+ * with a value of SECRET_MIN_CHARS or more. The command runs with the viewer's environment and may print it; the
+ * tail goes into an agent's prompt. Longest values first, so a value that holds another is masked whole.
+ */
+export function redactSecrets(text: string, env: Record<string, string | undefined> = process.env): string {
+  const values = new Set<string>();
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value === "string" && value.length >= SECRET_MIN_CHARS && SECRET_NAME.test(name)) values.add(value);
+  }
+  let out = text;
+  for (const v of [...values].sort((a, b) => b.length - a.length)) out = out.split(v).join(REDACTED);
+  return out;
+}
+
 /**
  * Decision 65: the last `lines` lines of `text` as plain text for a prompt. Line breaks (CRLF, CR, LF) end lines;
  * each line is cleaned with `logLine` (control, bidi and invisible characters become `<U+XXXX>`, a TAB a space),
@@ -207,7 +228,12 @@ export function tailText(text: string, lines: number): string {
     dropped++;
   }
   let body = kept.join("\n");
-  if (body.length > room) body = body.slice(body.length - room);
+  if (body.length > room) {
+    body = body.slice(body.length - room);
+    // Cut on a code point: a low surrogate left at the start is the second half of a pair the cut split.
+    const first = body.charCodeAt(0);
+    if (first >= 0xdc00 && first <= 0xdfff) body = body.slice(1);
+  }
   return dropped > 0 ? `[... ${dropped} earlier lines not shown ...]\n${body}` : body;
 }
 
@@ -261,9 +287,12 @@ export async function spawnExec(req: ExecRequest, runDir: string): Promise<ExecR
     if (timer !== undefined) clearTimeout(timer);
     if (grace !== undefined) clearTimeout(grace);
   }
-  const header = `# exec ${req.argv.join(" ")}
+  // The `#` lines are the runtime's own and are shared with the tail: secrets are masked in them (the output
+  // itself stays whole in the log file, which no agent can read).
+  if (note !== undefined) note = redactSecrets(note);
+  const header = redactSecrets(`# exec ${req.argv.join(" ")}
 # cwd ${req.cwd}
-`;
+`);
   const log = writeLog(
     runDir,
     `${header}${body}${
@@ -281,11 +310,12 @@ export async function spawnExec(req: ExecRequest, runDir: string): Promise<ExecR
     out.passed = v.passed;
     out.tests = v.tests;
     if (!v.passed) {
-      appendFileSync(log, `# not passed: ${v.why}\n`, "utf8");
-      notes.push(`# not passed: ${v.why}`);
+      const why = redactSecrets(v.why);
+      appendFileSync(log, `# not passed: ${why}\n`, "utf8");
+      notes.push(`# not passed: ${why}`);
     }
   }
   // Decision 65: the tail is the end of the log without its header: the output, then the runtime's notes.
-  if (req.tail !== undefined) out.tail = tailText([body, ...notes].join("\n"), req.tail);
+  if (req.tail !== undefined) out.tail = tailText(redactSecrets([body, ...notes].join("\n")), req.tail);
   return out;
 }

@@ -1,6 +1,6 @@
 # Mini build: a live ultron demo
 
-`mini-build.ult` is a short ultron program (about 55 lines) that builds one small JavaScript function with three
+`mini-build.ult` is a short ultron program (about 60 lines) that builds one small JavaScript function with three
 agents while the viewer watches and takes part:
 
 1. The viewer types a one-line feature request.
@@ -21,18 +21,26 @@ Tester only `project/test/`, the Developer only `project/src/`. A run writes onl
 - Node.js 20 or newer (`node --version`).
 - Claude Code installed and logged in on the viewer's own plan (Pro or Max): run `claude` once and log in.
 - `ANTHROPIC_API_KEY` not set. ultron refuses to start while it is set, so a run never bills an API key.
-- ultron installed (see `INSTALL.md` in the package). `<package>` below is the installed package folder, for
-  example the output of `npm root -g` followed by `/ultron`.
+- ultron installed (see `INSTALL.md` in the package), so `ultron --version` works. `<package>` is the installed
+  package folder; the setup block below finds it from the `ultron` command itself.
 
 ## Make a working copy
 
 A run writes next to where it starts, so work in a copy of the demo folder, never in the installed package. A fresh
-copy also starts from an empty project.
+copy also starts from an empty project. The block is safe to repeat: it deletes the old copy `~/mini-build` first
+(keep nothing of your own in that folder), because `cp -R` onto an existing folder would nest the copy inside it.
 
 ```sh setup
-cp -R <package>/examples/demo ~/mini-build
+PACKAGE="$(node -p "require('node:path').resolve(require('node:fs').realpathSync(process.argv[1]), '../../..')" "$(command -v ultron)")"
+rm -rf ~/mini-build
+cp -R "$PACKAGE/examples/demo" ~/mini-build
 cd ~/mini-build
 ```
+
+The first line follows the `ultron` command to the package it belongs to (`<package>`), whatever the folder is
+called. If it fails (for example on Windows, where the command is a script and not a link), set `PACKAGE` by hand
+to the package's folder inside the folder that `npm root -g` prints, and check that `"$PACKAGE/examples/demo"`
+exists.
 
 Every command below runs inside that copy (`<demo>`).
 
