@@ -2,7 +2,16 @@
 // non-finite args, classHash on `__proto__` keys, duplicate factory names, case-only id races on a
 // case-sensitive folder, `package: ""`. Developers never edit this file.
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmdirSync,
+  symlinkSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ClassIR, compile } from "../../../src/compiler/index.js";
@@ -36,6 +45,8 @@ const cls = (name: string): ClassIR => {
 };
 const IS_WIN = process.platform === "win32";
 const LINK = IS_WIN ? "junction" : "dir";
+/** Removes a planted link: a Windows junction goes with rmdir, a POSIX symlink with unlink (rmdir fails with ENOTDIR, T39). */
+const removeLink = (p: string): void => (process.platform === "win32" ? rmdirSync(p) : unlinkSync(p));
 
 /** Compiles one agent with an explicit package; returns its ClassIR (diagnostics ignored on purpose). */
 function one(source: string, pkg = "p"): ClassIR {
@@ -60,7 +71,7 @@ describe("T09 round 1: planted links under .agents/ (checked on Windows: junctio
         api.newObject({ root, classIr: cls("Plain"), args: {}, id: "j1", runner: new FakeRunner() }),
       ).rejects.toBeInstanceOf(api.ObjectError);
       expect(readdirSync(outside), "nothing written through the link").toEqual([]);
-      rmdirSync(link);
+      removeLink(link);
     });
   }
 });
@@ -217,7 +228,7 @@ describe("T09 round 1: things that hold", () => {
       await codeOf(api.newObject({ root, classIr: cls("Plain"), args: {}, id: "j1", runner: new FakeRunner() })),
     ).toBe("exists");
     expect(readdirSync(outside)).toEqual([]);
-    rmdirSync(link);
+    removeLink(link);
   });
 
   it("case-only ids racing in a case-sensitive folder: never two objects", async (ctx) => {

@@ -546,6 +546,9 @@ export function runVitest(args: string[], timeoutMs: number, cwd: string = REPO)
       env: childEnv(),
       stdio: ["ignore", "pipe", "pipe"],
       windowsHide: true,
+      // T39: on POSIX the child leads its own process group, so the timeout can kill its whole tree (taskkill /T
+      // is Windows-only; without a group a hung run's grandchild outlived the kill in the Linux container).
+      detached: process.platform !== "win32",
     });
     let output = "";
     const keep = (b: Buffer) => {
@@ -554,7 +557,15 @@ export function runVitest(args: string[], timeoutMs: number, cwd: string = REPO)
     child.stdout.on("data", keep);
     child.stderr.on("data", keep);
     const timer = setTimeout(() => {
-      spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      if (process.platform === "win32") {
+        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore" });
+      } else if (child.pid !== undefined) {
+        try {
+          process.kill(-child.pid, "SIGKILL");
+        } catch {
+          // already gone
+        }
+      }
       child.kill();
     }, timeoutMs);
     child.on("error", (e) => {

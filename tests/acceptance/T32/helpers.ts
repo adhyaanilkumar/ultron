@@ -143,7 +143,10 @@ export function scanText(file: string, text: string, me = { home: homedir(), use
   const homes = [me.home, me.home.replace(/\\/g, "/"), me.home.replace(/\\/g, "\\\\")].filter((h) => h.length > 3);
   for (const h of homes) if (lower.includes(h.toLowerCase())) out.push({ file, kind: "home-path", text: h });
   const names = [me.user, me.user.replace(/\s+/g, "-")].filter((u) => u.length >= 3);
-  for (const u of names) if (lower.includes(u.toLowerCase())) out.push({ file, kind: "user-name", text: u });
+  // T39: the scrubber's own placeholders (<ROOT>, <USER>, ...) are not a name: in a Linux container the user is
+  // `root`, which every <ROOT> would match. scrub() keeps them as they are for the same reason.
+  const unplaced = lower.replace(/<[a-z][a-z0-9_-]*>/g, "<>");
+  for (const u of names) if (unplaced.includes(u.toLowerCase())) out.push({ file, kind: "user-name", text: u });
   return out;
 }
 

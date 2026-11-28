@@ -1,6 +1,6 @@
 // T09 round-2 verification (tester): spec decision 29 (failed-id reuse), unsafe-dir checks, `.lock-<id>` dirs,
 // non-finite numbers nested in args and native results. Developers never edit this file.
-import { mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmdirSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type ClassIR, compile } from "../../../src/compiler/index.js";
@@ -58,6 +58,8 @@ const cls = (name: string): ClassIR => {
   return c;
 };
 const LINK = process.platform === "win32" ? "junction" : "dir";
+/** Removes a planted link: a Windows junction goes with rmdir, a POSIX symlink with unlink (rmdir fails with ENOTDIR, T39). */
+const removeLink = (p: string): void => (process.platform === "win32" ? rmdirSync(p) : unlinkSync(p));
 const failing = () => new FakeRunner(() => ({ ...ok("s"), subtype: "error_during_execution" }));
 const mkWriter = (root: string, id: string, runner = new FakeRunner()) =>
   api.newObject({ root, classIr: cls("Writer"), args: { rules: "r" }, id, runner });
@@ -82,10 +84,10 @@ describe("T09 round 2: unsafe-dir checks (junctions on this Windows machine)", (
       expect((err as { code?: string }).code, where).toBe("unsafe-dir");
       expect(readdirSync(outside), `${where}: nothing written through the link`).toEqual([]);
       if (where === "failed") {
-        rmdirSync(join(classDir, ".failed"));
+        removeLink(join(classDir, ".failed"));
         expect(objJson(join(classDir, "w")).failed, "the failed object is left in place").toBeTypeOf("string");
         expect(locks(classDir)).toEqual([]);
-      } else rmdirSync(where === "class" ? classDir : join(root, ".agents"));
+      } else removeLink(where === "class" ? classDir : join(root, ".agents"));
     }
   });
 
@@ -116,7 +118,7 @@ describe("T09 round 2: unsafe-dir checks (junctions on this Windows machine)", (
     symlinkSync(outside, join(root, ".agents", "Writer", "w"), LINK);
     expect(await codeOf(mkWriter(root, "w"))).toBe("exists");
     expect(readdirSync(outside)).toEqual(["object.json"]);
-    rmdirSync(join(root, ".agents", "Writer", "w"));
+    removeLink(join(root, ".agents", "Writer", "w"));
   });
 });
 
