@@ -91,7 +91,10 @@ describe("T34 unit: the `files` allow list (round 2: every tracked file by name;
     // T36: INSTALL.md ships, owner-approved wave 15 merge (exactly one ./INSTALL.md root entry, and the file exists)
     expect(afterReadme.filter((f) => /INSTALL\.md$/i.test(f))).toEqual(["./INSTALL.md"]);
     expect(statSync(join(REPO, "INSTALL.md")).isFile()).toBe(true);
-    const rest = afterReadme.filter((f) => f !== "./INSTALL.md");
+    // T37a: LICENSE ships, owner decision 2026-11-28 (exactly one ./LICENSE root entry, and the file exists)
+    expect(afterReadme.filter((f) => /licen[cs]e|copying/i.test(f))).toEqual(["./LICENSE"]);
+    expect(statSync(join(REPO, "LICENSE")).isFile()).toBe(true);
+    const rest = afterReadme.filter((f) => f !== "./INSTALL.md" && f !== "./LICENSE");
     expect(rest.length).toBeGreaterThan(10);
     for (const entry of rest) {
       expect(entry, entry).toMatch(/^(std|reference|examples)\/./);

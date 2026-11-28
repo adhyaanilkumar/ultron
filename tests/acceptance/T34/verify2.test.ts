@@ -184,7 +184,8 @@ describe("T34 v2 [consumer] the equality rule, read from the checkout", () => {
   it("[consumer] outside dist/, the scripts-off pack list of the checkout is exactly the tracked files + README.md + package.json", async () => {
     const list = paths(await dryRunIn(REPO)).filter((p) => !p.startsWith("dist/"));
     // T36: INSTALL.md ships, owner-approved wave 15 merge
-    const want = [...gitFiles("std", "reference", "examples"), "README.md", "INSTALL.md", "package.json"]
+    // T37a: LICENSE ships, owner decision 2026-11-28
+    const want = [...gitFiles("std", "reference", "examples"), "README.md", "INSTALL.md", "LICENSE", "package.json"]
       .map(nfc)
       .sort();
     expect(list).toEqual(want);
@@ -297,7 +298,8 @@ describe("T34 v2 [nested] [over-refusal] a dirty checkout: untracked files are i
   });
 
   it("[missing] an untracked root README.old.md, LICENSE or COPYING that npm forces in refuses the pack by name", () => {
-    for (const extra of ["README.old.md", "LICENSE", "COPYING.txt"]) {
+    // T37a: LICENSE ships, owner decision 2026-11-28 (LICENSE is tracked now; an untracked LICENCE.md stands in)
+    for (const extra of ["README.old.md", "LICENCE.md", "COPYING.txt"]) {
       plant(root, extra);
       try {
         const r = script(root, ["check"]);
