@@ -1,7 +1,6 @@
 {
   "name": "ultron-lang",
   "version": "0.0.1",
-  "private": true,
   "license": "MIT",
   "description": "ultron: a programming language for agents, and the CLI that runs it (`ultron run app.ult`)",
   "type": "module",

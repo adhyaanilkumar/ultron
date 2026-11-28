@@ -32,8 +32,8 @@ describe("T37a c1 package.json: name, license, private, bin, engines, prepublish
     expect(readPkg().license).toBe("MIT");
   });
 
-  it("[missing] `private` is still exactly true (removed only on the owner's go-ahead at publish time)", () => {
-    expect(readPkg().private).toBe(true);
+  it("[missing] `private` is gone (removed on the owner's go-ahead, 2026-11-28)", () => {
+    expect(readPkg().private).toBeUndefined();
   });
 
   it("[consumer] the command a user types stays `ultron`: bin is exactly { ultron: dist/cli/bin.js }", () => {

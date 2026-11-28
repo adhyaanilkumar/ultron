@@ -92,7 +92,7 @@ describe("T37a c1-c3 the real tarball, packed WITH scripts (prepack), scanned fi
     const p = JSON.parse(String(inner?.data)) as Record<string, unknown>;
     expect(p.name).toBe(PKG_NAME);
     expect(p.license).toBe("MIT");
-    expect(p.private).toBe(true);
+    expect(p.private).toBeUndefined();
     expect(p.bin).toEqual({ ultron: "dist/cli/bin.js" });
     expect(p.engines).toEqual({ node: ">=22.22.2", npm: ">=9" });
   });
