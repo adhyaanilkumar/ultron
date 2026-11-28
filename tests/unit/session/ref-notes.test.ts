@@ -1,6 +1,6 @@
 // T38 round 2: a doc ref in a call's args is also named as a file path the agent's tools can open (`refNotes`).
 // Developer unit tests; the acceptance pin is tests/acceptance/T38/round1-prompts.test.ts.
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -190,6 +190,56 @@ describe("ensures exists of a workspace pattern", () => {
         "no file matches",
       );
       expect(checkWorkspaceFile("**/top.md", ws)).toBeUndefined();
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+    }
+  });
+
+  it("counts only what is really inside the workspace: no link in the prefix, the walk or to a runtime folder", () => {
+    const ws = temp();
+    const far = temp();
+    const win = process.platform === "win32";
+    try {
+      mkdirSync(join(far, "d"), { recursive: true });
+      writeFileSync(join(far, "d", "a.txt"), "");
+      mkdirSync(join(ws, "out", "real"), { recursive: true });
+      writeFileSync(join(ws, "out", "real", "b.txt"), "");
+      mkdirSync(join(ws, ".agents", "X", "o-1", "public"), { recursive: true });
+      writeFileSync(join(ws, ".agents", "X", "o-1", "public", "a.md"), "");
+      try {
+        symlinkSync(join(far, "d"), join(ws, "out", "link"), win ? "junction" : "dir");
+        symlinkSync(join(ws, ".agents"), join(ws, "out", "rt"), win ? "junction" : "dir");
+        symlinkSync(join(ws, "out", "real"), join(ws, "out", "same"), win ? "junction" : "dir");
+      } catch {
+        return; // no links here: nothing to prove
+      }
+      for (const p of ["out/link/*.txt", "out/link/a.txt", "out/**/a.txt", "out/rt/X/*/public/*.md", "out/rt/**"]) {
+        expect(checkWorkspaceFile(p, ws), p).toContain("no file matches");
+      }
+      // a link is never entered, even one that stays inside the workspace; the folder itself still counts
+      expect(checkWorkspaceFile("out/same/b.txt", ws)).toContain("no file matches");
+      expect(checkWorkspaceFile("out/real/b.txt", ws)).toBeUndefined();
+      expect(checkWorkspaceFile("out/*/b.txt", ws)).toBeUndefined();
+      // the root given through a link is the same workspace
+      symlinkSync(ws, join(far, "ws"), win ? "junction" : "dir");
+      expect(checkWorkspaceFile("out/real/*.txt", join(far, "ws"))).toBeUndefined();
+      expect(checkWorkspaceFile("**/a.md", join(far, "ws"))).toContain("no file matches");
+    } finally {
+      rmSync(ws, { recursive: true, force: true });
+      rmSync(far, { recursive: true, force: true });
+    }
+  });
+
+  it("Windows: a short-name or trimmed segment is refused outright", () => {
+    if (process.platform !== "win32") return; // these spellings are plain names elsewhere
+    const ws = temp();
+    try {
+      mkdirSync(join(ws, "longfoldername"), { recursive: true });
+      writeFileSync(join(ws, "longfoldername", "a.txt"), "");
+      for (const p of ["LONGFO~1/a.txt", "AGENTS~1/**", "longfoldername./a.txt", "longfoldername /a.txt", "*/a.txt."]) {
+        expect(checkWorkspaceFile(p, ws), p).toContain("must be a relative path");
+      }
+      expect(checkWorkspaceFile("LONGFOLDERNAME/A.TXT", ws)).toBeUndefined();
     } finally {
       rmSync(ws, { recursive: true, force: true });
     }

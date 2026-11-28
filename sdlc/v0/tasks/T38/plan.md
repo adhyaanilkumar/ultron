@@ -60,3 +60,22 @@ Files (round 3): `src/session/contracts.ts`, `src/session/manager.ts`, `tests/un
 Risks: every class with a workspace grant gets a longer prompt, with absolute paths of the machine in it (the session's own working directory was already there); fixtures are keyed by class and method, and the neighbour folders were re-run. A test file left by an earlier run satisfies the `ensures` (DEMO.md starts every take from a fresh copy). `ensures exists("**")`-style patterns walk the workspace (capped at 20 000 entries, links not followed).
 
 Proof (round 3): `npx vitest run tests/acceptance/T38`, `tests/acceptance/T26` alone, `tests/unit/session`, the neighbours one folder at a time, `npm run build`, `npm run lint`. Live probes: 4 of 4 used (haiku Tester only, fresh copies `C:/git/.ultron-work/t38-probe1..4`, the demo-run1 spec copied in, no API key set). Probes 1 to 3, the demo's own Tester: each read the spec by its full path and wrote `project\test\slugify.test.js` at the full path on the first Write, a named import from `../src/slugify.js`, result `files: ["test/slugify.test.js"]`, no `run.log` at all (no deny, no repair). Probe 4, the same class with a prompt that tells it to write nothing (to force the new check): `repair Tester.writeTests #1: 1 problem(s)`, then the file was written and the call passed. **Not measured live:** the Developer and the Planner with the new notes, and the whole program; the orchestrator's next full run is the proof.
+
+## Round 4 (Fable 5.2, effort low, 2026-11-28): the exists check goes by real paths (extra round, ESC-14)
+**The tester's 2 failures** (`round3-exists.test.ts`, 89a8db8), both in `checkWorkspaceFile`:
+1. `out/link/*.txt`, with `out/link` a junction to a folder outside the root, matched a file outside the workspace. The walk skipped links, but it began at `join(root, <fixed prefix>)`, a path built from the pattern's text, and the system followed the junction.
+2. On Windows `AGENTS~1/X/*/public/*.md` looked into `.agents`: the runtime-folder test compared the pattern's first segment as text, and a short 8.3 name is another spelling of the same folder.
+
+**The wrong model** was one thing: trusting the spelling of a path. Round 3 opened a path made from the pattern and compared names as text.
+
+**The fix (the model, not the two cases).** `checkWorkspaceFile` never opens a path built from the pattern:
+- It starts at the real path of the root (`realpathSync.native`) and goes down one folder at a time. Each folder of the fixed prefix is looked up by name in its parent's own listing (exact on POSIX, letter case folded on Windows) and must be listed as a directory. A link, a junction, a short name, a name with a trailing dot or space is not such an entry, so it is never entered. The prefix and the walk now follow the same rule.
+- `workspaceJail`: every folder entered and every matching file must have its real path inside the real root and outside `.agents` and `.ultron`, both as named under the real root and where they really are. Anything else is no match (fail closed). A root that does not resolve is no match.
+- On Windows a segment with `~` and a digit, or one that ends in a dot or a space, is refused outright (the pattern error). Cost: a real file named like `a~1.txt` cannot be named by `ensures exists` on Windows.
+- Same idea as T33's `realPathOf` in `tests/live/env.ts` (decide on the real path, never on the text). Not reused: that helper is test code, and it resolves missing paths by going up, which this check does not need (a missing folder is no match).
+
+Files (round 4): `src/session/contracts.ts`, `tests/unit/session/ref-notes.test.ts` (2 tests: links in the prefix, the walk, to `.agents`, a link that stays inside, the root given through a link; Windows short and trimmed names), `sdlc/v0/spec.md` (decision 67), this file. No file under `tests/acceptance/T38/` changed.
+
+Risks: one `realpath` call per folder entered and per matching file (the 21 000-file test still runs in time). The listings of the fixed-prefix folders are not counted against the 20 000-entry cap. A hard link to a file outside the workspace is a regular file to the system and still counts. A link that stays inside the workspace is not entered either (same as the walk before).
+
+Proof (round 4): `npx vitest run tests/acceptance/T38`, `tests/acceptance/T26` alone, `tests/unit/session` alone, `npm run build`, `npm run lint`. No live calls: nothing sent to or read from the CLI changed.

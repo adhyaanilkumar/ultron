@@ -1,7 +1,7 @@
 // Contract checks for the session manager (spec section 4 Contract rows): Ajv validation of args and outputs,
 // prompt rendering, the state-file map for the doc validator, `ensures exists(x)` / `valid(x)`, doc refs,
 // and the prompt notes (doc ref paths, the object's own ref, the workspace folders).
-import { type Dirent, existsSync, readdirSync, readFileSync } from "node:fs";
+import { type Dirent, existsSync, readdirSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { Ajv2020, type ErrorObject, type ValidateFunction } from "ajv/dist/2020.js";
 import addFormatsModule from "ajv-formats";
@@ -9,7 +9,7 @@ import { logLine } from "../chars.js";
 import type { ClassIR, ExprIR, JsonSchema, MethodIR, StateIR } from "../compiler/index.js";
 import { parseRef } from "../compiler/schema.js";
 import { parseState } from "../guard/docparse.js";
-import { globToRegExp, staticPrefix } from "../guard/glob.js";
+import { globToRegExp } from "../guard/glob.js";
 import type { StateFile } from "../guard/index.js";
 import { normalizeWorkspace, type WorkspaceRule } from "../guard/policy.js";
 
@@ -212,54 +212,105 @@ const BACKSLASH = String.fromCodePoint(0x5c);
 /** Runtime folders at the root: never a workspace file. */
 const RUNTIME_DIRS = new Set([".agents", ".ultron"]);
 
+/** Windows: a short 8.3 name (`AGENTS~1`), or a name Windows trims (a trailing dot or space), is another spelling. */
+const WIN_ALIAS_SEGMENT = /~[0-9]|[. ]$/;
+
+/** The real path of something that is there, or undefined (missing, or it does not resolve). */
+function realOf(abs: string): string | undefined {
+  try {
+    return realpathSync.native(abs);
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The one rule of `ensures exists("<glob>")`: a real path counts only inside the real workspace root and
+ * outside the real runtime folders. Built from the real path of the root, so no spelling of a path (a junction,
+ * a link, a short name, another letter case) decides anything: only where it really is.
+ */
+function workspaceJail(workspaceRoot: string): ((real: string | undefined) => boolean) | undefined {
+  const root = realOf(resolve(workspaceRoot));
+  if (root === undefined) return undefined;
+  const fold = (p: string): string => (process.platform === "win32" ? p.toLowerCase() : p);
+  const under = (p: string, dir: string): boolean => p === dir || p.startsWith(dir.endsWith(sep) ? dir : dir + sep);
+  const base = fold(root);
+  // The runtime folders as named under the real root, and where they really are (one may itself be a link).
+  const runtime = [...RUNTIME_DIRS].flatMap((name) => {
+    const named = join(root, name);
+    return [fold(named), fold(realOf(named) ?? named)];
+  });
+  return (real) => {
+    if (real === undefined) return false;
+    const p = fold(real);
+    return under(p, base) && !runtime.some((r) => under(p, r));
+  };
+}
+
 /**
  * `ensures exists("<glob>")` (decision 67): at least one regular file under the workspace root matches the
  * glob (relative, "/" separated, the workspace glob syntax). The runtime looks itself, after the call; nothing
  * the agent reports counts, and the path guard plays no part (the agent's own tools still need a workspace
- * grant to write there). `.agents/` and `.ultron/` are never looked into. Returns the problem line, or undefined when a file matches.
+ * grant to write there). Returns the problem line, or undefined when a file matches.
+ *
+ * The model (round 4): the check never opens a path built from the pattern's text. It starts at the real root
+ * and goes down one folder at a time, each one found by name in its parent's own listing (so a link, a
+ * junction, a Windows short name or a trimmed name is never a folder to enter), and each folder entered and
+ * each matching file must have its real path inside the real root and outside the real `.agents` and
+ * `.ultron` folders (`workspaceJail`). Anything else is no match (fail closed).
  */
 export function checkWorkspaceFile(glob: string, workspaceRoot: string | undefined): string | undefined {
   const label = `ensures exists(${JSON.stringify(glob)})`;
+  const win = process.platform === "win32";
   const segs = glob.split("/").filter((x) => x !== "" && x !== ".");
   const safe = plainPattern(glob) && !isAbsolute(glob) && !glob.includes(BACKSLASH) && !segs.includes("..");
+  const alias = win && segs.some((x) => WIN_ALIAS_SEGMENT.test(x));
   const runtimeDir = RUNTIME_DIRS.has((segs[0] ?? "").toLowerCase());
-  if (!safe || runtimeDir || glob.startsWith("/") || workspaceRoot === undefined) {
+  if (!safe || alias || runtimeDir || glob.startsWith("/") || workspaceRoot === undefined) {
     return `${label} failed: the pattern must be a relative path under the project folder ("/" separators, no ..)`;
   }
   const root = resolve(workspaceRoot);
-  const re = globToRegExp(glob, process.platform === "win32");
-  const start = staticPrefix(segs.join("/"));
+  const noMatch = `${label} failed: no file matches ${[root, ...segs].join(sep)}; write that file with the Write tool, at this full path`;
+  const inside = workspaceJail(root);
+  if (inside === undefined) return noMatch;
+  /** The entries of the folder at `rel` (names as listed from the root down), or undefined when it is not ours. */
+  const list = (rel: string): Dirent[] | undefined => {
+    const real = realOf(join(root, rel));
+    if (!inside(real)) return undefined;
+    try {
+      return readdirSync(real as string, { withFileTypes: true });
+    } catch {
+      return undefined;
+    }
+  };
+  const down = (rel: string, name: string): string => (rel === "" ? name : `${rel}/${name}`);
+  const enterable = (rel: string, d: Dirent): boolean =>
+    d.isDirectory() && (rel !== "" || !RUNTIME_DIRS.has(d.name.toLowerCase()));
+
+  // The fixed prefix: every folder named before the first wildcard (all but the file name when there is none).
+  const firstWild = segs.findIndex((x) => /[*?]/.test(x));
+  const fixed = firstWild === -1 ? segs.slice(0, -1) : segs.slice(0, firstWild);
+  let start = "";
+  for (const want of fixed) {
+    const d = list(start)?.find((e) => (win ? e.name.toLowerCase() === want.toLowerCase() : e.name === want));
+    if (d === undefined || !enterable(start, d)) return noMatch;
+    start = down(start, d.name);
+  }
+
+  const re = globToRegExp(glob, win);
   const todo = [start];
   let seen = 0;
   while (todo.length > 0) {
     const rel = todo.pop() as string;
-    let entries: Dirent[];
-    try {
-      entries = readdirSync(join(root, rel), { withFileTypes: true });
-    } catch {
-      // Not a folder: a pattern with no wildcard names the file itself.
-      if (rel === start && re.test(rel) && isRegularFile(join(root, rel))) return undefined;
-      continue;
-    }
-    for (const d of entries) {
+    for (const d of list(rel) ?? []) {
       if (++seen > MAX_GLOB_ENTRIES) return `${label} failed: more than ${MAX_GLOB_ENTRIES} entries to look at`;
-      const child = rel === "" ? d.name : `${rel}/${d.name}`;
-      if (d.isDirectory()) {
-        if (rel !== "" || !RUNTIME_DIRS.has(d.name.toLowerCase())) todo.push(child);
-      } else if (d.isFile() && re.test(child)) return undefined;
+      const child = down(rel, d.name);
+      if (enterable(rel, d)) {
+        if (firstWild !== -1) todo.push(child);
+      } else if (d.isFile() && re.test(child) && inside(realOf(join(root, child)))) return undefined;
     }
   }
-  const wanted = [root, ...segs].join(sep);
-  return `${label} failed: no file matches ${wanted}; write that file with the Write tool, at this full path`;
-}
-
-/** A regular file, as its folder lists it (a link to a file does not count). */
-function isRegularFile(abs: string): boolean {
-  try {
-    return readdirSync(dirname(abs), { withFileTypes: true }).some((d) => d.isFile() && d.name === basename(abs));
-  } catch {
-    return false;
-  }
+  return noMatch;
 }
 
 /**
