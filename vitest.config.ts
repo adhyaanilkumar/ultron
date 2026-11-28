@@ -40,6 +40,8 @@ const PROCESS_FILES = [
   // T38: CLI child runs of the demo (fake driver, scripted gate answers, `node --test` in the toy project) and of
   // every command in examples/demo/DEMO.md.
   "tests/acceptance/T38/**/*.test.ts",
+  // T37a: `npm pack` WITH scripts and `npm run prepublishOnly` (two builds) in a tracked copy, CLI runs in-process.
+  "tests/acceptance/T37a/**/*.test.ts",
 ];
 
 // T26's own stability check is a load generator (3 child Vitest runs and CPU spinners). It is not part of

@@ -55,7 +55,8 @@ describe("JiraEscalator credential handling", () => {
     });
     const res = await new JiraEscalator({
       fetch: fetch as unknown as typeof globalThis.fetch,
-      env: { JIRA_EMAIL: ` ${EMAIL}`, JIRA_API_TOKEN: `${TOKEN}\r\n` },
+      // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+      env: { JIRA_EMAIL: ` ${EMAIL}`, JIRA_API_TOKEN: `${TOKEN}\r\n`, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
       facts,
     }).escalate(input());
     expect(res.issueKey).toBe("ESC-5");
@@ -89,7 +90,8 @@ describe("JiraEscalator credential handling", () => {
     const inp = input({ lastErrors: [`curl -u ${EMAIL}:${TOKEN} failed`] });
     const err = await new JiraEscalator({
       fetch: fetch as unknown as typeof globalThis.fetch,
-      env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN },
+      // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+      env: { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN, ULTRON_JIRA_SITE: "example-site.atlassian.net" },
       facts,
       log: (l) => logs.push(l),
     })

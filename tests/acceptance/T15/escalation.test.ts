@@ -42,7 +42,9 @@ import { type Facts, loadFacts } from "../../../src/facts.js";
 const TOKEN = "SECRET-tok3n-ATATT3xFfGF0-do-not-leak";
 const EMAIL = "owner@example.com";
 const BASIC = Buffer.from(`${EMAIL}:${TOKEN}`).toString("base64");
-const ENV = { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN };
+// T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+const SITE = "example-site.atlassian.net";
+const ENV = { JIRA_EMAIL: EMAIL, JIRA_API_TOKEN: TOKEN, ULTRON_JIRA_SITE: SITE };
 
 function runDir(): string {
   // Space in the path on purpose (owner's user folder has spaces).
@@ -264,7 +266,9 @@ describe("T15 JiraEscalator against a stubbed fetch (§6.2 try/escalate row)", (
     const creates = jira.creates();
     expect(creates).toHaveLength(1);
     const c = at(creates, 0);
-    expect(new URL(c.url).host).toBe(facts.jira.site);
+    // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28. The shipped facts.yaml holds the placeholder site, so the
+    // request goes to the ULTRON_JIRA_SITE given in ENV; a facts file with a real site (before T37a) still names it.
+    expect(new URL(c.url).host).toBe(facts.jira.site === "example.atlassian.net" ? SITE : facts.jira.site);
     expect(new URL(c.url).protocol).toBe("https:");
     const fields = (c.body as { fields: Record<string, { key?: string } | undefined> }).fields;
     expect(fields.project?.key).toBe("ESC");

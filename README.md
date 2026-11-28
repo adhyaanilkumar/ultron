@@ -58,7 +58,7 @@ main(file: uri) {
 
 ## Install and run
 
-To install ultron as a package and run a first program step by step (with the expected output, the logs, a gate and the commonest errors), read [INSTALL.md](INSTALL.md). This section runs ultron from a checkout.
+To install ultron as a package and run a first program step by step (with the expected output, the logs, a gate and the commonest errors), read [INSTALL.md](INSTALL.md). The npm package is named `ultron-lang` (its tarball is `ultron-lang-<version>.tgz`); the command it installs is `ultron`. This section runs ultron from a checkout.
 
 You need:
 
@@ -278,7 +278,7 @@ try (rounds: 3) {
 }
 ```
 
-- `FileEscalator` only writes the doc. `JiraEscalator` also files a Jira issue, logging in with `JIRA_EMAIL` and `JIRA_API_TOKEN` from the environment.
+- `FileEscalator` only writes the doc. `JiraEscalator` also files a Jira issue, logging in with `JIRA_EMAIL` and `JIRA_API_TOKEN` from the environment. Set `ULTRON_JIRA_SITE` to your site's host name (for example `your-site.atlassian.net`): `reference/facts.yaml` ships the placeholder `example.atlassian.net`, which the escalator refuses. `ULTRON_JIRA_PROJECT` and `ULTRON_JIRA_EPIC` override the project and epic from `facts.yaml`; `new JiraEscalator(project:, epic:)` overrides both.
 - Error kinds are the `ErrorKind` enum in `std/core.ult`: `ContractViolation`, `MaxTurns`, `Budget`, `ApiError`, `UsageLimit`, `Stalled`, `GuardViolation`, `Rejected`, `CommandFailed`, `Raised`, `WriteConflict`.
 - A program can `raise Rejected(...)`, `raise CommandFailed(...)` or `raise Raised(...)`.
 

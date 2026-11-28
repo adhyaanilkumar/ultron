@@ -92,7 +92,7 @@ CLI offers it to every session; the catch-all hook then denies it (safe), but th
 it. Reproduction: `07-abstract-class.ult` (the model is not deterministic, so it may not try again).
 
 **Bug 4 (isolation): every agent session gets the owner's personal context.** All 14 session transcripts hold a
-system reminder with the owner's auto-memory (`~/.claude/projects/C--git-ultron/memory/MEMORY.md`), the owner's email
+system reminder with the owner's auto-memory (its memory index file), the owner's email
 address (`# userEmail`) and `# gitStatus`, although `settingSources: []` is set. The CLAUDE.md files were not loaded.
 This breaks "a session's policy is set before it starts; prompt text is the class's" and leaks personal data into
 every agent. Reproduction: any live run, e.g. `node dist/cli/bin.js run examples/oop/04-enum.ult --arg status=pending`,
