@@ -564,6 +564,7 @@ class Interpreter {
             log: r.log,
             durationMs: r.durationMs,
             ...(r.passed !== undefined ? { passed: r.passed, tests: r.tests } : {}),
+            ...(r.tail !== undefined ? { tail: r.tail } : {}),
           };
         });
       }
