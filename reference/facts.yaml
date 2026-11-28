@@ -17,8 +17,9 @@ inr:
   as_of: 2026-11-25
   source: https://wise.com/in/currency-converter/usd-to-inr-rate (mid-market, fetched 2026-11-25; page shows no timestamp)
 
-# Escalation target (CLAUDE.md "Jira").
+# Escalation target. `site` is a placeholder: JiraEscalator refuses it, so set the environment variable
+# ULTRON_JIRA_SITE to your own site (ULTRON_JIRA_PROJECT and ULTRON_JIRA_EPIC override project and epic).
 jira:
-  site: adhyasworkspace-45421657.atlassian.net
+  site: example.atlassian.net
   project: ESC
   epic: ESC-1

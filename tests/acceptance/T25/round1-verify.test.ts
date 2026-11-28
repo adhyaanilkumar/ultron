@@ -156,7 +156,8 @@ describe("T25 r1 item 2: raisedAs reaches Jira", () => {
     }) as typeof fetch;
     const jira = new JiraEscalator({
       fetch: fakeFetch,
-      env: { JIRA_EMAIL: "a@example.com", JIRA_API_TOKEN: "tok" },
+      // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+      env: { JIRA_EMAIL: "a@example.com", JIRA_API_TOKEN: "tok", ULTRON_JIRA_SITE: "example-site.atlassian.net" },
       facts: TEST_FACTS,
     });
     const input = {

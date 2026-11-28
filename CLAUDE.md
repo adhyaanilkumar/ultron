@@ -58,6 +58,7 @@ Self-host as early as possible (target: right after V0, when `sdlc.ult` from T17
 
 ## Jira
 Site `adhyasworkspace-45421657.atlassian.net`, project **ESC** (kanban, no sprints). Escalate **only** when a task fails 3 rounds or is rejected: a Story, Feature, or Bug under the epic **ESC-1 `ultron V0`** (closed 2026-11-24 when the old engine was scrapped; reopen it at the first new escalation; never rename it). Put the key next to the task in `tasks.md`.
+The shipped `reference/facts.yaml` holds only the placeholder site `example.atlassian.net` (T37a). To file escalations from a run, set `ULTRON_JIRA_SITE=adhyasworkspace-45421657.atlassian.net` (optionally `ULTRON_JIRA_PROJECT`, `ULTRON_JIRA_EPIC`) next to `JIRA_EMAIL` and `JIRA_API_TOKEN`.
 
 ## Talking to the owner
 Within 280 characters unless the content needs more. Explain new terms in one line.

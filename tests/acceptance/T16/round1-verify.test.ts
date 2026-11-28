@@ -275,7 +275,14 @@ program J() {
         return new Response("{}", { status: 500 });
       });
       const file = proj.write("jira.ult", JIRA_PROGRAM());
-      const r = await main(["run", file], { env: { JIRA_EMAIL: "t16@example.com", JIRA_API_TOKEN: "tok-t16" } });
+      // T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+      const r = await main(["run", file], {
+        env: {
+          JIRA_EMAIL: "t16@example.com",
+          JIRA_API_TOKEN: "tok-t16",
+          ULTRON_JIRA_SITE: "example-site.atlassian.net",
+        },
+      });
       expect(calls.length, shown(r)).toBeGreaterThan(0);
       expect(calls[0]).toContain("atlassian.net");
       expect(`${r.out}${r.err}`).not.toContain("tok-t16");

@@ -6,7 +6,8 @@ import { type EscalationInput, JiraEscalator } from "../../src/escalation/index.
 import { loadFacts } from "../../src/facts.js";
 
 const TOKEN = "unit-secret-token-xyz";
-const ENV = { JIRA_EMAIL: "a@b.test", JIRA_API_TOKEN: TOKEN };
+// T37a: ULTRON_JIRA_SITE, owner decision 2026-11-28
+const ENV = { JIRA_EMAIL: "a@b.test", JIRA_API_TOKEN: TOKEN, ULTRON_JIRA_SITE: "example-site.atlassian.net" };
 const facts = loadFacts();
 
 function input(): EscalationInput {

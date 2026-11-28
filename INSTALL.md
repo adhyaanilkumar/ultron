@@ -37,16 +37,18 @@ back in the next terminal. (`--allow-api-key` skips this check and bills per cal
 
 ultron is not on the npm registry yet. Until it is, make the package from a checkout of the ultron repository:
 run `npm install`, then `npm pack`, in the checkout. `npm pack` builds ultron, checks the file list, and writes
-`ultron-<version>.tgz` (for this version, `ultron-0.0.1.tgz`). Then install that file for your user:
+`ultron-lang-<version>.tgz` (for this version, `ultron-lang-0.0.1.tgz`). The npm package is named `ultron-lang`;
+the command it installs is still `ultron`. Then install that file for your user:
 
 ```sh install
-npm install -g ./ultron-0.0.1.tgz
+npm install -g ./ultron-lang-0.0.1.tgz
 ```
 
 `-g` puts the `ultron` command on your PATH. To try it without touching your global packages, install it into a
-folder of its own with `npm install ./ultron-0.0.1.tgz --prefix <folder>` and run `<folder>/node_modules/.bin/ultron`
-instead. Either way, the installed package folder (`<package>` below) holds `README.md`, this guide, `examples/` and
-`std/`. `npm root -g` prints where global packages go; ultron is the `ultron` folder in there.
+folder of its own with `npm install ./ultron-lang-0.0.1.tgz --prefix <folder>` and run
+`<folder>/node_modules/.bin/ultron` instead. Either way, the installed package folder (`<package>` below) holds
+`README.md`, this guide, `examples/` and `std/`. `npm root -g` prints where global packages go; ultron is the
+`ultron-lang` folder in there.
 
 Open a new terminal and check that it worked with `ultron --version`. It prints the version and starts no agent:
 

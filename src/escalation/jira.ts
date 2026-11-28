@@ -6,7 +6,10 @@ import type { EscalationInput, EscalationResult, Escalator } from "./types.js";
 export interface JiraEscalatorOptions {
   /** Injected so tests never reach the network. */
   fetch: typeof fetch;
-  /** Read for `JIRA_EMAIL` + `JIRA_API_TOKEN`; there is no `process.env` fallback. */
+  /**
+   * Read for `JIRA_EMAIL` + `JIRA_API_TOKEN` and the optional `ULTRON_JIRA_SITE`, `ULTRON_JIRA_PROJECT`,
+   * `ULTRON_JIRA_EPIC` (trimmed; blank is unset); there is no `process.env` fallback.
+   */
   env: Record<string, string | undefined>;
   /** `jira.site`, `jira.project`, `jira.epic` from `reference/facts.yaml`. */
   facts: Facts;
@@ -37,6 +40,39 @@ function requireEnv(env: Record<string, string | undefined>, name: string): stri
     throw new Error(`JiraEscalator: environment variable ${name} contains whitespace or control characters`);
   }
   return v;
+}
+
+/** The site `reference/facts.yaml` ships (T37a): a user sets ULTRON_JIRA_SITE to their own. */
+export const PLACEHOLDER_SITE = "example.atlassian.net";
+
+/** A bare DNS host name: labels of letters, digits and inner hyphens. No scheme, port, path, user part or space. */
+const HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*$/i;
+
+/** An optional setting from the injected env: trimmed, blank means unset. */
+function optionalEnv(env: Record<string, string | undefined>, name: string): string | undefined {
+  const v = env[name]?.trim();
+  return v === undefined || v === "" ? undefined : v;
+}
+
+/**
+ * The Jira site: ULTRON_JIRA_SITE from the injected env when set, else facts.yaml `jira.site`. Refuses the shipped
+ * placeholder (any case) and anything that is not a bare host name, in one line that names ULTRON_JIRA_SITE.
+ */
+function resolveSite(env: Record<string, string | undefined>, facts: Facts): string {
+  const fromEnv = optionalEnv(env, "ULTRON_JIRA_SITE");
+  const site = fromEnv ?? facts.jira.site.trim();
+  const where = fromEnv !== undefined ? "ULTRON_JIRA_SITE" : "reference/facts.yaml jira.site";
+  if (site.toLowerCase() === PLACEHOLDER_SITE) {
+    throw new Error(
+      `JiraEscalator: no Jira site is set (${where} is the placeholder ${PLACEHOLDER_SITE}); set environment variable ULTRON_JIRA_SITE to your site, e.g. your-site.atlassian.net`,
+    );
+  }
+  if (!HOST.test(site)) {
+    throw new Error(
+      `JiraEscalator: ${where} is not a bare host name (no scheme, path, user part, spaces or control characters); set environment variable ULTRON_JIRA_SITE to your site, e.g. your-site.atlassian.net`,
+    );
+  }
+  return site;
 }
 
 const REDACTED = "[REDACTED]";
@@ -107,9 +143,10 @@ export class JiraEscalator implements Escalator {
     const { env } = this.opts;
     const email = requireEnv(env, "JIRA_EMAIL");
     const token = requireEnv(env, "JIRA_API_TOKEN");
+    const site = resolveSite(env, this.opts.facts);
     const secrets = secretForms(env.JIRA_EMAIL, env.JIRA_API_TOKEN);
     try {
-      return await this.file(redactDeep(input, secrets), email, token, secrets);
+      return await this.file(redactDeep(input, secrets), email, token, secrets, site);
     } catch (e) {
       // Transport errors and Jira bodies can echo the Authorization header.
       throw new Error(redact(e instanceof Error ? e.message : String(e), secrets));
@@ -121,13 +158,15 @@ export class JiraEscalator implements Escalator {
     email: string,
     token: string,
     secrets: readonly string[],
+    site: string,
   ): Promise<EscalationResult> {
-    const { facts } = this.opts;
-    const project = this.opts.project ?? facts.jira.project;
-    const epic = this.opts.epic ?? facts.jira.epic;
+    const { facts, env } = this.opts;
+    // Constructor args (the program's `new JiraEscalator(project:, epic:)`), then ULTRON_JIRA_*, then facts.yaml.
+    const project = this.opts.project ?? optionalEnv(env, "ULTRON_JIRA_PROJECT") ?? facts.jira.project;
+    const epic = this.opts.epic ?? optionalEnv(env, "ULTRON_JIRA_EPIC") ?? facts.jira.epic;
     const auth = `Basic ${Buffer.from(`${email}:${token}`).toString("base64")}`;
     const request = (method: "GET" | "POST", path: string, body?: unknown) =>
-      this.request(auth, secrets, method, path, body);
+      this.request(auth, secrets, site, method, path, body);
     const log = (line: string) => this.log(redact(line, secrets));
 
     const doc = await writeEscalationDoc(input);
@@ -181,11 +220,12 @@ export class JiraEscalator implements Escalator {
   private async request(
     auth: string,
     secrets: readonly string[],
+    site: string,
     method: "GET" | "POST",
     path: string,
     body?: unknown,
   ): Promise<unknown> {
-    const url = `https://${this.opts.facts.jira.site}${path}`;
+    const url = `https://${site}${path}`;
     const headers: Record<string, string> = { Authorization: auth, Accept: "application/json" };
     if (body !== undefined) headers["Content-Type"] = "application/json";
     let res: Response;
