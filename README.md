@@ -2,16 +2,26 @@
 
 **ultron** is a programming language for agents. Source files end in `.ult`, and `ultron run app.ult` runs a program. ultron applies object-oriented ideas to LLM agents: an agent is a class, a running agent is an object, and a call to it is a typed method call. A pipeline (plan, design, build, test) is not hard-coded in the tool. It is a program you write, so stages can be composed and swapped. ultron is a thin layer on Claude Code and the Claude Agent SDK. It is not a new model runtime.
 
-## Status
+## Install
 
-The language was called Vision until 2026-11-27; the name is now ultron (owner decision). Older records say Vision.
+You need Node 22.22.2 or newer, and [Claude Code](https://claude.com/claude-code) logged in with your Claude plan (run `claude` once and sign in). No API key is needed, and none may be set in your shell.
 
-**V0, in development, not released** (2026-11-27, version 0.0.1, branch `v0-lang`).
+```sh
+npm install -g ultron-lang
+ultron --version
+ultron setup
+```
 
-- The V0 task list is merged except T21 (more Max-plan auth checks, parked in `sdlc/backlog/`; the base check, T19, is merged). Waves 10 to 14 were merged on 2026-11-27: the checker in the CLI, `std/core.ult` loaded once, the output schema and structured-output tool the real Claude CLI needs, a package that ships exactly its tracked files plus a fresh build, `--help`, `--version` and plain setup errors, and agent sessions that carry none of the local Claude Code memory, account e-mail or git status. The first live runs found bugs offline tests could not see, which is why every task that touches the Claude CLI now gets a live smoke check.
-- Working and tested offline: the parser, checker, compiler, objects and constructors, the session manager, the tool and path guards, gates, `try ... escalate`, `parallel for`, the journal and `ultron resume`, the CLI, and the sample SDLC program in `examples/sdlc/`.
-- **Live proof so far:** `examples/hello.ult` and the eleven programs in `examples/oop/` (class, object, constructor, enum, access modifiers, interface, abstract class, encapsulation, abstraction, inheritance, polymorphism) ran against real Claude on a plan login and passed. `sdlc.ult` has not run live. Tested on Windows 11 only. Known gaps are listed in `sdlc/backlog/` and in tasks T32 to T40 of `sdlc/v0/tasks.md` (packaging, `--help`, Linux and macOS, and agent sessions carrying local Claude Code context).
-- The spec is `sdlc/v0/spec.md`. Task status is in `sdlc/v0/tasks.md`.
+`ultron setup` checks Node, Claude Code and your login and tells you what to fix. The command the package installs is `ultron`. [INSTALL.md](INSTALL.md) walks through a first program step by step, with the expected output, where the logs are, how to answer a gate and the commonest errors.
+
+## What works today
+
+This is version 0.0.1, the first release. It is early: expect rough edges, and tell us what you hit.
+
+- **Works:** writing agents as classes, creating objects, typed method calls with checked answers, access folders and a path guard, interfaces, abstract agents, inheritance, `bind`, gates (a human approves in the terminal), `try ... escalate`, `parallel for`, `exec` for running tests, and pause and `ultron resume`.
+- **Tried against real Claude on a plan login:** `examples/hello.ult`, the eleven small programs in `examples/oop/` (one per object-oriented idea) and the Mini build demo in `examples/demo/`. The install from the packaged tarball is tested on Windows and Linux.
+- **Not yet:** macOS is untested (the login kept in the Keychain especially). `skills`, `mcps` and `hooks` fields parse but do nothing yet. An agent cannot create or call another agent. There is no editor support yet. Models are probabilistic: ultron checks answers against their types and repairs a wrong shape twice, but it cannot make a model always right.
+- **Billing:** ultron refuses to start a session when an API key is set, so a run cannot bill per call by accident. A run uses your plan's usage limits.
 
 ## A first example
 
@@ -56,36 +66,26 @@ main(file: uri) {
 - `main(file: uri)` is the entry point. Its parameters are filled from `--arg`, and its result is the value it returns. `new` creates the object and its session. `s.summarize(...)` resumes that session. All call arguments are named.
 - A file has exactly one entry point, and `main` is a reserved word (no agent, type, `fn` or variable may be called `main`). The older form `program Hello(file: uri) { ... }` still works the same way; the shipped examples use it, and `examples/main/` has a copy of each one written with `main(...)`.
 
-## Install and run
+## Running programs
 
-To install ultron as a package and run a first program step by step (with the expected output, the logs, a gate and the commonest errors), read [INSTALL.md](INSTALL.md). The npm package is named `ultron-lang` (its tarball is `ultron-lang-<version>.tgz`); the command it installs is `ultron`. This section runs ultron from a checkout.
-
-You need:
-
-- Node 22 or newer (22.22.2 at least), and npm. `node --version` must print `v22.22.2` or newer; [INSTALL.md](INSTALL.md) says how to install it (and how on macOS with Homebrew).
-- A Claude plan login (`claude login`) for live runs. The runtime refuses to start a session when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, because that would bill per call. `--allow-api-key` skips the check.
+Save the example above as `hello.ult` (the same file is `examples/main/hello.ult` inside the installed package; `npm root -g` shows where global packages live). Then:
 
 ```sh
-npm install
-npm run build
-node dist/cli/bin.js check examples/hello.ult
+ultron check hello.ult
+ultron run hello.ult --arg file=file:///path/to/notes.md
 ```
 
-`check` starts no session. It prints `ok: <path>` and exits 0. The package also declares an `ultron` bin, so after `npm link` the same command is `ultron check examples/hello.ult`. The rest of this file writes `ultron`.
+`check` starts no session. It prints `ok: <path>` and exits 0. `run` starts a real Claude session and uses your plan's limits. The `--arg` name must match a `main` parameter. A run writes `.agents/` and `.ultron/` in the folder you run from; the log of each run is in `.ultron/runs/<runId>/`.
 
-A live run starts real Claude sessions and uses your plan's limits:
+The runtime refuses to start a session when `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, because that would bill per call. `--allow-api-key` skips the check on purpose.
 
-```sh
-ultron run examples/hello.ult --arg file=file:///path/to/notes.md
-```
-
-An offline run uses the **fake agent**: a driver that replays recorded steps from fixture files instead of calling a model. The tool calls in a fixture still go through the real guards. The repo ships fixtures for the SDLC example and for the Mini build demo (below):
+An offline run uses the **fake agent**: a driver that replays recorded steps from fixture files instead of calling a model. The tool calls in a fixture still go through the real guards. The package ships fixtures for the SDLC example and for the Mini build demo (below):
 
 ```sh
 ultron run examples/sdlc/sdlc.ult --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator
 ```
 
-It prints a `run: <runId>` line, then `result: "ult://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (both gitignored), and this example also writes four new files into `examples/sdlc/toy-repo` (`src/slugify.js`, `src/unslugify.js` and two tests under `tests/acceptance/`). So run it in a copy: copy `examples/` and `std/` into an empty folder and run the same command from that folder (the fixtures name the toy repo by this relative path, so `repo=` stays as written). If you ran it in the checkout, `git clean -fd examples/sdlc/toy-repo` removes the new files. A package made by `npm pack` is the same either way: it holds tracked files only (see Developing).
+It prints a `run: <runId>` line, then `result: "ult://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (you can delete them any time), and this example also writes four new files into `examples/sdlc/toy-repo` (`src/slugify.js`, `src/unslugify.js` and two tests under `tests/acceptance/`). So run it in a copy: copy `examples/` and `std/` from the installed package (`npm root -g`, then `ultron-lang/`) into an empty folder and run the same command from that folder. The fixtures name the toy repo by this relative path, so `repo=` stays as written.
 
 **Mini build demo:** `examples/demo/` holds a short program (`mini-build.ult`) in which a Planner, a Tester and a Developer agent build one small function in a toy project while the viewer answers a gate, and ultron runs `node --test` itself to decide. It runs offline with recorded answers or live on a plan login. The guide, with every command and its expected output, is [examples/demo/DEMO.md](examples/demo/DEMO.md).
 
@@ -326,41 +326,10 @@ Rules live in runtime code. Prompt text never carries a rule.
 - **Path guard.** Each object is locked to its own folder, the readable folders of other objects, and its `workspace` grant. Paths are resolved through `..`, symlinks and junctions before the check.
 - **No Bash for agents.** Bash would bypass the path guard. Agents run declared `commands:` only.
 - **Checked data.** Arguments, outputs and doc writes are validated against schemas.
-- **Plan check.** No session starts while `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, unless you pass `--allow-api-key`. Checks for other non-plan auth are the open task T21.
+- **Plan check.** No session starts while `ANTHROPIC_API_KEY` or `ANTHROPIC_AUTH_TOKEN` is set, unless you pass `--allow-api-key`. More checks for other kinds of non-plan login are planned.
 - **Fixed settings.** A session's policy is set before it starts.
 
-## Developing
 
-npm (not pnpm), ESM, TypeScript, Langium for the grammar. Tests run offline on the fake agent.
+## Contributing
 
-| Command | Does | Success line |
-|---|---|---|
-| `npm run build` | `langium generate`, then `tsc` to `dist/` | exits 0; `Langium generator finished successfully` |
-| `npm run lint` | Biome, a type check, and `scripts/lint-chars.mjs` (BOMs, invisible and control characters, literal unicode escapes) | `lint-chars: N files clean` |
-| `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
-| `npm run test:stress` | The process-heavy test files under CPU load | `Tests  N passed (N)` |
-| `npm run test:install` | Not part of `npm test`. Packs the project, installs the tarball into an empty temp prefix (needs the npm registry for the dependencies), then runs the installed `ultron --version`, `ultron check` and an offline run of the SDLC example. With `ULTRON_LIVE=1` it also runs `hello.ult` live once | `PASS` per step, `test:install: no step failed` |
-| `npm pack` | Builds a fresh `dist/`, then packs exactly the tracked files of `std/`, `reference/` and `examples/`, the build, `README.md`, `INSTALL.md` and `package.json`. It refuses, naming the files, when the list in `package.json` differs from `git ls-files` or npm would pack anything else. Needs npm 9 or newer | `prepack: ok: N files` (on stderr) |
-| `npm run pack:files` | Rewrites `files` in `package.json` from `git ls-files`. Run it after adding, removing or renaming a file in `std/`, `reference/` or `examples/`, and commit the result | `pack:files: ... N entries` |
-| `npm run pack:check` | The same two checks as `npm pack`, without the build | `pack:check: ok: N files` |
-
-Repo layout:
-
-| Path | Holds |
-|---|---|
-| `src/language/` | The grammar (`ultron.langium`) and parser |
-| `src/checker/`, `src/compiler/` | Language rules; class and program IR, JSON Schemas, contracts |
-| `src/runtime/` | Interpreter, objects, journal, `parallel for`, `exec` |
-| `src/session/` | Session manager, the SDK driver, the fake driver, the plan check |
-| `src/guard/` | Tool allowlist, path guard, doc validator, write claims |
-| `src/escalation/`, `src/std/` | Escalation docs and Jira; native code for the standard library |
-| `src/cli/` | The `ultron` command |
-| `std/` | The standard library in ultron: `core.ult`, `sdlc.ult` |
-| `examples/` | `hello.ult`, `reviewers.ult`, and `sdlc/` (program, toy repo, fixtures) |
-| `tests/` | `unit/`, and `acceptance/T<nn>/` written by a separate tester per task |
-| `reference/` | `facts.yaml`: dated facts (model ids, INR rate, Jira project) the runtime injects |
-| `scripts/` | `lint-chars.mjs` and a fixture generator |
-| `sdlc/` | The process record: `v0/` (intent, spec, tasks, lessons) and `backlog/` |
-| `docs/` | Design requirements from the previous engine |
-
-The project is built with the AI-native SDLC it implements: plan, design, tasks, build in waves, test by a separate tester, deploy through a pull request. `CLAUDE.md` has the rules, and `sdlc/v0/` has the artifacts of this cycle.
+To build ultron from source, run its tests or change it, read [CONTRIBUTING.md](https://github.com/adhyaanilkumar/ultron/blob/main/CONTRIBUTING.md). ultron is MIT licensed ([LICENSE](LICENSE)).
