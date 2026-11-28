@@ -1,0 +1,62 @@
+// examples/demo/mini-build.ult as is: it is already written with main(...) (T41). Its toy project, fixtures and DEMO.md are in examples/demo/.
+// Mini build (T38): a feature request becomes a spec, tests and code; the runtime's own node --test decides.
+doc Spec {
+  notes: text[]
+  body: markdown
+}
+
+type Files {
+  files: text[]
+}
+
+agent Planner {
+  model: "haiku"
+  tools: ["Read", "Glob", "Write"]
+  workspace: { read: ["project/**"] }
+  public state spec: Spec at "spec.md"
+  plan(request: text) -> Spec ensures valid(spec)
+    """Write spec.md for this request: {{request}}. Put each behaviour in notes, one short line each."""
+  revise(comment: text) -> Spec ensures valid(spec)
+    """The viewer asked for changes: {{comment}}. Update spec.md."""
+}
+
+agent Tester {
+  model: "haiku"
+  tools: ["Read", "Glob", "Write"]
+  workspace: { read: ["project/**"], write: ["project/test/**"] }
+  writeTests(spec: ref<Spec>) -> Files
+    """Read {{spec}}. Write node:test tests (ES modules) in project/test/<name>.test.js, one per behaviour."""
+}
+
+agent Developer {
+  model: "sonnet"
+  tools: ["Read", "Glob", "Write", "Edit"]
+  workspace: { read: ["project/**"], write: ["project/src/**"] }
+  build(spec: ref<Spec>, failure: text) -> Files
+    """Read {{spec}} and the tests in project/test/. Write the code in project/src/ so they pass.
+       The last test run (empty in round 1): {{failure}}"""
+}
+
+main(request: text) {
+  let viewer = new HumanGate(name: "viewer")
+  let planner = new Planner()
+  let spec = planner.plan(request: request)
+  let d = await approval(spec, by: viewer, ask: "Build this spec?")
+  while d.verdict == changes {
+    spec = planner.revise(comment: d.comment)
+    d = await approval(spec, by: viewer, ask: "Build this spec?")
+  }
+  if d.verdict != approve { raise Rejected(d.comment) }
+
+  let tests = new Tester().writeTests(spec: spec)
+  let dev = new Developer()
+  try (rounds: 3) {
+    let code = dev.build(spec: spec, failure: lastError)
+    // The runtime runs the tests itself; a failed run's last lines go to the next round as lastError.
+    let r = exec(cmd: "node --test", cwd: "project/test", report: "node-test", tail: 100, timeout: "2m")
+    if not r.passed { raise CommandFailed(r.tail) }
+    let outcome = { passed: r.passed, exitCode: r.exitCode, log: r.log }
+    return { spec: spec, files: [tests.files, code.files], tests: outcome }
+  } escalate (e) to new FileEscalator()
+  raise CommandFailed("node --test still fails after 3 rounds")
+}

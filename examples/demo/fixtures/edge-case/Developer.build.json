@@ -1,0 +1,44 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/src/title-case.js",
+        "content": "/** \"hELLO wORLD\" -> \"Hello World\"; \"\" stays \"\". */\nexport function titleCase(text) {\n  return text\n    .split(\" \")\n    .map((w) => (w === \"\" ? w : w[0].toUpperCase() + w.slice(1).toLowerCase()))\n    .join(\" \");\n}\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["src/title-case.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/src/title-case.js",
+        "content": "/** \"hELLO wORLD\" -> \"Hello World\"; \"\" stays \"\". */\nexport function titleCase(text) {\n  return text\n    .split(\" \")\n    .map((w) => (w === \"\" ? w : w[0].toUpperCase() + w.slice(1).toLowerCase()))\n    .join(\" \");\n}\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["src/title-case.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/src/title-case.js",
+        "content": "/** \"hELLO wORLD\" -> \"Hello World\"; \"\" stays \"\". */\nexport function titleCase(text) {\n  return text\n    .split(\" \")\n    .map((w) => (w === \"\" ? w : w[0].toUpperCase() + w.slice(1).toLowerCase()))\n    .join(\" \");\n}\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["src/title-case.js"]
+      }
+    }
+  ]
+]

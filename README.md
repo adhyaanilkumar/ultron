@@ -79,13 +79,15 @@ A live run starts real Claude sessions and uses your plan's limits:
 ultron run examples/hello.ult --arg file=file:///path/to/notes.md
 ```
 
-An offline run uses the **fake agent**: a driver that replays recorded steps from fixture files instead of calling a model. The tool calls in a fixture still go through the real guards. The repo ships fixtures for the SDLC example only:
+An offline run uses the **fake agent**: a driver that replays recorded steps from fixture files instead of calling a model. The tool calls in a fixture still go through the real guards. The repo ships fixtures for the SDLC example and for the Mini build demo (below):
 
 ```sh
 ultron run examples/sdlc/sdlc.ult --arg idea="Add a slugify() helper" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator
 ```
 
 It prints a `run: <runId>` line, then `result: "ult://Decomposer/<id>/public/tasks.md"`, and exits 0. Other fixture sets are `fail`, `fail-then-fix` and `two-waves`. The project root is the folder you run from. A run writes `.agents/` and `.ultron/` there (both gitignored), and this example also writes four new files into `examples/sdlc/toy-repo` (`src/slugify.js`, `src/unslugify.js` and two tests under `tests/acceptance/`). So run it in a copy: copy `examples/` and `std/` into an empty folder and run the same command from that folder (the fixtures name the toy repo by this relative path, so `repo=` stays as written). If you ran it in the checkout, `git clean -fd examples/sdlc/toy-repo` removes the new files. A package made by `npm pack` is the same either way: it holds tracked files only (see Developing).
+
+**Mini build demo:** `examples/demo/` holds a short program (`mini-build.ult`) in which a Planner, a Tester and a Developer agent build one small function in a toy project while the viewer answers a gate, and ultron runs `node --test` itself to decide. It runs offline with recorded answers or live on a plan login. The guide, with every command and its expected output, is [examples/demo/DEMO.md](examples/demo/DEMO.md).
 
 ### Commands
 
@@ -240,7 +242,7 @@ parallel for t in wave.tasks (max: 3) {
 ```
 
 - `parallel for` runs iterations at the same time, at most `max` at once (default 3). A **write claim** protects shared files: the first object to write a workspace file holds it until the loop ends, and a second writer gets a `WriteConflict` error. The runtime uses no git.
-- `exec` runs a command the program's author wrote. The runtime owns the process, the log and the timeout. Only this result decides pass or fail; what an agent reports is advisory. `exec` exists only in program bodies.
+- `exec` runs a command the program's author wrote. The runtime owns the process, the log and the timeout. Only this result decides pass or fail; what an agent reports is advisory. `exec` exists only in program bodies. With `tail: N` the result also holds the last N lines of the output (`r.tail`, cleaned text), so `raise CommandFailed(r.tail)` gives the next `try` round the failure text in `lastError` (`examples/demo/mini-build.ult`).
 - Agents have no Bash. An agent that needs a command declares it (`commands: { test: "node --test" }`) and gets a tool that runs only that.
 
 ### Gates

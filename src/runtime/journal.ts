@@ -558,7 +558,8 @@ class Journal implements EffectHook {
           isPlainObject(out) &&
           Number.isSafeInteger(out.exitCode) &&
           typeof out.log === "string" &&
-          typeof out.durationMs === "number";
+          typeof out.durationMs === "number" &&
+          (out.tail === undefined || typeof out.tail === "string");
         if (!ok) bad("the output is not {exitCode, log, durationMs}");
         value = structuredClone(out);
         break;
