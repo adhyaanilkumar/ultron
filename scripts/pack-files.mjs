@@ -184,11 +184,14 @@ export function packedByNpm(root, env = process.env) {
   if (r.error !== undefined || r.status !== 0) throw new Error(`npm pack --dry-run failed (exit ${r.status}): ${why}`);
   let info;
   try {
-    info = JSON.parse(r.stdout.slice(Math.max(0, r.stdout.indexOf("["))));
+    const starts = [r.stdout.indexOf("["), r.stdout.indexOf("{")].filter((i) => i >= 0);
+    info = JSON.parse(r.stdout.slice(starts.length === 0 ? 0 : Math.min(...starts)));
   } catch {
     throw new Error(`npm pack --dry-run --json printed no JSON: ${why}`);
   }
-  const files = info?.[0]?.files;
+  // npm 10 prints an array of packages; npm 12 prints an object keyed by package name.
+  const first = Array.isArray(info) ? info[0] : Object.values(info ?? {})[0];
+  const files = first?.files;
   if (!Array.isArray(files)) throw new Error("npm pack --dry-run --json listed no files");
   return files.map((f) => String(f.path).split("\\").join("/")).sort(byCodeUnit);
 }
