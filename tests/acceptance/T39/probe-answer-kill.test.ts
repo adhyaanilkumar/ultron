@@ -103,7 +103,15 @@ describe("T39 r3: the answer path kills what the probe started, and nothing else
     "a process in a DIFFERENT group (the claude's own setsid child, and one the test started) stays alive",
     async () => {
       if (WIN) return;
-      const c = claude(["setsid sleep 300 >/dev/null 2>&1 </dev/null &", 'echo "$!" > $PIDS', ANSWER, "exit 0"]);
+      // The pause lets the background setsid really leave the group before claude answers; without it the child
+      // can still be in the group at `close` and is (rightly) killed with it.
+      const c = claude([
+        "setsid sleep 300 >/dev/null 2>&1 </dev/null &",
+        'echo "$!" > $PIDS',
+        "sleep 0.5",
+        ANSWER,
+        "exit 0",
+      ]);
       const other = spawn("sleep", ["300"], { detached: true, stdio: "ignore" });
       if (typeof other.pid === "number") started.push(other.pid);
       const r = await probeClaudeLogin({ env: c.env, cwd: c.cwd, timeoutMs: 10_000 });
@@ -127,14 +135,15 @@ describe("T39 r3: the answer path kills what the probe started, and nothing else
       const c = claude([ANSWER, "exit 0"]);
       const r = await probeClaudeLogin({ env: c.env, cwd: c.cwd, timeoutMs: 10_000 });
       expect(r.kind).toBe("exited");
-      const settled = Date.now();
+      // calls are counted by position: the settle-time kill and the answer can share one millisecond
+      const settled = rec.calls.length;
       const groups = new Set(rec.calls.filter((k) => k.pid < 0).map((k) => k.pid));
       expect(groups.size, "the answer path killed one group").toBe(1);
       // a later Ctrl+C or exit of ultron could only reach the old group through a probe listener: none is left
       // (emitting the real events here would also run Vitest's own exit handlers)
       expect(names.map((n) => process.listenerCount(n))).toEqual(before);
       await new Promise((res) => setTimeout(res, 500));
-      const late = rec.calls.filter((k) => k.at >= settled && groups.has(k.pid));
+      const late = rec.calls.slice(settled).filter((k) => groups.has(k.pid));
       expect(late).toEqual([]);
     },
     T,
@@ -148,11 +157,11 @@ describe("T39 r3: the answer path kills what the probe started, and nothing else
       const c = claude(["sleep 300 &", 'echo "$!" > $PIDS', "wait"]);
       const r = await probeClaudeLogin({ env: c.env, cwd: c.cwd, timeoutMs: 1_000 });
       expect(r.kind).toBe("timeout");
-      const settled = Date.now();
+      const settled = rec.calls.length; // by position, as above
       const groups = new Set(rec.calls.filter((k) => k.pid < 0).map((k) => k.pid));
       expect(groups.size, "the timeout killed one group").toBe(1);
       await new Promise((res) => setTimeout(res, 1_000));
-      expect(rec.calls.filter((k) => k.at >= settled && groups.has(k.pid))).toEqual([]);
+      expect(rec.calls.slice(settled).filter((k) => groups.has(k.pid))).toEqual([]);
       expect(await deadWithin(c.pids(), 3_000)).toEqual([]);
     },
     T,
