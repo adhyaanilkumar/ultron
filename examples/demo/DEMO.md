@@ -203,6 +203,9 @@ Afterwards, `npm test` inside `project/` runs the Tester's tests against the Dev
   resets, `ultron resume <run-id>` continues the same run from where it stopped.
 - **A call fails** (network, login expired): the run prints an `error:` line. Run `claude` to log in again, then
   start a fresh copy.
+- **The Tester wrote no test file:** the runtime looks in `project/test/` itself after the Tester's call and asks
+  it again, twice at most. If there is still no test file the run ends with `ContractViolation` before any
+  Developer call. Start again in a fresh copy.
 - **The tests still fail after 3 rounds:** the run ends with `CommandFailed` and a non-zero exit code. That is ultron
   doing its job: only its own `node --test` run decides. Show the escalation file under `.ultron/runs/<run-id>/`.
 - **Offline fallback:** in a fresh copy, run the same command with `--driver fake --fixtures fixtures/pass` added

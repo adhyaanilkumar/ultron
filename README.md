@@ -128,7 +128,7 @@ An agent holds settings, state, constructors and methods.
 - **Settings:** `model`, `tools`, `workspace`, `commands`, `maxTurns`, `budget`, `prompt`. The grammar also accepts `skills`, `mcps` and `hooks`, but V0 does not wire them to sessions.
 - **Constructors** can be overloaded. An unnamed one is chosen by the argument names you pass. A named one is a factory you can call directly.
 - **Prompt methods** have a `"""` body and run in the model. **Native methods** (`native`) are TypeScript functions registered in the runtime. In V0 only the standard library has them.
-- `ensures` adds a check after the call: `exists(x)` (the state file exists) or `valid(x)` (it also fits its type).
+- `ensures` adds a check after the call: `exists(x)` (the state file exists), `valid(x)` (it also fits its type), or `exists("project/test/*.test.js")` (at least one file in the project folder matches the pattern; the runtime looks itself). A failed check sends the agent back to fix it, twice at most.
 
 ```text
 agent StyleCritic extends Critic {
@@ -148,7 +148,7 @@ agent StyleCritic extends Critic {
 - Primitives: `text`, `markdown`, `code`, `number`, `bool`, `uri`, `signal` (a boolean with a confidence), `embedding` and `blob<"mime">` (URI references only in V0). `T[]` is a list. `name?:` marks an optional field.
 - `enum` and `type` are shown in the first example.
 - A `doc` is an **agentic datatype**: a markdown file with typed YAML frontmatter and a body. The write is checked before it lands, so an agent cannot save a `Spec` with a missing field.
-- `ref<T>` is a reference to a doc file, written as `ult://<Class>/<id>/<access>/<path>`. A method whose result is a doc type returns such a reference, and the runtime checks the file. When a call passes a reference to an agent, the prompt also names the file as a path from that agent's folder (for example `../../Planner/<id>/public/spec.md`), because file tools open paths, not references. A method that returns a doc is also told its own object's reference.
+- `ref<T>` is a reference to a doc file, written as `ult://<Class>/<id>/<access>/<path>`. A method whose result is a doc type returns such a reference, and the runtime checks the file. When a call passes a reference to an agent, the prompt also names the file as a path from that agent's folder (for example `../../Planner/<id>/public/spec.md`), and as a full path, because file tools open paths, not references. A method that returns a doc is also told its own object's reference. An agent with `workspace` globs is told those folders as full paths too (its session starts in its own object folder, not in the project folder).
 
 ```text
 doc Spec {

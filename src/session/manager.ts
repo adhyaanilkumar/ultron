@@ -10,7 +10,16 @@ import { type Facts, loadFacts } from "../facts.js";
 import { type Guard, type JournalEntry, MAX_DENIALS, type WriteClaims } from "../guard/index.js";
 import { classHash } from "../runtime/classhash.js";
 import { cliWrapperKey, unwrapOutput } from "./cli-schema.js";
-import { checkDocRef, checkEnsures, refNotes, renderPrompt, resultNote, type Schemas, Validator } from "./contracts.js";
+import {
+  checkDocRef,
+  checkEnsures,
+  refNotes,
+  renderPrompt,
+  resultNote,
+  type Schemas,
+  Validator,
+  workspaceNote,
+} from "./contracts.js";
 import { kindOfSubtype, SessionError } from "./errors.js";
 import { buildOptions, hasCommands } from "./options.js";
 import { assertPlanAuth, PlanAuthError } from "./plan-guard.js";
@@ -161,9 +170,10 @@ export class SessionManager implements SessionRunner {
       throw new SessionError("ContractViolation", `${key} args do not match the contract`, argErrors);
     }
     // What a prompt template cannot say (contracts.ts): the file path of each doc ref in the args (the agent's
-    // tools open paths, not refs), and for a doc result the object's own ref.
+    // tools open paths, not refs), the workspace folders as full paths, and for a doc result the object's own ref.
     const notes = [
       refNotes(c.args, c.objectDir, this.opts.projectRoot),
+      workspaceNote(ir.workspace, this.opts.workspaceRoot),
       resultNote(method?.output, ir, c.objectDir),
     ].filter((t) => t !== "");
     const p: Prepared = { ir, key, prompt: [renderPrompt(template, c.args), ...notes].join("\n\n") };
@@ -257,7 +267,7 @@ export class SessionManager implements SessionRunner {
         out.push(...checkDocRef(m.output, r.structured, this.opts.projectRoot, this.opts.schemas, this.validator));
       }
     }
-    out.push(...checkEnsures(m, p.ir, c.objectDir, this.opts.schemas, this.validator));
+    out.push(...checkEnsures(m, p.ir, c.objectDir, this.opts.schemas, this.validator, this.opts.workspaceRoot));
     return out;
   }
 
