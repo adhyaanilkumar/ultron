@@ -35,7 +35,7 @@
 //   with no file, a file with no program to run: exactly two stderr lines (the problem naming the file, then one
 //   line of advice), no help dump.
 // - First-run problems (exit 1, exactly two stderr lines, no `run:` line, nothing written: no `.ultron/`, no
-//   `.agents/`): Node older than 20; a billing variable set (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
+//   `.agents/`): Node older than 22.22.2 (T39); a billing variable set (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
 //   CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX) without --allow-api-key; no `claude` on PATH; `claude auth
 //   status` says not logged in, or a login that is not `claude.ai`, or cannot be read (garbage, a non-zero exit
 //   without status JSON, a hang). They are checked before anything is built or written, for a `run` (and
@@ -46,7 +46,7 @@
 // - Messages are plain words: no task ids, decision numbers, error class names, stack traces or file:line
 //   positions of ultron's own code; never an account value (e-mail, organization, ids, folders) or a key value.
 // - `checkNodeVersion(version: string): string | undefined`, exported from a module in src/cli/: undefined for
-//   Node 20 or newer, else the two-line text the CLI prints.
+//   Node 22.22.2 or newer (T39), else the two-line text the CLI prints.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -909,8 +909,9 @@ describe("T35 first run: a billing variable is set", () => {
   );
 });
 
-describe("T35 first run: Node older than 20", () => {
-  it("[wrong type] checkNodeVersion (exported from src/cli/) refuses < 20 with two lines, accepts >= 20", async () => {
+// T39: Node 22 minimum, owner decision 2026-11-28
+describe("T35 first run: Node older than 22.22.2", () => {
+  it("[wrong type] checkNodeVersion (exported from src/cli/) refuses < 22.22.2 with two lines, accepts >= 22.22.2", async () => {
     const found = await cliExport("checkNodeVersion");
     expect(found, "a module in src/cli/ exports checkNodeVersion(version: string)").toBeDefined();
     const check = found?.fn as (v: string) => string | undefined;
