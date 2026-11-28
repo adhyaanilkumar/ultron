@@ -15,6 +15,8 @@ import { BASE_COMMIT, guardCompare, guardRepo, REPO, REVIEWED_GROWTH, textsAt, t
  */
 // Reviewed by the owner 2026-11-27: the language rename (Vision -> ultron, .vis -> .ult, vis:// -> ult://); every line differs from its old form only by those substitutions.
 const REVIEWED_ASSERTION_CHANGES = [
+  // T39: Node 22 minimum, owner decision 2026-11-28 (now toMatch(/^>=\s*22\.22\.2$/))
+  "tests/acceptance/T01/scaffold.test.ts: expect(pkg.engines?.node).toMatch(/^>=\\s*20/)",
   'tests/acceptance/T02/build.test.ts: expect(existsSync(join(root, "src/language/vision.langium"))).toBe(true)',
   'tests/acceptance/T02/build.test.ts: expect(git("ls-files", "--error-unmatch", "src/language/vision.langium").status).toBe(0)',
   'tests/acceptance/T02/parse.test.ts: expect((ast.imports as Node[]).map((i) => i.path)).toEqual(["std/sdlc.vis"])',
@@ -69,6 +71,9 @@ describe(`T26 criterion 2: acceptance assertions kept since ${BASE_COMMIT}`, () 
     expect(r.removedFiles, "acceptance files removed or moved").toEqual([]);
     // Reviewed by the owner 2026-11-27: the language rename (Vision -> ultron, .vis -> .ult, vis:// -> ult://); every line differs from its old form only by those substitutions.
     expect(r.removedTests, "tests removed, renamed or given a skip/todo/only/fails/skipIf/runIf").toEqual([
+      // T39: Node 22 minimum, owner decision 2026-11-28 (the old titles named Node 20)
+      "tests/acceptance/T01/scaffold.test.ts: describe T01 scaffold: npm, ESM, Node 20+, toolchain",
+      "tests/acceptance/T01/scaffold.test.ts: it is ESM with engines node >=20",
       'tests/acceptance/T04/round1-verify.test.ts: it.each([ "vis://Planner/p1/public/../private/secret.md", "vis://Planner/p1/public/a/../../private/secret.md", "vis://Planner/../public/spec.md", "vis://Planner/./public/spec.md", "vis://Planner/p1/public/..", "vis://Planner/p1/public/a/..", ]) rejects %s',
       `tests/acceptance/T04/round2-verify.test.ts: it.each([ "VIS://Planner/p1/public/a.md", "vis://Planner/p1/PUBLIC/a.md", "vis://Planner/p1/public/%2e%2e/private/a.md", "vis://Planner/p1/public/..%2fprivate/a.md", "vis://Planner/p1/public/..\\\\private\\\\a.md", "vis://Planner/p1/public//a.md", "vis://Planner/p1/public/a.md/", \`vis://Planner/p1/public/a\${String.fromCodePoint(0x3000)}/b.md\`, "vis://Planner/p1/public/a\\nb.md", " vis://Planner/p1/public/a.md", "vis://Pl/anner/p1/public/a.md", ]) rejects %j`,
       'tests/acceptance/T04/round2-verify.test.ts: it.each([ "vis://Planner/p1/public/notes/résumé.md", "vis://Planner/p1/protected/.hidden", "vis://Planner/p1/private/a/...b", "vis://pkg.sub.Planner/p-1_x/public/a.md", ]) accepts %j',

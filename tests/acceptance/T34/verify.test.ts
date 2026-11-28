@@ -314,7 +314,7 @@ describe("T34 verify [indirection] run folders stay out without any `!` entry (n
     const r = await npm(["--version"], work, env, 60_000);
     expect(r.code, r.all).toBe(0);
     const major = Number(r.stdout.trim().split(".")[0]);
-    console.info(`T34 verify: npm ${r.stdout.trim()} packs here; engines.node >=20 bundles npm 9.6 or newer`);
+    console.info(`T34 verify: npm ${r.stdout.trim()} packs here; engines.node >=22.22.2 bundles npm 10 or newer`);
     expect(major === 6 || major >= 9, `npm ${r.stdout.trim()}`).toBe(true);
     const engines = readPkg().engines as Record<string, unknown> | undefined;
     if (engines?.npm === undefined) {

@@ -70,6 +70,13 @@ describe("wave 6 helpers proof", () => {
   it("T23 runCommand refuses npm test & node marker.cjs before spawning", async () => {
     const d = temp();
     writeScripts(d);
+    if (process.platform !== "win32") {
+      // T39: the refusal is for cmd.exe shims only (src/runtime/exec.ts). POSIX npm is a plain executable started
+      // without a shell, so `&` reaches it as a plain argument and marker.cjs never runs.
+      await runCommand({ name: "t", command: "npm test & node marker.cjs", cwd: d });
+      expect(existsSync(join(d, "marker.txt"))).toBe(false);
+      return;
+    }
     await expect(runCommand({ name: "t", command: "npm test & node marker.cjs", cwd: d })).rejects.toThrow(/&/);
     expect(existsSync(join(d, "marker.txt"))).toBe(false);
   });

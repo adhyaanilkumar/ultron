@@ -43,12 +43,17 @@ describe("T24: the T01/T02 build and lint tests keep their assertions", () => {
     it(`${file}: every it() title and expect() line of ${BASE_COMMIT} is still there`, () => {
       const base = assertionLines(baseText(file));
       const now = assertionLines(readFileSync(join(REPO, file), "utf8"));
-      for (const t of base.titles) expect(now.titles, `title removed: ${t}`).toContain(t);
+      // T39: Node 22 minimum, owner decision 2026-11-28: T01's engines title and assertion name 22.22.2, not 20.
+      const node22 = (x: string) =>
+        x
+          .replaceAll("is ESM with engines node >=20", "is ESM with engines node >=22.22.2")
+          .replaceAll("toMatch(/^>=\\s*20/)", "toMatch(/^>=\\s*22\\.22\\.2$/)");
+      for (const t of base.titles.map(node22)) expect(now.titles, `title removed: ${t}`).toContain(t);
       const left = [...now.expects];
       // Reviewed by the owner 2026-11-27: the language rename moved the grammar file, so the one expect line that
       // names it follows (src/language/vision.langium -> ultron.langium). Nothing else may change.
       const renamed = base.expects.map((x) =>
-        x.replaceAll("src/language/vision.langium", "src/language/ultron.langium"),
+        node22(x.replaceAll("src/language/vision.langium", "src/language/ultron.langium")),
       );
       for (const e of renamed) {
         const i = left.indexOf(e);

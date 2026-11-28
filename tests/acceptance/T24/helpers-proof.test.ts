@@ -1,6 +1,16 @@
 // T24: the helpers are proved against hand-made fixtures before any red result is trusted (lessons T18-dev-1).
 import { spawnSync } from "node:child_process";
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  rmSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -122,7 +132,11 @@ describe("T24 helpers: sandbox copy and child Vitest", () => {
     const b = snapshot(sb.dir);
     expect([...b.keys()]).toEqual([...a.keys()]);
     for (const [k, e] of a) expect(b.get(k)?.sha256, k).toBe(e.sha256);
-    expect(lstatSync(join(sb.dir, "node_modules")).isSymbolicLink()).toBe(true);
+    if (process.platform === "win32") expect(lstatSync(join(sb.dir, "node_modules")).isSymbolicLink()).toBe(true);
+    // T39, POSIX: node_modules is a real folder whose every entry is a link to the real one (helpers.ts).
+    else
+      for (const e of readdirSync(join(REPO, "node_modules")))
+        expect(lstatSync(join(sb.dir, "node_modules", e)).isSymbolicLink(), e).toBe(true);
     const st = spawnSync("git", ["status", "--porcelain"], { cwd: sb.dir, encoding: "utf8" });
     expect(st.status).toBe(0);
     expect(st.stdout.trim()).toBe("");

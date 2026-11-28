@@ -19,6 +19,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -123,6 +124,20 @@ export interface Sandbox {
 }
 
 /**
+ * Links `to` (the sandbox's node_modules) back to the real `nm`. Windows: one junction (Git for Windows reads it as
+ * a folder). POSIX (T39): a real folder holding one symlink per entry of `nm`, because git refuses every path below
+ * a symlink ("pathspec 'node_modules/x' is beyond a symbolic link"), which broke T01's `git check-ignore`.
+ */
+export function linkNodeModules(nm: string, to: string): void {
+  if (process.platform === "win32") {
+    symlinkSync(nm, to, "junction");
+    return;
+  }
+  mkdirSync(to);
+  for (const e of readdirSync(nm)) symlinkSync(join(nm, e), join(to, e));
+}
+
+/**
  * Copy the repo's working tree (tracked, untracked and ignored files alike, including the built
  * src/language/generated/ and dist/, but not .git/ or node_modules/) into a fresh temp dir, link
  * node_modules/ back with a junction, and make it a git repo with one commit, so the T01/T02 git checks work.
@@ -137,7 +152,7 @@ export function makeSandbox(src: string = REPO): Sandbox {
     copyFileSync(join(src, rel), to);
   }
   const nm = join(src, "node_modules");
-  if (existsSync(nm)) symlinkSync(nm, join(dir, "node_modules"), "junction");
+  if (existsSync(nm)) linkNodeModules(nm, join(dir, "node_modules"));
   const steps: string[][] = [
     ["init", "-q"],
     ["add", "-A"],
@@ -155,7 +170,11 @@ export function makeSandbox(src: string = REPO): Sandbox {
       // Remove the junction itself first so a recursive delete can never reach the real node_modules.
       const link = join(dir, "node_modules");
       try {
-        if (lstatSync(link).isSymbolicLink() || existsSync(link)) rmdirSync(link);
+        if (process.platform !== "win32" && !lstatSync(link).isSymbolicLink()) {
+          // POSIX: a real folder of links (linkNodeModules); unlink each link, never what it points to.
+          for (const e of readdirSync(link)) unlinkSync(join(link, e));
+          rmdirSync(link);
+        } else if (lstatSync(link).isSymbolicLink() || existsSync(link)) rmdirSync(link);
       } catch {
         /* no junction */
       }

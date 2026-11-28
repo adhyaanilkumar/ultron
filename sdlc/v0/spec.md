@@ -616,7 +616,7 @@ examples/sdlc/sdlc.ult  examples/sdlc/toy-repo/  examples/sdlc/fixtures/
 tests/unit/**  tests/e2e/**  tests/fixtures/bad/*.ult
 scripts/lint-chars.mjs            BOM / invisible / control-character check (L14, L15)
 ```
-Package manager: **npm** (pnpm uses junctions on Windows; avoid). ESM, Node 20+. Commands: `npm run build` (langium generate + tsc), `npm run lint` (biome + tsc --noEmit + lint-chars), `npm test` (vitest, offline). No git calls anywhere in `src/`.
+Package manager: **npm** (pnpm uses junctions on Windows; avoid). ESM, Node 22.22+ (owner, 2026-11-28, T39: langium 4.4 needs it; was Node 20+). Commands: `npm run build` (langium generate + tsc), `npm run lint` (biome + tsc --noEmit + lint-chars), `npm test` (vitest, offline). No git calls anywhere in `src/`.
 
 ---
 
@@ -718,7 +718,7 @@ Total ≈ 22 h.
 
 ### 10.1 Owner decisions, 2026-11-24 (final)
 1. Syntax: custom syntax with a real parser (md + YAML can't capture state).
-2. Runtime: TypeScript on Node 20+; Langium parser (no language server in wave 1); Zod 4 + Ajv; Vitest.
+2. Runtime: TypeScript on Node 22.22+ (was 20+; owner, 2026-11-28, T39); Langium parser (no language server in wave 1); Zod 4 + Ajv; Vitest.
 3. Objects: each object is its own Agent SDK session; contract output is schema-checked by the runtime.
 4. Agentic datatypes: the primitive/composite mapping of intent §6.4; embeddings and blobs are URI refs in V0.
 5. Polymorphism: both overloaded constructors by arg shape and interface dispatch.

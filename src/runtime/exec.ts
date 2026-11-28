@@ -104,7 +104,7 @@ export function cmdLine(file: string, args: string[]): string {
   return `/d /s /c "${[file, ...args].map(cmdArg).join(" ")}"`;
 }
 
-function systemExe(name: string): string {
+export function systemExe(name: string): string {
   const root = envGet(process.env, "SystemRoot") ?? "C:\\Windows";
   return join(root, "System32", name);
 }

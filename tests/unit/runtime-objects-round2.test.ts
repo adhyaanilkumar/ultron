@@ -10,6 +10,7 @@ import {
   rmdirSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -64,6 +65,8 @@ async function code(p: Promise<unknown> | (() => unknown)): Promise<string> {
   return "no error";
 }
 const LINK = process.platform === "win32" ? "junction" : "dir";
+/** Removes a planted link: a Windows junction goes with rmdir, a POSIX symlink with unlink (rmdir fails with ENOTDIR, T39). */
+const removeLink = (p: string): void => (process.platform === "win32" ? rmdirSync(p) : unlinkSync(p));
 
 describe("failed constructor: id reuse (spec decision 29)", () => {
   it("moves the failed folder to .failed/<id>-<time>/ and builds a fresh object", async () => {
@@ -129,7 +132,7 @@ describe("planted links", () => {
     symlinkSync(outside, join(r, ".agents", "A"), LINK);
     expect(await code(newObject({ root: r, classIr: A, args: {}, id: "x", runner: runner() }))).toBe("unsafe-dir");
     expect(readdirSync(outside)).toEqual([]);
-    rmdirSync(join(r, ".agents", "A"));
+    removeLink(join(r, ".agents", "A"));
   });
 
   it("a file at .agents is refused with unsafe-dir", async () => {
@@ -146,7 +149,7 @@ describe("planted links", () => {
     const ref = await newObject({ root: via, classIr: A, args: {}, id: "x", runner: runner() });
     expect(existsSync(join(real, ".agents", "A", "x", "object.json"))).toBe(true);
     expect(ref.dir).toBe(join(via, ".agents", "A", "x"));
-    rmdirSync(via);
+    removeLink(via);
   });
 });
 

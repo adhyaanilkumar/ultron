@@ -124,7 +124,10 @@ describe("node --test verdict (decision 50)", () => {
     const cwd = tmp();
     mkdirSync(join(cwd, "tests"));
     writeFileSync(join(cwd, "tests", "a.test.js"), "x", "utf8");
-    const cheat = `TAP version 13\n# Subtest: tests\\\\a.test.js\nok 1 - tests\\\\a.test.js\n  ---\n  type: 'test'\n  ...\n${SUMMARY(1, 1, 0)}`;
+    // node --test names the file with the platform's separator; TAP escapes a backslash as two (T39: on POSIX the
+    // name is tests/a.test.js, and tests\a.test.js would be one file name with a backslash in it).
+    const name = process.platform === "win32" ? "tests\\\\a.test.js" : "tests/a.test.js";
+    const cheat = `TAP version 13\n# Subtest: ${name}\nok 1 - ${name}\n  ---\n  type: 'test'\n  ...\n${SUMMARY(1, 1, 0)}`;
     const v = nodeTestVerdict(0, cheat, cwd);
     expect(v.passed).toBe(false);
     expect(v.why).toMatch(/a\.test\.js/);
