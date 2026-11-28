@@ -1,0 +1,127 @@
+// examples/sdlc/sdlc.ult with the entry point written as main(...) (T41). Both forms run the same.
+import "std/sdlc.ult"     // doc Intent, Spec, TaskList (waves of Task), Plan; type Review; interface Revisable
+
+abstract agent Stage implements Revisable {
+  model: "sonnet"
+  tools: ["Read", "Glob", "Grep", "Write", "Edit"]
+  workspace: "read"
+  prompt: """You are one stage of a software delivery pipeline. Write only your own state files."""
+  protected state log: markdown at "log.md"
+  revise(comment: text) -> ref<Doc>
+    """The owner asked for changes: {{comment}}. Update your output document and return it."""
+}
+
+agent Planner extends Stage {
+  public state intent: Intent at "intent.md"
+  constructor(idea: text) """The idea to plan: {{idea}}"""
+  plan() -> Intent ensures valid(intent)
+    """Write intent.md: Problem, Proposed outcome, Affected users and systems, Constraints, Open questions."""
+}
+
+agent SpecWriter extends Stage {
+  public state spec: Spec at "spec.md"
+  constructor(intent: ref<Intent>) """Your input is {{intent}}."""
+  design() -> Spec ensures valid(spec)
+    """Write spec.md from the intent. Flag every area of concern."""
+}
+
+agent Decomposer extends Stage {
+  public state tasks: TaskList at "tasks.md"
+  constructor(spec: ref<Spec>) """Your input is {{spec}}."""
+  split() -> TaskList ensures valid(tasks)
+    """Split the spec into at most 12 tasks grouped into dependency waves. Name each task's test files under tests/."""
+}
+
+agent Tester extends Stage {
+  workspace: "write"
+  commands: { test: "node --test" }              // exposed as the tool mcp__ultron__run(name: "test")
+  constructor(task: Task, repo: text) """Task {{task}} in repo {{repo}}."""
+  writeTests() -> Review """Write failing tests for each acceptance criterion. Run them; they must fail."""
+}
+
+agent Developer extends Stage {
+  // The repo is writable except the tester's acceptance tests (spec 4 Workspace row, decision 22).
+  workspace: { write: ["**"], deny: ["**/tests/acceptance/**"] }
+  commands: { test: "node --test" }
+  public state plan: Plan at "plan.md"
+  constructor(task: Task, repo: text) """Task {{task}} in repo {{repo}}."""
+  planWork() -> Plan ensures valid(plan) """Write plan.md: files, order, risks, proof."""
+  build(lastError: text) -> Review
+    """Implement the plan until the tests pass. Never edit the tests. Previous failure: {{lastError}}"""
+}
+
+// `repo` is a path relative to the project root (where `ultron run` starts), so it is text, not a uri.
+main(idea: text, repo: text) {
+  bind Gate to HumanGate
+  bind Escalator to JiraEscalator
+
+  fn gated(stage: Revisable, out: ref<Doc>, by: Gate) -> ref<Doc> {
+    let d = await approval(out, by: by)
+    while d.verdict == changes {
+      out = stage.revise(comment: d.comment)       // interface dispatch on Revisable
+      d = await approval(out, by: by)
+    }
+    if d.verdict == reject { raise Rejected(d.comment) }
+    return out
+  }
+
+  let owner = new Gate(name: "owner")
+  let jira  = new Escalator(project: "ESC", epic: "ESC-1")
+
+  let planner = new Planner(idea: idea)
+  let intent  = gated(stage: planner, out: planner.plan(), by: owner)
+  let writer  = new SpecWriter(intent: intent)
+  let spec    = gated(stage: writer, out: writer.design(), by: owner)
+  let splitter = new Decomposer(spec: spec)
+  let tasks   = gated(stage: splitter, out: splitter.split(), by: owner)
+
+  for wave in tasks.waves {
+    // The end-of-wave gate shows this wave's escalations (decision 51). `changes` re-runs each task whose latest
+    // try escalated, in a fresh try, and asks again (at most 3 times); `approve` goes on to the next wave;
+    // `reject` (or sendBack, which has no stage to go back to inside a wave) ends the run with Rejected.
+    let log = new WaveLog(wave: wave, tasks: tasks)
+    // At most 3 `changes` re-runs per wave; a 4th stops the run (decision 52). ultron has no arithmetic, so the
+    // count is three flags: re-run 1, 2 and 3 were asked for.
+    let rerun1 = false
+    let rerun2 = false
+    let rerun3 = false
+    let again = true
+    while again {
+      // The whole wave is looped every time, so each task keeps its index [i]; only due tasks run.
+      parallel for t in wave.tasks (max: 3) {      // a wave's tasks run in parallel (§4.1)
+        if log.due(task: t.id) {
+          // A fresh try with new Tester and Developer objects in every round. The log records how it ended.
+          try (rounds: 3) {
+            // The try sets `round` and `lastError` in its block: "" in round 1, then the previous round's error.
+            let tester = new Tester(task: t, repo: repo)
+            tester.writeTests()
+            let dev = new Developer(task: t, repo: repo)
+            gated(stage: dev, out: dev.planWork(), by: owner)
+            dev.build(lastError: lastError)
+            // Only this run counts (L10). The command is the program's; the task only narrows it to its own
+            // test files, and exec refuses any file outside the repo's tests/ folder.
+            let r = exec(cmd: "node --test", cwd: repo, under: "tests", files: t.tests,
+                         report: "node-test", timeout: "20m")
+            // A pass needs exit 0 and a TAP summary with at least one real test and no failure (decision 50).
+            if not r.passed { raise CommandFailed(r.log) }
+            log.passed(task: t.id)
+          } escalate (e) to jira {
+            // `e` names the escalation the try filed, so the wave gate can list it (decision 51).
+            log.escalated(task: t.id, escalation: e.id, kind: e.kind, doc: e.path)
+          }
+        }
+      }
+      // Escalations whose task passed later are resolved, so the run can still exit 0.
+      jira.resolve(ids: log.fixed(), note: "a later try of its task passed")
+      // A gate's subject is a doc ref: the WaveReport carries the TaskList ref and this wave's escalations.
+      let w = await approval(log.report(), by: owner, ask: "Wave done. Continue?")
+      if w.verdict == reject or w.verdict == sendBack { raise Rejected(w.comment) }
+      again = w.verdict == changes
+      if again and rerun3 { raise Rejected(log.limit(max: 3)) }
+      if again and rerun2 { rerun3 = true }
+      if again and rerun1 { rerun2 = true }
+      if again { rerun1 = true }
+    }
+  }
+  return tasks
+}

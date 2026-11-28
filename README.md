@@ -15,7 +15,7 @@ The language was called Vision until 2026-11-27; the name is now ultron (owner d
 
 ## A first example
 
-This is `examples/hello.ult`, whole:
+This is `examples/main/hello.ult` (`examples/hello.ult` with its entry point written as `main`), without its first comment line:
 
 ```text
 enum Tone { plain, formal }
@@ -40,7 +40,7 @@ agent Summarizer {
     """Read {{path}} and summarise it in at most five bullets."""
 }
 
-program Hello(file: uri) {
+main(file: uri) {
   let s = new Summarizer(tone: plain)
   let out = s.summarize(path: file)
   return out
@@ -53,9 +53,12 @@ program Hello(file: uri) {
 - `private state notes: markdown` is a state field. State is a file in the object's own folder. Only this object can touch a `private` file.
 - `constructor(tone: Tone)` takes checked arguments. The text in `"""` is a prompt, and `{{tone}}` is filled with the argument. It runs as the first turn of the object's session.
 - `summarize(path: uri) -> Summary` is a prompt method. The model must answer with a value that fits `Summary`. The runtime checks the answer against the schema.
-- `program Hello` is the entry point. `new` creates the object and its session. `s.summarize(...)` resumes that session. All call arguments are named.
+- `main(file: uri)` is the entry point. Its parameters are filled from `--arg`, and its result is the value it returns. `new` creates the object and its session. `s.summarize(...)` resumes that session. All call arguments are named.
+- A file has exactly one entry point, and `main` is a reserved word (no agent, type, `fn` or variable may be called `main`). The older form `program Hello(file: uri) { ... }` still works the same way; the shipped examples use it, and `examples/main/` has a copy of each one written with `main(...)`.
 
 ## Install and run
+
+To install ultron as a package and run a first program step by step (with the expected output, the logs, a gate and the commonest errors), read [INSTALL.md](INSTALL.md). This section runs ultron from a checkout.
 
 You need:
 
@@ -334,7 +337,8 @@ npm (not pnpm), ESM, TypeScript, Langium for the grammar. Tests run offline on t
 | `npm run lint` | Biome, a type check, and `scripts/lint-chars.mjs` (BOMs, invisible and control characters, literal unicode escapes) | `lint-chars: N files clean` |
 | `npm test` | `vitest run`, offline | `Test Files  N passed (N)` |
 | `npm run test:stress` | The process-heavy test files under CPU load | `Tests  N passed (N)` |
-| `npm pack` | Builds a fresh `dist/`, then packs exactly the tracked files of `std/`, `reference/` and `examples/`, the build, `README.md` and `package.json`. It refuses, naming the files, when the list in `package.json` differs from `git ls-files` or npm would pack anything else. Needs npm 9 or newer | `prepack: ok: N files` (on stderr) |
+| `npm run test:install` | Not part of `npm test`. Packs the project, installs the tarball into an empty temp prefix (needs the npm registry for the dependencies), then runs the installed `ultron --version`, `ultron check` and an offline run of the SDLC example. With `ULTRON_LIVE=1` it also runs `hello.ult` live once | `PASS` per step, `test:install: no step failed` |
+| `npm pack` | Builds a fresh `dist/`, then packs exactly the tracked files of `std/`, `reference/` and `examples/`, the build, `README.md`, `INSTALL.md` and `package.json`. It refuses, naming the files, when the list in `package.json` differs from `git ls-files` or npm would pack anything else. Needs npm 9 or newer | `prepack: ok: N files` (on stderr) |
 | `npm run pack:files` | Rewrites `files` in `package.json` from `git ls-files`. Run it after adding, removing or renaming a file in `std/`, `reference/` or `examples/`, and commit the result | `pack:files: ... N entries` |
 | `npm run pack:check` | The same two checks as `npm pack`, without the build | `pack:check: ok: N files` |
 

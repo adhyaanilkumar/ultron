@@ -13,7 +13,10 @@ QualifiedName returns string: ID ('.' ID)*;
 Name returns string:
     ID | 'doc' | 'type' | 'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri'
     | 'state' | 'max' | 'rounds' | 'approval' | 'model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace'
-    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to' | 'escalate';
+    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to' | 'escalate' | 'main';
+
+// A declaration name. `main` parses here so the checker can refuse it with a hint (T41: `main` is reserved).
+DeclName returns string: ID | 'main';
 
 Import: 'import' path=STRING;
 
@@ -22,13 +25,13 @@ Decl: Enum | TypeDecl | DocDecl | Interface | Agent | Program;
 type Named = Enum | TypeDecl | DocDecl | Interface | Agent;
 
 Enum:
-    doc=DOC_COMMENT? 'enum' name=ID '{' values+=Name (',' values+=Name)* ','? '}';
+    doc=DOC_COMMENT? 'enum' name=DeclName '{' values+=Name (',' values+=Name)* ','? '}';
 
 TypeDecl:
-    doc=DOC_COMMENT? 'type' name=ID '{' fields+=Field* '}';
+    doc=DOC_COMMENT? 'type' name=DeclName '{' fields+=Field* '}';
 
 DocDecl:
-    doc=DOC_COMMENT? 'doc' name=ID '{' fields+=Field* ('body' ':' body=Primitive)? '}';
+    doc=DOC_COMMENT? 'doc' name=DeclName '{' fields+=Field* ('body' ':' body=Primitive)? '}';
 
 Field:
     doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef ('=' default=Literal)?;
@@ -44,7 +47,7 @@ Primitive returns string:
     'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri';
 
 Interface:
-    doc=DOC_COMMENT? 'interface' name=ID
+    doc=DOC_COMMENT? 'interface' name=DeclName
     ('extends' supers+=[Interface:ID] (',' supers+=[Interface:ID])*)?
     '{' methods+=MethodSig* '}';
 
@@ -55,7 +58,7 @@ Param:
     doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef;
 
 Agent:
-    doc=DOC_COMMENT? (abstract?='abstract')? 'agent' name=ID
+    doc=DOC_COMMENT? (abstract?='abstract')? 'agent' name=DeclName
     ('extends' parent=[Agent:ID])?
     ('implements' ifaces+=[Interface:ID] (',' ifaces+=[Interface:ID])*)?
     '{' members+=Member* '}';
@@ -81,8 +84,10 @@ Method:
     ('ensures' ensures+=Expr (',' ensures+=Expr)*)?
     body=PROMPT?;
 
+// The entry point (T41): `main(params) { ... }`, or the old form `program Name(params) { ... }`. A `main` entry's
+// name is `main`; the checker allows one entry point per file.
 Program:
-    doc=DOC_COMMENT? 'program' name=ID '(' (params+=Param (',' params+=Param)*)? ')'
+    doc=DOC_COMMENT? ('program' name=ID | name='main') '(' (params+=Param (',' params+=Param)*)? ')'
     '{' binds+=Bind* fns+=Fn* body+=Stmt* '}';
 
 Bind: 'bind' iface=[Interface:ID] 'to' cls=[Agent:ID];

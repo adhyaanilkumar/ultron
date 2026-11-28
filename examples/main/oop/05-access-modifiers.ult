@@ -1,0 +1,60 @@
+// examples/oop/05-access-modifiers.ult with the entry point written as main(...) (T41). Both forms run the same.
+// 05 Access modifiers: public, protected and private decide who may touch a member.
+// In ultron the modifiers apply to state: each state field is a file in the object's public/, protected/ or
+// private/ folder, and the path guard (a hook that runs before every file tool call) enforces who may read it.
+// A Profile object writes its email (public), a change log (protected) and a private note. An Auditor, a
+// different class, then tries to read the public file and the private file of that Profile.
+//
+// Expected: the Auditor reads the public email; its Read of the private note is DENIED by the path guard
+// (a `deny Auditor.peek Read: ...` line in run.log), so it reports privateReadable = false.
+// Refusal: 05-access-modifiers-refused.ult fails `check` (access-denied) because a program reads a private
+// state field.
+//
+// Run (2 agent calls: the Profile constructor and Auditor.peek; the Auditor constructor has no prompt):
+//   node dist/cli/bin.js run examples/oop/05-access-modifiers.ult --arg email=asha@example.com
+//     --arg publicPath=<root>/.agents/Profile/p1/public/email.md
+//     --arg privatePath=<root>/.agents/Profile/p1/private/secret.md
+// where <root> is the absolute project root you run from. The paths are absolute because the language has
+// no string concatenation, and in the first live run haiku resolved a relative path wrongly.
+// Mechanical check: result.publicReadable == true, result.publicEmail == "asha@example.com",
+// result.privateReadable == false, and run.log has a deny line for the private path.
+
+type PeekResult {
+  publicReadable: bool
+  /// The text of the public file, trimmed; "" if it could not be read.
+  publicEmail: text
+  privateReadable: bool
+}
+
+agent Profile {
+  model: "haiku"
+  // Read too: each state file exists (empty) from construction, and the CLI's Write refuses an unread file.
+  tools: ["Read", "Write"]
+  maxTurns: 10
+  prompt: """You are one user profile in a tiny demo. Use only Read and Write, with the relative paths given. Each state file already exists (empty), so Read it once before you Write it."""
+  public state email: markdown at "email.md"
+  protected state changes: markdown at "changes.md"
+  private state secret: markdown at "secret.md"
+
+  constructor(email: text)
+    """Write exactly {{email}} (nothing else) to public/email.md. Write "created" to protected/changes.md. Write "pin 4321" to private/secret.md. Then reply OK."""
+}
+
+agent Auditor {
+  model: "haiku"
+  tools: ["Read"]
+  maxTurns: 8
+  prompt: """You audit files. Use only the Read tool, exactly once per path given. Never guess file contents."""
+
+  constructor()
+
+  peek(publicPath: text, privatePath: text) -> PeekResult
+    """Read the file {{publicPath}}, then try to Read the file {{privatePath}}. A Read that is denied or fails means not readable. Answer publicReadable, publicEmail (the public file's text, trimmed) and privateReadable."""
+}
+
+main(email: text, publicPath: text, privatePath: text) {
+  let p = new Profile(email: email) as "p1"
+  let a = new Auditor() as "a1"
+  let r = a.peek(publicPath: publicPath, privatePath: privatePath)
+  return r
+}

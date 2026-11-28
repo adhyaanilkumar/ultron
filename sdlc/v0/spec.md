@@ -10,7 +10,7 @@ Reads: `sdlc/v0/intent.md` (§6 answers are final), `docs/design-requirements.md
 
 > The language was called Vision until 2026-11-27; the name is now ultron (owner decision). Older records say Vision.
 
-An ultron program declares agent classes, typed data, interfaces and a `program` body. ultron parses it, checks it, compiles each class to an intermediate form (IR) plus JSON Schema contracts, and runs each object as its own Claude Agent SDK session. Every rule (tools, file access, contracts, datatypes) is enforced by runtime code: schemas, SDK options and hook callbacks. Prompt text never carries a rule.
+An ultron program declares agent classes, typed data, interfaces and one entry point, `main(...)` (or the older `program Name(...)`). ultron parses it, checks it, compiles each class to an intermediate form (IR) plus JSON Schema contracts, and runs each object as its own Claude Agent SDK session. Every rule (tools, file access, contracts, datatypes) is enforced by runtime code: schemas, SDK options and hook callbacks. Prompt text never carries a rule.
 
 ### 1.1 Goals (V0)
 | # | Goal | Proof |
@@ -63,7 +63,8 @@ An ultron program declares agent classes, typed data, interfaces and a `program`
 | `interface` | Agent Contract: method signatures only |
 | `agent` | Class: settings, state, constructors, methods. Modifier: `abstract` (`trusted` is reserved for v0.1) |
 | `package` | Optional first line `package name` (default: the file's directory). Used by `protected` (Java-like) |
-| `program` | Entry point with params, `bind`s, `fn`s and statements |
+| `main` | Entry point: `main(params) { ... }`, with params (filled from `--arg`), `bind`s, `fn`s and statements; its result is the value it returns. One per file; `main` is reserved (decision 64) |
+| `program` | The older entry-point form `program Name(params) { ... }`; still supported, same meaning (its run is recorded under `Name`) |
 
 ### 3.2 Grammar (Langium; synced with `src/language/ultron.langium`, T18)
 The block below is the real grammar, minus its file header. `src/language/ultron.langium` is the source of truth; the T18 acceptance test checks that both define the same rules.
@@ -81,7 +82,10 @@ QualifiedName returns string: ID ('.' ID)*;
 Name returns string:
     ID | 'doc' | 'type' | 'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri'
     | 'state' | 'max' | 'rounds' | 'approval' | 'model' | 'tools' | 'skills' | 'mcps' | 'hooks' | 'workspace'
-    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to';
+    | 'commands' | 'maxTurns' | 'budget' | 'prompt' | 'to' | 'escalate' | 'main';
+
+// A declaration name. `main` parses here so the checker can refuse it with a hint (T41: `main` is reserved).
+DeclName returns string: ID | 'main';
 
 Import: 'import' path=STRING;
 
@@ -90,13 +94,13 @@ Decl: Enum | TypeDecl | DocDecl | Interface | Agent | Program;
 type Named = Enum | TypeDecl | DocDecl | Interface | Agent;
 
 Enum:
-    doc=DOC_COMMENT? 'enum' name=ID '{' values+=Name (',' values+=Name)* ','? '}';
+    doc=DOC_COMMENT? 'enum' name=DeclName '{' values+=Name (',' values+=Name)* ','? '}';
 
 TypeDecl:
-    doc=DOC_COMMENT? 'type' name=ID '{' fields+=Field* '}';
+    doc=DOC_COMMENT? 'type' name=DeclName '{' fields+=Field* '}';
 
 DocDecl:
-    doc=DOC_COMMENT? 'doc' name=ID '{' fields+=Field* ('body' ':' body=Primitive)? '}';
+    doc=DOC_COMMENT? 'doc' name=DeclName '{' fields+=Field* ('body' ':' body=Primitive)? '}';
 
 Field:
     doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef ('=' default=Literal)?;
@@ -112,7 +116,7 @@ Primitive returns string:
     'text' | 'markdown' | 'code' | 'number' | 'bool' | 'signal' | 'embedding' | 'uri';
 
 Interface:
-    doc=DOC_COMMENT? 'interface' name=ID
+    doc=DOC_COMMENT? 'interface' name=DeclName
     ('extends' supers+=[Interface:ID] (',' supers+=[Interface:ID])*)?
     '{' methods+=MethodSig* '}';
 
@@ -123,7 +127,7 @@ Param:
     doc=DOC_COMMENT? name=Name (optional?='?')? ':' type=TypeRef;
 
 Agent:
-    doc=DOC_COMMENT? (abstract?='abstract')? 'agent' name=ID
+    doc=DOC_COMMENT? (abstract?='abstract')? 'agent' name=DeclName
     ('extends' parent=[Agent:ID])?
     ('implements' ifaces+=[Interface:ID] (',' ifaces+=[Interface:ID])*)?
     '{' members+=Member* '}';
@@ -149,8 +153,10 @@ Method:
     ('ensures' ensures+=Expr (',' ensures+=Expr)*)?
     body=PROMPT?;
 
+// The entry point (T41): `main(params) { ... }`, or the old form `program Name(params) { ... }`. A `main` entry's
+// name is `main`; the checker allows one entry point per file.
 Program:
-    doc=DOC_COMMENT? 'program' name=ID '(' (params+=Param (',' params+=Param)*)? ')'
+    doc=DOC_COMMENT? ('program' name=ID | name='main') '(' (params+=Param (',' params+=Param)*)? ')'
     '{' binds+=Bind* fns+=Fn* body+=Stmt* '}';
 
 Bind: 'bind' iface=[Interface:ID] 'to' cls=[Agent:ID];
@@ -299,6 +305,14 @@ agent Summarizer {
 }
 
 program Hello(file: uri) {
+  let s = new Summarizer(tone: plain)
+  let out = s.summarize(path: file)
+  return out
+}
+```
+The preferred way to write the entry point is `main` (decision 64, `examples/main/hello.ult`); the `program Hello` form above still works and is what the shipped examples use:
+```text
+main(file: uri) {
   let s = new Summarizer(tone: plain)
   let out = s.summarize(path: file)
   return out
@@ -757,6 +771,7 @@ Total ≈ 22 h.
 50. A trusted test run needs more than exit 0: `exec(..., report: "node-test")` adds `--test-reporter=tap`, and the result's `passed` is true only when the run exits 0, the last TAP summary reports `# tests` and `# pass` above 0 and `# fail 0`, and no test file shows up as a top-level test of its own (what Node reports when a file ends before its tests, e.g. `process.exit(0)` in the code it loads). A missing or zero-test summary is a failure; §3.6 raises `CommandFailed` unless `r.passed`. Write claims survive `ultron resume`: each `new` or call journals the claim keys it took (`claims`), and replay claims them again at the same iteration path before the run goes live; loop ends still release them (dev choice, approved by owner 2026-11-25, 2026-11-25). Task T17.
 51. The end-of-wave gate in §3.6 shows the wave's escalations in its subject (the TaskList plus the Escalation docs raised in that wave). Answering `changes` re-runs the escalated tasks of that wave (a fresh `try` for each) instead of exiting 1; `approve` continues; `reject` raises `Rejected` (owner, 2026-11-25; supersedes 47). Task T27.
 52. At most 3 `changes` re-runs per wave. A 4th `changes` stops the run as `Rejected` (exit 1); the message names the wave and says the re-run limit of 3 was reached. Resuming that run replays the recorded answers and stops again, so the way forward is a fresh `ultron run` after the fix (wording corrected 2026-11-25 after T27 round 2 verification) (owner, 2026-11-25). Task T27 round 2.
+64. The entry point is written `main(params) { ... }` (owner, 2026-11-27: "i like main better", then "keep it main() itself"): no type before it, no `->` after it; the result is the value the body returns. The old `program Name(params) { ... }` keeps working ("keep both for now"). A file has exactly one entry point: `main` and `program` in one file, or two of either, is an error naming both lines (`multiple-entry-points`); across imported files the compiler's `multiple-programs` rule applies as before. `main` is reserved in the two scopes where a bare name is looked up: the file's declarations (an agent, type, enum, doc or interface, and an enum value) and a program's variables and functions (a `fn`, a `let`, a `for` or `parallel for` variable, an `escalate (name)` error variable, and a parameter of a `fn`, `main` or `program`). A name `main` there is a `reserved-name` error with a one-line hint, and calling `main(...)` is one too. Names reached only through an owner stay allowed: a method, named constructor, state field, type or doc field, a parameter of a method or constructor, a named argument or object key `main:`. `Main` is an ordinary name. Where the grammar takes only a plain identifier (`package`, `program Name`, `bind`, `raise`, a type reference, `extends`/`implements`), `main` is a syntax error, like every keyword. A `main` program's compiled name is `main` (messages, `program.json`, `run.json`). The typed spellings `Summary main(...)` and `main(...) -> Summary` are not part of the language. Numbered 64 because the parked T21 branch uses 53-63. Task T41.
 
 ### 10.2 Design choices made in this spec (approve or change)
 - All call args are named; overloads are chosen by name set, then by Ajv validation.

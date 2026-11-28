@@ -86,8 +86,12 @@ describe("T34 unit: the `files` allow list (round 2: every tracked file by name;
   };
 
   it("names dist and the root README; every other entry is a file under std/, reference/ or examples/ that exists", () => {
-    const [dist, readme, ...rest] = files();
+    const [dist, readme, ...afterReadme] = files();
     expect([dist, readme]).toEqual(["dist", "./README.md"]);
+    // T36: INSTALL.md ships, owner-approved wave 15 merge (exactly one ./INSTALL.md root entry, and the file exists)
+    expect(afterReadme.filter((f) => /INSTALL\.md$/i.test(f))).toEqual(["./INSTALL.md"]);
+    expect(statSync(join(REPO, "INSTALL.md")).isFile()).toBe(true);
+    const rest = afterReadme.filter((f) => f !== "./INSTALL.md");
     expect(rest.length).toBeGreaterThan(10);
     for (const entry of rest) {
       expect(entry, entry).toMatch(/^(std|reference|examples)\/./);

@@ -107,6 +107,8 @@ export function expectedFiles(): { core: string[]; examples: string[] } {
     ...gitFiles("std"),
     ...gitFiles("reference"),
     "README.md",
+    // T36: INSTALL.md ships, owner-approved wave 15 merge
+    "INSTALL.md",
     "package.json",
     ...licenseFiles(),
   ];
