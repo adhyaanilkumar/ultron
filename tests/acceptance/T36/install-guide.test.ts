@@ -82,7 +82,8 @@ describe("T36 helpers (self-check of the tester's own tools)", () => {
   it("literalFor: a template placeholder matches anything, a short literal never counts", () => {
     const lits = sourceLiterals();
     expect(literalFor("ultron: no such file: <path>", lits)).toBeDefined();
-    expect(literalFor("ultron needs Node 20 or newer, but this is Node 18.19.0.", lits)).toBeDefined();
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    expect(literalFor("ultron needs Node 22.22.2 or newer, but this is Node 18.19.0.", lits)).toBeDefined();
     expect(literalFor("ultron: the moon is made of cheese and it broke.", lits)).toBeUndefined();
   });
 });
@@ -133,9 +134,11 @@ describe("T36 c1 [missing] INSTALL.md exists, is tracked and is linked from the 
 // ================================================================== what the sections say
 
 describe("T36 c1 the sections say what tasks.md asks", () => {
-  it("[missing] what to install first: Node 20 or newer, Claude Code, a plan login, no API key", () => {
+  // T39: Node 22 minimum, owner decision 2026-11-28
+  it("[missing] what to install first: Node 22 or newer, Claude Code, a plan login, no API key", () => {
     const t = section(SECTION.prereqs).text;
-    expect(t).toMatch(/Node(\.js)? 20 or newer|Node(\.js)? >= ?20|Node(\.js)? 20\+/i);
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    expect(t).toMatch(/Node(\.js)? 22 or newer|Node(\.js)? >= ?22|Node(\.js)? 22\+/i);
     expect(t).toMatch(/Claude Code/);
     expect(t, "how to log in").toMatch(/\/login|claude login|claude auth login/);
     expect(t, "the plan login, not an API key").toMatch(/plan/i);

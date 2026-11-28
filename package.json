@@ -5,7 +5,7 @@
   "description": "ultron: a programming language for agents, and the CLI that runs it (`ultron run app.ult`)",
   "type": "module",
   "engines": {
-    "node": ">=20",
+    "node": ">=22.22.2",
     "npm": ">=9"
   },
   "bin": {

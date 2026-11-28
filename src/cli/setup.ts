@@ -1,4 +1,4 @@
-// T35 first-run checks: Node older than 20, a billing variable, no `claude` program, no plan login. Each problem is
+// T35 first-run checks: Node older than MIN_NODE, a billing variable, no `claude` program, no plan login. Each problem is
 // two plain lines (the problem, then one line of advice) with no internal terms and never a value: not a key, not
 // an account detail. The login is read from `claude auth status --json`, and only its `loggedIn` and `authMethod`
 // fields and the exit code are looked at. Where and when main runs them: sdlc/v0/tasks/T35/plan.md.
@@ -10,7 +10,12 @@ import { BILLING_VARS, effectiveChildEnv, PROVIDER_SWITCH_VARS, planAuthVarsSet 
 /** Two lines: the problem, then one line of advice. */
 export type Problem = readonly [string, string];
 
-export const MIN_NODE_MAJOR = 20;
+/**
+ * The oldest Node ultron runs on (T39, owner 2026-11-28): langium 4.4.2 needs `^22.22.2 || ^24.15.0 || >=26` and
+ * its parser calls Object.groupBy, so Node 20 fails every parse. Keep in step with package.json `engines.node`.
+ */
+export const MIN_NODE: readonly [number, number, number] = [22, 22, 2];
+const MIN_NODE_TEXT = MIN_NODE.join(".");
 /** `claude auth status` gets this long before ultron gives up (the whole check stays well under 30 s). */
 export const LOGIN_TIMEOUT_MS = 20_000;
 /** Bytes of the status output kept; the status is a few hundred bytes. */
@@ -20,15 +25,28 @@ const KILL_WAIT_MS = 3_000;
 
 // ---------------------------------------------------------------- Node
 
-/** The plain two-line message when `version` (like `v18.19.0`) is older than Node 20, else undefined. */
+/** True when `[major, minor, patch]` is MIN_NODE or later. */
+function atLeastMin(v: readonly number[]): boolean {
+  for (let i = 0; i < MIN_NODE.length; i++) {
+    const a = v[i] ?? 0;
+    const b = MIN_NODE[i] as number;
+    if (a !== b) return a > b;
+  }
+  return true;
+}
+
+/**
+ * The plain two-line message when `version` (like `v18.19.0`) is older than MIN_NODE (compared by major, minor
+ * and patch; a missing minor or patch reads as 0, a suffix like `-pre` is ignored), else undefined.
+ */
 export function checkNodeVersion(version: string): string | undefined {
   const bare = String(version).trim().replace(/^v/i, "");
-  const m = /^(\d+)\./.exec(bare);
-  if (m && Number(m[1]) >= MIN_NODE_MAJOR) return undefined;
+  const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(bare);
+  if (m && atLeastMin([Number(m[1]), Number(m[2]), Number(m[3] ?? 0)])) return undefined;
   const shown = /^[0-9A-Za-z.+-]{1,40}$/.test(bare) ? `Node ${bare}` : "a Node whose version ultron cannot read";
   return [
-    `ultron needs Node ${MIN_NODE_MAJOR} or newer, but this is ${shown}.`,
-    `Install Node ${MIN_NODE_MAJOR} or newer from https://nodejs.org, then run ultron again.`,
+    `ultron needs Node ${MIN_NODE_TEXT} or newer, but this is ${shown}.`,
+    "Install a newer Node (the LTS from https://nodejs.org, or nvm install 22), then run ultron again.",
   ].join("\n");
 }
 
@@ -231,7 +249,9 @@ export function probeClaudeLogin(o: ProbeOptions): Promise<LoginProbe> {
       child =
         process.platform === "win32" && /\.(cmd|bat)$/i.test(exe)
           ? spawn(comspec(env), [cmdLine(exe, args)], { ...common, windowsVerbatimArguments: true })
-          : spawn(exe, args, { ...common, shell: false });
+          : // On POSIX the probe leads its own process group (as exec.ts does), so killTree's group kill also
+            // reaches anything a hung claude started; Windows kills the tree with taskkill /T instead.
+            spawn(exe, args, { ...common, shell: false, detached: process.platform !== "win32" });
     } catch {
       return done({ kind: "failed" });
     }

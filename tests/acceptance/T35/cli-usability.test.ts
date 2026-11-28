@@ -915,7 +915,8 @@ describe("T35 first run: Node older than 20", () => {
     expect(found, "a module in src/cli/ exports checkNodeVersion(version: string)").toBeDefined();
     const check = found?.fn as (v: string) => string | undefined;
     expect(typeof check).toBe("function");
-    for (const v of ["v20.0.0", "20.0.0", "v20.18.1", "v22.11.0", "v24.1.0", "v100.0.0"]) {
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    for (const v of ["v22.22.2", "22.22.2", "v22.23.0", "v24.1.0", "v26.0.0", "v100.0.0"]) {
       expect(check(v), v).toBeUndefined();
     }
     for (const v of ["v18.19.0", "v19.9.0", "v16.20.2", "v3.0.0", "v8.17.0", "18.19.0"]) {
@@ -925,7 +926,8 @@ describe("T35 first run: Node older than 20", () => {
       expect(ls, v).toHaveLength(2);
       expect(ls[0], v).toContain(v.replace(/^v/, ""));
       expect(String(text), v).toMatch(/Node/);
-      expect(String(text), v).toContain("20");
+      // T39: Node 22 minimum, owner decision 2026-11-28
+      expect(String(text), v).toContain("22.22");
       expect(internalTerms(String(text)), v).toEqual([]);
     }
   });
@@ -940,7 +942,8 @@ describe("T35 first run: Node older than 20", () => {
       const c = await cli(["check", file], { preload: pre, claude: false });
       const [first, advice] = expectSetupProblem(c);
       expect(first, show(c)).toContain("18.19.0");
-      expect(`${first}\n${advice}`).toContain("20");
+      // T39: Node 22 minimum, owner decision 2026-11-28
+      expect(`${first}\n${advice}`).toContain("22.22");
       expect(c.stdout).not.toMatch(/^ok: /m);
       const r = await cli(helloNoArg(proj), { preload: pre });
       const [rf] = expectSetupProblem(r);
@@ -951,11 +954,13 @@ describe("T35 first run: Node older than 20", () => {
   );
 
   it(
-    "[over-refusal] a Node that reports v20.0.0 checks fine",
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    "[over-refusal] a Node that reports v22.22.2 checks fine",
     async () => {
       const proj = project();
       mkdirSync(join(proj.home, "pre"), { recursive: true });
-      const pre = oldNodePreload(join(proj.home, "pre"), "v20.0.0");
+      // T39: Node 22 minimum, owner decision 2026-11-28
+      const pre = oldNodePreload(join(proj.home, "pre"), "v22.22.2");
       const r = await cli(["check", hello(proj)], { preload: pre, claude: false });
       expectExit(r, 0);
       expect(r.stdout).toMatch(/^ok: /m);

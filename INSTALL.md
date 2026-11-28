@@ -18,8 +18,8 @@ How to read the blocks:
 
 You need three things.
 
-1. **Node 20 or newer**, with npm. Check with `node --version`. Install it from https://nodejs.org if it is older
-   or missing.
+1. **Node 22 or newer** (22.22.2 at least), with npm. Check with `node --version`. Install it from
+   https://nodejs.org if it is older or missing. On macOS, `brew install node@22` (Homebrew) works too.
 2. **Claude Code**, the `claude` program. Install it with `npm install -g @anthropic-ai/claude-code`, then check
    that `claude --version` works in a new terminal.
 3. **A plan login.** ultron runs its agents on your Claude plan (Pro or Max), not on an API key. Start `claude`,
@@ -311,11 +311,11 @@ answers the gates automatically; leave it out to answer them yourself. The READM
 These are the messages exactly as ultron prints them, each with its fix.
 
 ```text error
-ultron needs Node 20 or newer, but this is Node 18.19.0.
-Install Node 20 or newer from https://nodejs.org, then run ultron again.
+ultron needs Node 22.22.2 or newer, but this is Node 18.19.0.
+Install a newer Node (the LTS from https://nodejs.org, or nvm install 22), then run ultron again.
 ```
 
-Your Node is too old. Install Node 20 or newer (the LTS from https://nodejs.org is fine), open a new terminal, and
+Your Node is too old. Install Node 22 or newer (the LTS from https://nodejs.org is fine; on macOS `brew install node@22`), open a new terminal, and
 check with `node --version`. If an older Node still answers, an old copy is first on your PATH.
 
 ```text error
@@ -361,3 +361,20 @@ project folder, or give the full path.
 
 Any other problem: `ultron <command> --help` shows the flags, and the README describes the language and the exit
 codes.
+
+## macOS dry run checklist
+
+ultron has been tested on Windows and in a Linux container, not yet on a Mac. On macOS, Claude Code keeps its login
+in the Keychain, not in a file, so ultron's plan-login check (it reads `claude auth status`) is unproven there
+until a person runs this list once on a real Mac and records the result. Until then, treat a login message on a
+Mac as possibly wrong and run `claude auth status` yourself.
+
+1. Install Node 22 or newer (`brew install node@22`) and Claude Code, and log in with `/login` in `claude`.
+2. Install the package as in "Install ultron", then check that `ultron --version` prints the version.
+3. In a new project folder, save `hello.ult` from "Your first program" and check that `ultron check hello.ult`
+   prints `ok: <path>`.
+4. Run a shipped example offline, as in "The SDLC example" (with `--driver fake`), and check that it exits 0.
+5. Run `hello.ult` live, on that Mac's own plan login (no `ANTHROPIC_API_KEY` set), and check that it prints a
+   result instead of a login or billing message.
+6. Write down the macOS version, `node --version`, `claude --version` and what each step printed, and send it
+   to the ultron maintainers.
