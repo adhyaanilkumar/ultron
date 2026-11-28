@@ -331,4 +331,4 @@ Rules live in runtime code. Prompt text never carries a rule.
 
 ## Contributing
 
-To build ultron from source, run its tests or change it, read [CONTRIBUTING.md](https://github.com/adhyaanilkumar/ultron/blob/main/CONTRIBUTING.md). ultron is MIT licensed ([LICENSE](LICENSE)).
+To build ultron from source, run its tests or change it, read `CONTRIBUTING.md` in the source repository (it is not part of the package). ultron is MIT licensed ([LICENSE](LICENSE)).
