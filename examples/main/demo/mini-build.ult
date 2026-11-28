@@ -26,9 +26,10 @@ agent Tester {
   model: "haiku"
   tools: ["Read", "Glob", "Write"]
   workspace: { read: ["project/**"], write: ["project/test/**"] }
-  writeTests(spec: ref<Spec>) -> Files
-    """Read the spec {{spec}} (file path below). Write node:test tests (ES modules), one test per behaviour, in ../../../project/test/<name>.test.js
-       (the project folder is three levels above your working directory). The code will be in ../src/ next to them. Answer with the files as test/<name>.test.js."""
+  writeTests(spec: ref<Spec>) -> Files ensures exists("project/test/*.test.js") // the runtime looks itself; no file: asked again
+    """Read the spec {{spec}} (its file path is below). Then write ONE file of node:test tests (ES modules), one test per behaviour.
+       Its name is <function>.test.js (slugify.test.js for slugify), in the project's test folder: the full path of that folder is below, after "you may write".
+       The tests import the function by name from ../src/<function>.js. Answer with files: ["test/<function>.test.js"]."""
 }
 
 agent Developer {
@@ -36,8 +37,8 @@ agent Developer {
   tools: ["Read", "Glob", "Write", "Edit"]
   workspace: { read: ["project/**"], write: ["project/src/**"] }
   build(spec: ref<Spec>, failure: text) -> Files
-    """Read the spec {{spec}} (file path below) and the tests in ../../../project/test/ (the project folder is three levels above your working directory).
-       Write the code in ../../../project/src/ so the tests pass; never write a test. Answer with the files as src/<name>.js.
+    """Read the spec {{spec}} (its file path is below) and the tests in ../../../project/test/. Write the code in ../../../project/src/
+       (the full paths of both folders are below) so the tests pass; never write a test. Answer with files: ["src/<function>.js"].
        The last test run (empty in round 1): {{failure}}"""
 }
 
