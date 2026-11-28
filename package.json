@@ -1,7 +1,8 @@
 {
-  "name": "ultron",
+  "name": "ultron-lang",
   "version": "0.0.1",
   "private": true,
+  "license": "MIT",
   "description": "ultron: a programming language for agents, and the CLI that runs it (`ultron run app.ult`)",
   "type": "module",
   "engines": {
@@ -15,6 +16,7 @@
     "dist",
     "./README.md",
     "./INSTALL.md",
+    "./LICENSE",
     "examples/demo/DEMO.md",
     "examples/demo/fixtures/edge-case/Developer.build.json",
     "examples/demo/fixtures/edge-case/Planner.plan.json",
@@ -146,7 +148,8 @@
     "generate": "langium generate",
     "pack:files": "node scripts/pack-files.mjs write",
     "pack:check": "node scripts/pack-files.mjs check",
-    "prepack": "node scripts/pack-files.mjs prepack npm run build"
+    "prepack": "node scripts/pack-files.mjs prepack npm run build",
+    "prepublishOnly": "node scripts/pack-files.mjs prepack npm run build"
   },
   "dependencies": {
     "@anthropic-ai/claude-agent-sdk": "0.3.331",
