@@ -4,6 +4,7 @@
 // the same way: never a shell for plain executables, metacharacters reach the process as plain args.
 import { appendFileSync, existsSync, mkdirSync, readdirSync, writeFileSync } from "node:fs";
 import { isAbsolute, join, resolve } from "node:path";
+import { logLine } from "../chars.js";
 import { canonical, isWithin } from "../guard/paths.js";
 import { runCommand, splitCommand } from "./exec.js";
 import { isPlainObject, programError } from "./values.js";
@@ -16,6 +17,12 @@ export interface ExecResult {
   /** With `report: "node-test"` (decision 50): the verdict of nodeTestVerdict, and the summary's test count. */
   passed?: boolean;
   tests?: number;
+  /**
+   * With `tail: N` (decision 65): the last N lines of what the command printed (plus the runtime's own notes, such
+   * as why a node --test run did not pass), each line cleaned like a log line, at most TAIL_MAX_CHARS. Plain text
+   * a program can hand to the next prompt; the log file stays the full record.
+   */
+  tail?: string;
 }
 
 export const DEFAULT_EXEC_TIMEOUT_MS = 20 * 60_000;
@@ -24,7 +31,11 @@ export const TIMEOUT_EXIT = 124;
 /** Exit code reported when the command could not start (missing binary, bad cwd). */
 export const SPAWN_FAILED_EXIT = 127;
 const MAX_TIMEOUT_MS = 24 * 3_600_000;
-const EXEC_ARGS = new Set(["cmd", "cwd", "timeout", "under", "files", "report"]);
+const EXEC_ARGS = new Set(["cmd", "cwd", "timeout", "under", "files", "report", "tail"]);
+/** The most lines `tail` may ask for (decision 65). */
+export const TAIL_MAX_LINES = 200;
+/** The longest `tail` text, in UTF-16 units; older text is dropped first, with a note. */
+export const TAIL_MAX_CHARS = 8_000;
 
 /** `500ms`, `30s`, `20m`, `1h`: a positive whole number and a unit. */
 export function parseTimeout(t: string): number {
@@ -46,6 +57,8 @@ export interface ExecRequest {
   timeoutMs: number;
   /** Decision 50: judge the run by node --test's TAP summary too (ExecResult.passed). */
   report?: "node-test";
+  /** Decision 65: put the last `tail` lines of the output in ExecResult.tail. */
+  tail?: number;
 }
 
 /** Checks `exec`'s named args before anything spawns. A relative `cwd` resolves against `base`. */
@@ -54,7 +67,7 @@ export function execRequest(args: Record<string, unknown>, base: string): ExecRe
   for (const k of Object.keys(args)) {
     if (!EXEC_ARGS.has(k)) {
       throw programError(
-        `exec: unknown option ${JSON.stringify(k)}; exec takes only cmd, cwd, timeout, under, files and report.`,
+        `exec: unknown option ${JSON.stringify(k)}; exec takes only cmd, cwd, timeout, under, files, report and tail.`,
       );
     }
   }
@@ -79,6 +92,13 @@ export function execRequest(args: Record<string, unknown>, base: string): ExecRe
     timeoutMs: timeout === undefined ? DEFAULT_EXEC_TIMEOUT_MS : parseTimeout(timeout),
   };
   if (report === "node-test") req.report = "node-test";
+  const tail = args.tail;
+  if (tail !== undefined) {
+    if (typeof tail !== "number" || !Number.isSafeInteger(tail) || tail < 1 || tail > TAIL_MAX_LINES) {
+      throw programError(`exec: tail must be a whole number of lines from 1 to ${TAIL_MAX_LINES}, e.g. tail: 40.`);
+    }
+    req.tail = tail;
+  }
   return req;
 }
 
@@ -169,6 +189,54 @@ function writeLog(runDir: string, text: string): string {
   }
 }
 
+/** Shortest environment value that is masked (shorter ones, like `1` or `true`, would mask ordinary text). */
+export const SECRET_MIN_CHARS = 6;
+const SECRET_NAME = /KEY|TOKEN|SECRET|PASSWORD|^ANTHROPIC_|^CLAUDE_CODE_OAUTH/i;
+export const REDACTED = "[redacted]";
+
+/**
+ * Decision 65: `text` with the value of every secret-looking environment variable replaced by `[redacted]`: a
+ * name that contains KEY, TOKEN, SECRET or PASSWORD, or starts with ANTHROPIC_ or CLAUDE_CODE_OAUTH (any case),
+ * with a value of SECRET_MIN_CHARS or more. The command runs with the viewer's environment and may print it; the
+ * tail goes into an agent's prompt. Longest values first, so a value that holds another is masked whole.
+ */
+export function redactSecrets(text: string, env: Record<string, string | undefined> = process.env): string {
+  const values = new Set<string>();
+  for (const [name, value] of Object.entries(env)) {
+    if (typeof value === "string" && value.length >= SECRET_MIN_CHARS && SECRET_NAME.test(name)) values.add(value);
+  }
+  let out = text;
+  for (const v of [...values].sort((a, b) => b.length - a.length)) out = out.split(v).join(REDACTED);
+  return out;
+}
+
+/**
+ * Decision 65: the last `lines` lines of `text` as plain text for a prompt. Line breaks (CRLF, CR, LF) end lines;
+ * each line is cleaned with `logLine` (control, bidi and invisible characters become `<U+XXXX>`, a TAB a space),
+ * trailing blank lines are dropped, and the result keeps at most TAIL_MAX_CHARS from the end, cut at a line start
+ * when it can be, after a note naming how many lines were dropped.
+ */
+export function tailText(text: string, lines: number): string {
+  const all = text.split(/\r\n|\r|\n/);
+  while (all.length > 0 && (all[all.length - 1] as string).trim() === "") all.pop();
+  const kept = all.slice(Math.max(0, all.length - lines)).map((l) => logLine(l));
+  const room = TAIL_MAX_CHARS - 64;
+  let dropped = all.length - kept.length;
+  let size = kept.reduce((n, l) => n + l.length + 1, 0);
+  while (kept.length > 1 && size > room) {
+    size -= (kept.shift() as string).length + 1;
+    dropped++;
+  }
+  let body = kept.join("\n");
+  if (body.length > room) {
+    body = body.slice(body.length - room);
+    // Cut on a code point: a low surrogate left at the start is the second half of a pair the cut split.
+    const first = body.charCodeAt(0);
+    if (first >= 0xdc00 && first <= 0xdfff) body = body.slice(1);
+  }
+  return dropped > 0 ? `[... ${dropped} earlier lines not shown ...]\n${body}` : body;
+}
+
 /** How long to wait for T23's runner to settle after the timeout aborted it (its tree kill). */
 const ABORT_GRACE_MS = 10_000;
 
@@ -219,9 +287,12 @@ export async function spawnExec(req: ExecRequest, runDir: string): Promise<ExecR
     if (timer !== undefined) clearTimeout(timer);
     if (grace !== undefined) clearTimeout(grace);
   }
-  const header = `# exec ${req.argv.join(" ")}
+  // The `#` lines are the runtime's own and are shared with the tail: secrets are masked in them (the output
+  // itself stays whole in the log file, which no agent can read).
+  if (note !== undefined) note = redactSecrets(note);
+  const header = redactSecrets(`# exec ${req.argv.join(" ")}
 # cwd ${req.cwd}
-`;
+`);
   const log = writeLog(
     runDir,
     `${header}${body}${
@@ -233,11 +304,18 @@ export async function spawnExec(req: ExecRequest, runDir: string): Promise<ExecR
     }`,
   );
   const out: ExecResult = { exitCode, log, durationMs: Date.now() - started };
+  const notes = note ? [`# ${note}`] : [];
   if (req.report === "node-test") {
     const v = nodeTestVerdict(exitCode, body, req.cwd);
     out.passed = v.passed;
     out.tests = v.tests;
-    if (!v.passed) appendFileSync(log, `# not passed: ${v.why}\n`, "utf8");
+    if (!v.passed) {
+      const why = redactSecrets(v.why);
+      appendFileSync(log, `# not passed: ${why}\n`, "utf8");
+      notes.push(`# not passed: ${why}`);
+    }
   }
+  // Decision 65: the tail is the end of the log without its header: the output, then the runtime's notes.
+  if (req.tail !== undefined) out.tail = tailText(redactSecrets([body, ...notes].join("\n")), req.tail);
   return out;
 }

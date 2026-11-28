@@ -574,6 +574,16 @@ describe("T34 v2 [indirection] [over-refusal] no git, shallow and sparse clones"
     expect(existsSync(join(dest, "examples"))).toBe(false);
     const c = script(dest, ["check"]);
     expect(c.code).toBe(1);
-    expect(c.stderr).toMatch(/tracked or built but would not ship \(\d+\): examples\/hello\.ult/);
+    // T38: examples/demo exists, so the first name is no longer examples/hello.ult. The pin stays strict: the count
+    // is every tracked file under examples/, and the list starts with the first of them in code-unit order.
+    const tracked = git(dest, "ls-files", "examples")
+      .split(/\r?\n/)
+      .filter((f) => f !== "")
+      .sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+    expect(tracked.length).toBeGreaterThan(0);
+    const m = /tracked or built but would not ship \((\d+)\): (examples\/[^\s,]+)/.exec(c.stderr);
+    expect(m, c.stderr).not.toBeNull();
+    expect(Number(m?.[1]), c.stderr).toBe(tracked.length);
+    expect(m?.[2], c.stderr).toBe(tracked[0]);
   }, 300_000);
 });

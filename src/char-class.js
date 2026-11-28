@@ -5,7 +5,7 @@
 //   - the runtime: src/chars.ts (`badChar`, `logLine`, `safeJson`) imports this file, and tsc emits it to
 //     dist/char-class.js (tsconfig.json `allowJs`), so the built dist/ needs nothing outside itself;
 //   - the lint script: scripts/lint-chars.mjs imports this file from src/, so `npm run lint` needs no build.
-// The runtime never imports from scripts/. This is plain JavaScript on purpose: Node 20 cannot import a .ts file,
+// The runtime never imports from scripts/. This is plain JavaScript on purpose: a .ts file would need a TypeScript step,
 // and the lint script must run on a fresh checkout.
 //
 // Every special character is written as a numeric code point, never as escape text: this file is linted too.

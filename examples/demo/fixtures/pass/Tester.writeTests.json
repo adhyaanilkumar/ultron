@@ -1,0 +1,44 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/test/slugify.test.js",
+        "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { slugify } from \"../src/slugify.js\";\n\ntest(\"lowercases and joins words with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"trims spaces at both ends\", () => {\n  assert.equal(slugify(\"  Mini build  \"), \"mini-build\");\n});\n\ntest(\"drops punctuation\", () => {\n  assert.equal(slugify(\"Hello, World!\"), \"hello-world\");\n});\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["test/slugify.test.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/test/slugify.test.js",
+        "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { slugify } from \"../src/slugify.js\";\n\ntest(\"lowercases and joins words with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"trims spaces at both ends\", () => {\n  assert.equal(slugify(\"  Mini build  \"), \"mini-build\");\n});\n\ntest(\"drops punctuation\", () => {\n  assert.equal(slugify(\"Hello, World!\"), \"hello-world\");\n});\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["test/slugify.test.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/test/slugify.test.js",
+        "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { slugify } from \"../src/slugify.js\";\n\ntest(\"lowercases and joins words with dashes\", () => {\n  assert.equal(slugify(\"Hello World\"), \"hello-world\");\n});\n\ntest(\"trims spaces at both ends\", () => {\n  assert.equal(slugify(\"  Mini build  \"), \"mini-build\");\n});\n\ntest(\"drops punctuation\", () => {\n  assert.equal(slugify(\"Hello, World!\"), \"hello-world\");\n});\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["test/slugify.test.js"]
+      }
+    }
+  ]
+]

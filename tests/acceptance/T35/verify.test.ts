@@ -946,7 +946,8 @@ describe("T35 verify: help, version and argv edge cases", () => {
   );
 
   it(
-    "[consumer] help and version work on a Node older than 20 (they come before the Node check)",
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    "[consumer] help and version work on a Node older than 22.22.2 (they come before the Node check)",
     async () => {
       const proj = project();
       mkdirSync(join(proj.home, "pre"), { recursive: true });

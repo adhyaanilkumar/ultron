@@ -70,8 +70,10 @@ function status(o: Record<string, unknown>): string {
 }
 
 describe("checkNodeVersion", () => {
-  it("accepts Node 20 and newer in every spelling", () => {
-    for (const v of ["v20.0.0", "20.0.0", "v20.18.1", "v22.11.0", "v24.1.0", "v100.0.0", "v20.0.0-pre"]) {
+  // T39: Node 22 minimum, owner decision 2026-11-28
+  it("accepts Node 22.22.2 and newer in every spelling", () => {
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    for (const v of ["v22.22.2", "22.22.2", "v22.23.0", "v24.1.0", "v100.0.0", "v24.0.0-pre"]) {
       expect(checkNodeVersion(v), v).toBeUndefined();
     }
   });
@@ -82,7 +84,8 @@ describe("checkNodeVersion", () => {
       const [first] = text.split("\n");
       expect(first, v).toContain(v.replace(/^v/, ""));
       expect(text).toMatch(/Node/);
-      expect(text).toContain("20");
+      // T39: Node 22 minimum, owner decision 2026-11-28
+      expect(text).toContain("22.22");
     }
   });
 

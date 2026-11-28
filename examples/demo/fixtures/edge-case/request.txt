@@ -1,0 +1,1 @@
+a titleCase(text) function: capitalise each word; an empty string stays empty

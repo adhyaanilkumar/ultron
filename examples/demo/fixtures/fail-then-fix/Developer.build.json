@@ -1,0 +1,44 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/src/slugify.js",
+        "content": "/** First try: joins on spaces only (forgets case, trimming and punctuation). */\nexport function slugify(text) {\n  return text.split(\" \").join(\"-\");\n}\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["src/slugify.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/src/slugify.js",
+        "content": "/** \"  Hello, World!  \" -> \"hello-world\": lower case, trimmed, words joined with dashes. */\nexport function slugify(text) {\n  return text\n    .trim()\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["src/slugify.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/src/slugify.js",
+        "content": "/** \"  Hello, World!  \" -> \"hello-world\": lower case, trimmed, words joined with dashes. */\nexport function slugify(text) {\n  return text\n    .trim()\n    .toLowerCase()\n    .split(/[^a-z0-9]+/)\n    .filter((w) => w.length > 0)\n    .join(\"-\");\n}\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["src/slugify.js"]
+      }
+    }
+  ]
+]

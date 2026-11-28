@@ -289,9 +289,10 @@ describe("T34 c1 [missing] [wrong type] package.json declares what dist/ needs",
     expect(pkg.type).toBe("module");
   });
 
-  it("[missing] `engines.node` states >=20", () => {
+  // T39: Node 22 minimum, owner decision 2026-11-28
+  it("[missing] `engines.node` states >=22.22.2", () => {
     const engines = readPkg().engines as Record<string, unknown> | undefined;
-    expect(engines?.node).toBe(">=20");
+    expect(engines?.node).toBe(">=22.22.2");
   });
 
   it("[wrong type] `bin.ultron` is a string path to a shipped file that starts with `#!/usr/bin/env node` and a LF", () => {

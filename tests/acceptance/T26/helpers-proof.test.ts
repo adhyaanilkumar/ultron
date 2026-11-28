@@ -25,10 +25,25 @@ import {
 
 const inChild = process.env.T26_CHILD === "1";
 
-/** CPU seconds a process has used so far (PowerShell; Windows only, like the rest of V0). */
+/**
+ * CPU seconds a process has used so far. Windows: PowerShell. T39: Linux reads /proc/<pid>/stat (utime + stime in
+ * clock ticks, 100 a second), macOS `ps -o time=` ([[dd-]hh:]mm:ss[.cc]); there is no PowerShell there.
+ */
 function cpuSeconds(pid: number): number {
-  const r = spawnSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).CPU`], { encoding: "utf8" });
-  return Number(r.stdout.trim());
+  if (process.platform === "win32") {
+    const r = spawnSync("powershell", ["-NoProfile", "-Command", `(Get-Process -Id ${pid}).CPU`], {
+      encoding: "utf8",
+    });
+    return Number(r.stdout.trim());
+  }
+  if (process.platform === "linux") {
+    const stat = readFileSync(`/proc/${pid}/stat`, "utf8");
+    const f = stat.slice(stat.lastIndexOf(")") + 2).split(" ");
+    return (Number(f[11]) + Number(f[12])) / 100;
+  }
+  const r = spawnSync("ps", ["-o", "time=", "-p", String(pid)], { encoding: "utf8" });
+  const [days, clock] = r.stdout.trim().includes("-") ? r.stdout.trim().split("-") : ["0", r.stdout.trim()];
+  return (clock ?? "").split(":").reduce((s, part) => s * 60 + Number(part), Number(days) * 24);
 }
 function alive(pid: number): boolean {
   try {

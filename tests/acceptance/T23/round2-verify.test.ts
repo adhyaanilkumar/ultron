@@ -3,7 +3,7 @@
 // real .exe in the cwd versus PATH. Developers never edit this file. Outputs are prefixed ("EXE=") because
 // readLog would read a bare absolute path (an 80 MB node.exe) as a log file.
 import { copyFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { delimiter, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { cleanTemps, type ExecApi, loadExec, readLog, settleWithin, tempDir } from "./helpers.js";
 
@@ -84,8 +84,10 @@ describe("T23 r2: PATH and the cwd", () => {
     const bin = tempDir();
     copyFileSync(process.execPath, join(cwd, "t23node.exe"));
     copyFileSync(process.execPath, join(bin, "t23node.exe"));
-    vi.stubEnv("PATH", `${bin};${process.env.PATH ?? ""}`);
-    const r = await attempt(`t23node -e "process.stdout.write('EXE='+process.execPath)"`, cwd);
+    // T39: POSIX has no PATHEXT, so the bare name there is the whole file name; PATH is split on `:` there.
+    vi.stubEnv("PATH", `${bin}${delimiter}${process.env.PATH ?? ""}`);
+    const bare = WIN ? "t23node" : "t23node.exe";
+    const r = await attempt(`${bare} -e "process.stdout.write('EXE='+process.execPath)"`, cwd);
     expect(r.ok, JSON.stringify(r)).toBe(true);
     if (r.ok) expect(r.log.toLowerCase()).toBe(`exe=${join(bin, "t23node.exe")}`.toLowerCase());
   }, 60_000);

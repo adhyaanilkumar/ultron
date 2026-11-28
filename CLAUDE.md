@@ -63,7 +63,7 @@ Site `adhyasworkspace-45421657.atlassian.net`, project **ESC** (kanban, no sprin
 Within 280 characters unless the content needs more. Explain new terms in one line.
 
 ## Commands
-npm (not pnpm), ESM, Node 20+. Run `npm install` once.
+npm (not pnpm), ESM, Node 22.22+ (owner, 2026-11-28: langium needs it). Run `npm install` once.
 | Command | Does | Success line |
 |---|---|---|
 | `npm run build` | `langium generate` (`src/language/ultron.langium` to gitignored `src/language/generated/`), then `tsc` to `dist/` | exits 0; `Langium generator finished successfully`, no tsc output |

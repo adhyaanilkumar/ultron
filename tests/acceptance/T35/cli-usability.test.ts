@@ -35,7 +35,7 @@
 //   with no file, a file with no program to run: exactly two stderr lines (the problem naming the file, then one
 //   line of advice), no help dump.
 // - First-run problems (exit 1, exactly two stderr lines, no `run:` line, nothing written: no `.ultron/`, no
-//   `.agents/`): Node older than 20; a billing variable set (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
+//   `.agents/`): Node older than 22.22.2 (T39); a billing variable set (ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN,
 //   CLAUDE_CODE_USE_BEDROCK, CLAUDE_CODE_USE_VERTEX) without --allow-api-key; no `claude` on PATH; `claude auth
 //   status` says not logged in, or a login that is not `claude.ai`, or cannot be read (garbage, a non-zero exit
 //   without status JSON, a hang). They are checked before anything is built or written, for a `run` (and
@@ -46,7 +46,7 @@
 // - Messages are plain words: no task ids, decision numbers, error class names, stack traces or file:line
 //   positions of ultron's own code; never an account value (e-mail, organization, ids, folders) or a key value.
 // - `checkNodeVersion(version: string): string | undefined`, exported from a module in src/cli/: undefined for
-//   Node 20 or newer, else the two-line text the CLI prints.
+//   Node 22.22.2 or newer (T39), else the two-line text the CLI prints.
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -909,13 +909,15 @@ describe("T35 first run: a billing variable is set", () => {
   );
 });
 
-describe("T35 first run: Node older than 20", () => {
-  it("[wrong type] checkNodeVersion (exported from src/cli/) refuses < 20 with two lines, accepts >= 20", async () => {
+// T39: Node 22 minimum, owner decision 2026-11-28
+describe("T35 first run: Node older than 22.22.2", () => {
+  it("[wrong type] checkNodeVersion (exported from src/cli/) refuses < 22.22.2 with two lines, accepts >= 22.22.2", async () => {
     const found = await cliExport("checkNodeVersion");
     expect(found, "a module in src/cli/ exports checkNodeVersion(version: string)").toBeDefined();
     const check = found?.fn as (v: string) => string | undefined;
     expect(typeof check).toBe("function");
-    for (const v of ["v20.0.0", "20.0.0", "v20.18.1", "v22.11.0", "v24.1.0", "v100.0.0"]) {
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    for (const v of ["v22.22.2", "22.22.2", "v22.23.0", "v24.1.0", "v26.0.0", "v100.0.0"]) {
       expect(check(v), v).toBeUndefined();
     }
     for (const v of ["v18.19.0", "v19.9.0", "v16.20.2", "v3.0.0", "v8.17.0", "18.19.0"]) {
@@ -925,7 +927,8 @@ describe("T35 first run: Node older than 20", () => {
       expect(ls, v).toHaveLength(2);
       expect(ls[0], v).toContain(v.replace(/^v/, ""));
       expect(String(text), v).toMatch(/Node/);
-      expect(String(text), v).toContain("20");
+      // T39: Node 22 minimum, owner decision 2026-11-28
+      expect(String(text), v).toContain("22.22");
       expect(internalTerms(String(text)), v).toEqual([]);
     }
   });
@@ -940,7 +943,8 @@ describe("T35 first run: Node older than 20", () => {
       const c = await cli(["check", file], { preload: pre, claude: false });
       const [first, advice] = expectSetupProblem(c);
       expect(first, show(c)).toContain("18.19.0");
-      expect(`${first}\n${advice}`).toContain("20");
+      // T39: Node 22 minimum, owner decision 2026-11-28
+      expect(`${first}\n${advice}`).toContain("22.22");
       expect(c.stdout).not.toMatch(/^ok: /m);
       const r = await cli(helloNoArg(proj), { preload: pre });
       const [rf] = expectSetupProblem(r);
@@ -951,11 +955,13 @@ describe("T35 first run: Node older than 20", () => {
   );
 
   it(
-    "[over-refusal] a Node that reports v20.0.0 checks fine",
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    "[over-refusal] a Node that reports v22.22.2 checks fine",
     async () => {
       const proj = project();
       mkdirSync(join(proj.home, "pre"), { recursive: true });
-      const pre = oldNodePreload(join(proj.home, "pre"), "v20.0.0");
+      // T39: Node 22 minimum, owner decision 2026-11-28
+      const pre = oldNodePreload(join(proj.home, "pre"), "v22.22.2");
       const r = await cli(["check", hello(proj)], { preload: pre, claude: false });
       expectExit(r, 0);
       expect(r.stdout).toMatch(/^ok: /m);

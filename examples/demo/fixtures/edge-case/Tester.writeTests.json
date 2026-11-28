@@ -1,0 +1,44 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/test/title-case.test.js",
+        "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { titleCase } from \"../src/title-case.js\";\n\ntest(\"capitalises every word\", () => {\n  assert.equal(titleCase(\"hello big world\"), \"Hello Big World\");\n});\n\ntest(\"lowercases the other letters\", () => {\n  assert.equal(titleCase(\"hELLO wORLD\"), \"Hello World\");\n});\n\ntest(\"an empty string stays empty\", () => {\n  assert.equal(titleCase(\"\"), \"\");\n});\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["test/title-case.test.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/test/title-case.test.js",
+        "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { titleCase } from \"../src/title-case.js\";\n\ntest(\"capitalises every word\", () => {\n  assert.equal(titleCase(\"hello big world\"), \"Hello Big World\");\n});\n\ntest(\"lowercases the other letters\", () => {\n  assert.equal(titleCase(\"hELLO wORLD\"), \"Hello World\");\n});\n\ntest(\"an empty string stays empty\", () => {\n  assert.equal(titleCase(\"\"), \"\");\n});\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["test/title-case.test.js"]
+      }
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "../../../project/test/title-case.test.js",
+        "content": "import { test } from \"node:test\";\nimport assert from \"node:assert/strict\";\nimport { titleCase } from \"../src/title-case.js\";\n\ntest(\"capitalises every word\", () => {\n  assert.equal(titleCase(\"hello big world\"), \"Hello Big World\");\n});\n\ntest(\"lowercases the other letters\", () => {\n  assert.equal(titleCase(\"hELLO wORLD\"), \"Hello World\");\n});\n\ntest(\"an empty string stays empty\", () => {\n  assert.equal(titleCase(\"\"), \"\");\n});\n"
+      }
+    },
+    {
+      "structured": {
+        "files": ["test/title-case.test.js"]
+      }
+    }
+  ]
+]

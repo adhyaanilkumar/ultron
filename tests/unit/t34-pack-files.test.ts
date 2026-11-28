@@ -634,7 +634,8 @@ describe("T34 r2 unit: the real package.json", () => {
     expect(p.scripts["pack:files"]).toBe("node scripts/pack-files.mjs write");
     expect(p.scripts["pack:check"]).toBe("node scripts/pack-files.mjs check");
     expect(p.scripts.build).toBe("langium generate && tsc -p tsconfig.json");
-    expect(p.engines).toEqual({ node: ">=20", npm: ">=9" });
+    // T39: Node 22 minimum, owner decision 2026-11-28
+    expect(p.engines).toEqual({ node: ">=22.22.2", npm: ">=9" });
     const lock = JSON.parse(readFileSync(join(REPO, "package-lock.json"), "utf8")) as {
       packages: Record<string, { engines?: Record<string, string> }>;
     };

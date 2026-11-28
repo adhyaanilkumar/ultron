@@ -51,7 +51,7 @@ describe("T01 criterion 1: npm run build / lint pass (npm test is run by the tes
   });
 });
 
-describe("T01 scaffold: npm, ESM, Node 20+, toolchain", () => {
+describe("T01 scaffold: npm, ESM, Node 22.22.2+, toolchain", () => {
   const pkg = JSON.parse(read("package.json")) as {
     type?: string;
     engines?: { node?: string };
@@ -70,9 +70,10 @@ describe("T01 scaffold: npm, ESM, Node 20+, toolchain", () => {
     expect(pkg.packageManager ?? "npm").toMatch(/^npm/);
   });
 
-  it("is ESM with engines node >=20", () => {
+  // T39: Node 22 minimum, owner decision 2026-11-28
+  it("is ESM with engines node >=22.22.2", () => {
     expect(pkg.type).toBe("module");
-    expect(pkg.engines?.node).toMatch(/^>=\s*20/);
+    expect(pkg.engines?.node).toMatch(/^>=\s*22\.22\.2$/);
   });
 
   it("defines build, lint and test scripts; lint runs biome, tsc and lint-chars", () => {
