@@ -112,6 +112,12 @@ const GATES: Entry[] = [
   },
   { file: "tests/acceptance/T35/verify2.test.ts", win: 2, posix: 0, reason: ENV_CASE },
   {
+    file: "tests/acceptance/T38/round3-exists.test.ts",
+    win: 1,
+    posix: 0,
+    reason: `an 8.3 short name or a trailing dot of .agents: ${DOS}`,
+  },
+  {
     file: "tests/acceptance/T39/login-probe-posix.test.ts",
     win: 0,
     posix: 1,
@@ -142,6 +148,12 @@ const GATES: Entry[] = [
   { file: "tests/live/env.ts", win: 1, posix: 0, reason: "hasDeviceName(): Windows device names (CON, NUL) only" },
   { file: "tests/unit/guard-paths.test.ts", win: 2, posix: 0, reason: `${CASE}; ${DOS}` },
   { file: "tests/unit/runtime-exec.test.ts", win: 6, posix: 0, reason: CMD },
+  {
+    file: "tests/unit/session/ref-notes.test.ts",
+    win: 1,
+    posix: 0,
+    reason: `a short-name or trimmed (trailing dot/space) segment: ${DOS}`,
+  },
   { file: "tests/unit/t25-followups.test.ts", win: 1, posix: 0, reason: "the PowerShell process-snapshot helper" },
   { file: "tests/unit/t29-core-once.test.ts", win: 1, posix: 0, reason: `${CASE}; ${DOS}` },
   { file: "tests/unit/t33-live-versions.test.ts", win: 3, posix: 0, reason: DOS },
