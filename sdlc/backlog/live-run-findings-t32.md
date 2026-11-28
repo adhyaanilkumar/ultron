@@ -16,3 +16,8 @@ Doc slip only; fixed in tasks.md wording when T32 is merged.
 4. **Read-only live folder (T33):** `ULTRON_LIVE_DIR` on an existing folder the user cannot write to is accepted; the run then fails every check with misleading reasons. Checking would need a write; refused by design so far.
 5. **Scrubber limits (T32):** a user name glued to letters or digits, or used as an identifier key or MCP server name, is not scrubbed. Read every new recording in full before committing it.
 6. **Very long live folder (T33):** the CLI may shorten (hash) the transcript folder name for a very long path, which would make the personal-context check fail. Unmeasured.
+
+## Added 2026-11-28 (wave 16)
+7. **Flaky unit test (Windows):** `tests/unit/cli-setup.test.ts` "a claude that never answers: timeout, within the limit plus a little" failed once with `EBUSY: resource busy or locked, rmdir` on its temp folder while another chunk run loaded the machine; 3 of 3 re-runs alone passed. Cause is probably the killed probe's tree still holding the folder at cleanup; retry the `rmdir` a few times.
+8. **Windows orphan (T39):** a `claude` that exits and leaves a child that closed its stdout is not killed by the login probe; a Windows job object is the real fix.
+9. **Pass/fail of the demo trusts the Developer's code under `node --test`** with the viewer's full environment (see demo-advisories.md).
