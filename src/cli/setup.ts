@@ -247,17 +247,30 @@ export function probeClaudeLogin(o: ProbeOptions): Promise<LoginProbe> {
     // The probe dies with ultron. On POSIX it leads its own process group, so a terminal's Ctrl+C (or a kill of
     // ultron) does not reach it: until it answers, a signal or an exit of this process kills that group first.
     // A signal is then passed on (re-raised) unless someone else also listens for it. All of it is synchronous.
+    //
+    // POSIX: the group, not the leader, is what gets killed, whatever the leader's exit state. A claude that has
+    // already exited can leave a child that still holds the probe's stdout (so the probe has not answered); that
+    // child is still in the group, and the group id (the leader's pid) stays taken while any member lives. An
+    // empty group answers ESRCH. Only called while the probe is unsettled, or at the moment it settles.
+    const killGroup = () => {
+      const pid = child?.pid;
+      if (typeof pid !== "number" || process.platform === "win32") return;
+      try {
+        process.kill(-pid, "SIGKILL");
+      } catch {
+        // no member left
+      }
+    };
     const killNow = () => {
+      if (process.platform !== "win32") return killGroup();
       const pid = child?.pid;
       if (typeof pid !== "number" || child.exitCode !== null || child.signalCode !== null) return;
       try {
-        if (process.platform === "win32") {
-          // taskkill /T also ends what a .cmd shim started; child.kill() would end only its cmd.exe.
-          spawnSync(systemExe("taskkill.exe"), ["/T", "/F", "/PID", String(pid)], {
-            stdio: "ignore",
-            windowsHide: true,
-          });
-        } else process.kill(-pid, "SIGKILL");
+        // taskkill /T also ends what a .cmd shim started; child.kill() would end only its cmd.exe.
+        spawnSync(systemExe("taskkill.exe"), ["/T", "/F", "/PID", String(pid)], {
+          stdio: "ignore",
+          windowsHide: true,
+        });
       } catch {
         // already gone
       }
@@ -311,6 +324,10 @@ export function probeClaudeLogin(o: ProbeOptions): Promise<LoginProbe> {
     child.on("close", (code) => {
       unguard();
       if (timedOut) return;
+      // Same rule as the timeout and the signal paths: nothing the probe started outlives its answer. A child
+      // that closed its stdout but stayed in the group ends here (POSIX; Windows finds a tree only by a living
+      // root pid, and that root has just exited).
+      killGroup();
       finish({ kind: "exited", code, stdout: Buffer.concat(chunks).subarray(0, MAX_STATUS_BYTES).toString("utf8") });
     });
   });
