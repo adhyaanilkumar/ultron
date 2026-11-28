@@ -9,10 +9,9 @@ You need Node 22.22.2 or newer, and [Claude Code](https://claude.com/claude-code
 ```sh
 npm install -g ultron-lang
 ultron --version
-ultron setup
 ```
 
-`ultron setup` checks Node, Claude Code and your login and tells you what to fix. The command the package installs is `ultron`. [INSTALL.md](INSTALL.md) walks through a first program step by step, with the expected output, where the logs are, how to answer a gate and the commonest errors.
+`ultron run` checks Node, Claude Code and your login before it starts and tells you in plain words what to fix. The command the package installs is `ultron`. [INSTALL.md](INSTALL.md) walks through a first program step by step, with the expected output, where the logs are, how to answer a gate and the commonest errors.
 
 ## What works today
 
