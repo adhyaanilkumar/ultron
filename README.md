@@ -6,11 +6,11 @@
 
 The language was called Vision until 2026-11-27; the name is now ultron (owner decision). Older records say Vision.
 
-**V0, in development, not released** (2026-11-27, version 0.0.1, branch `v0-lang`).
+**V0, first release: `ultron-lang` 0.0.1** (2026-11-28). Install it with `npm install -g ultron-lang` (Node 22.22.2 or newer; see [INSTALL.md](INSTALL.md)). The command it installs is `ultron`.
 
-- The V0 task list is merged except T21 (more Max-plan auth checks, parked in `sdlc/backlog/`; the base check, T19, is merged). Waves 10 to 14 were merged on 2026-11-27: the checker in the CLI, `std/core.ult` loaded once, the output schema and structured-output tool the real Claude CLI needs, a package that ships exactly its tracked files plus a fresh build, `--help`, `--version` and plain setup errors, and agent sessions that carry none of the local Claude Code memory, account e-mail or git status. The first live runs found bugs offline tests could not see, which is why every task that touches the Claude CLI now gets a live smoke check.
-- Working and tested offline: the parser, checker, compiler, objects and constructors, the session manager, the tool and path guards, gates, `try ... escalate`, `parallel for`, the journal and `ultron resume`, the CLI, and the sample SDLC program in `examples/sdlc/`.
-- **Live proof so far:** `examples/hello.ult` and the eleven programs in `examples/oop/` (class, object, constructor, enum, access modifiers, interface, abstract class, encapsulation, abstraction, inheritance, polymorphism) ran against real Claude on a plan login and passed. `sdlc.ult` has not run live. Tested on Windows 11 only. Known gaps are listed in `sdlc/backlog/` and in tasks T32 to T40 of `sdlc/v0/tasks.md` (packaging, `--help`, Linux and macOS, and agent sessions carrying local Claude Code context).
+- **Done:** the V0 task list is merged, except T21 (more Max-plan auth checks, parked in `sdlc/backlog/`; the base check, T19, is merged). That covers the parser, checker, compiler, objects and constructors, the session manager, the tool and path guards, gates, `try ... escalate`, `parallel for`, the journal and `ultron resume`, the CLI (`--help`, `--version`, `setup`), and `main(params)` as the entry point.
+- **Live proof:** `examples/hello.ult`, the eleven programs in `examples/oop/` and the "Mini build" demo in `examples/demo/` ran against real Claude on a plan login. A clean install from the packed tarball is tested on Windows and Linux (`npm run test:install`). `sdlc.ult` has not run live.
+- **Not proven yet:** macOS (the login stored in the Keychain is untested), skills, MCPs and hooks (the fields parse but are not wired), and agents that own other agents (parked). Gaps are listed in `sdlc/backlog/` and in `sdlc/v0/tasks.md`.
 - The spec is `sdlc/v0/spec.md`. Task status is in `sdlc/v0/tasks.md`.
 
 ## A first example
