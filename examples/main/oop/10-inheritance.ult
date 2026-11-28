@@ -1,0 +1,64 @@
+// examples/oop/10-inheritance.ult with the entry point written as main(...) (T41). Both forms run the same.
+// 10 Inheritance: an is-a relation. A child class reuses and extends its parent and may override a method.
+// Notification is the parent: it has the shared prompt and two methods, send and sign. EmailNotification and
+// SmsNotification extend it. Each child overrides send (same signature, its own prompt) and narrows the
+// tools; neither overrides sign, so both reuse the parent's sign unchanged.
+//
+// Expected: email.send answers channel email, sms.send answers channel sms (the overrides), and email.sign
+// (inherited, not overridden) answers the sender the parent defines.
+// Refusal: 10-inheritance-refused.ult fails `check` (tools-widened: a child adds a tool the parent lacks;
+// signature-mismatch: an override changes the signature).
+//
+// Run (3 agent calls; the constructors have no prompt):
+//   node dist/cli/bin.js run examples/oop/10-inheritance.ult --arg to=asha
+// Mechanical check: result.email.channel == "email", result.sms.channel == "sms",
+// result.signature.sender == "ultron-notify".
+
+enum Channel { generic, email, sms, push }
+
+type Sent {
+  channel: Channel
+  /// The message as it would be delivered.
+  delivered: text
+}
+
+type Signature {
+  sender: text
+}
+
+agent Notification {
+  model: "haiku"
+  tools: ["Read"]
+  maxTurns: 4
+  prompt: """You deliver notifications in a demo. The sender name is ultron-notify."""
+  constructor()
+
+  send(to: text, message: text) -> Sent
+    """Deliver {{message}} to {{to}} on no particular channel: answer channel generic and delivered = the message."""
+
+  sign() -> Signature
+    """Answer the sender name you were given."""
+}
+
+agent EmailNotification extends Notification {
+  tools: []
+  prompt: """You are the email channel."""
+  override send(to: text, message: text) -> Sent
+    """Deliver {{message}} to {{to}} as an email: answer channel email and delivered = the message with a greeting line."""
+}
+
+agent SmsNotification extends Notification {
+  tools: []
+  prompt: """You are the SMS channel."""
+  override send(to: text, message: text) -> Sent
+    """Deliver {{message}} to {{to}} as an SMS: answer channel sms and delivered = the message in at most 20 characters."""
+}
+
+main(to: text) {
+  let e = new EmailNotification()
+  let s = new SmsNotification()
+  let r1 = e.send(to: to, message: "Your order shipped")
+  let r2 = s.send(to: to, message: "Your order shipped")
+  let r3 = e.sign()
+  return { email: r1, sms: r2, signature: r3 }
+}

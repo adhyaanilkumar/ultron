@@ -1,0 +1,8 @@
+// expect: access-denied @o.secret
+// Same package as owner.ult, but private state is readable by the owner object only.
+import "owner.ult"
+
+program P() {
+  let o = new Owner()
+  return o.secret
+}

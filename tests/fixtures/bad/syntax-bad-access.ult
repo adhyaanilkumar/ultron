@@ -1,0 +1,7 @@
+// expect-line: 6
+// expect-message: internal|state
+// Access modifiers are public, protected, private only.
+agent Keeper {
+  model: "sonnet"
+  internal state notes: markdown
+}

@@ -1,0 +1,38 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/spec.md",
+        "content": "---\nnotes:\n  - slugify(text) is exported from src/slugify.js\n  - it lowercases every letter\n  - it trims spaces at both ends\n  - it joins the words with single dashes and drops punctuation\n---\n# Spec: slugify(text)\n\nExample: slugify(\"  Hello, World!  \") returns \"hello-world\".\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/spec.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/spec.md",
+        "content": "---\nnotes:\n  - slugify(text) is exported from src/slugify.js\n  - it lowercases every letter\n  - it trims spaces at both ends\n  - it joins the words with single dashes and drops punctuation\n---\n# Spec: slugify(text)\n\nExample: slugify(\"  Hello, World!  \") returns \"hello-world\".\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/spec.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/spec.md",
+        "content": "---\nnotes:\n  - slugify(text) is exported from src/slugify.js\n  - it lowercases every letter\n  - it trims spaces at both ends\n  - it joins the words with single dashes and drops punctuation\n---\n# Spec: slugify(text)\n\nExample: slugify(\"  Hello, World!  \") returns \"hello-world\".\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/spec.md"
+    }
+  ]
+]

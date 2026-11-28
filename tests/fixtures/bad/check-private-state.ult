@@ -1,0 +1,7 @@
+// expect: access-denied @o.secret
+import "../check/pkg/a/owner.ult"
+
+program P() {
+  let o = new Owner()
+  return o.secret
+}

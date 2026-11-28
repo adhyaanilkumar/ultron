@@ -1,0 +1,7 @@
+// Another package may read public state.
+import "../a/owner.ult"
+
+program P() {
+  let o = new Owner()
+  return o.title
+}

@@ -1,0 +1,46 @@
+// 09 Abstraction: hide complexity behind a simple API.
+// The caller sees one method, play(title) -> PlayResult {state, title}. Behind it the VideoPlayer does several
+// hidden steps (load, decode, render) and records them in a private file. The caller never sees those steps:
+// the closed output schema allows only state and title, and the transcript is kept where no agent can read it.
+// The runtime checks `ensures valid(steps)` after the call, so the hidden work is verified, not trusted.
+//
+// Expected: play answers state playing and echoes the title; private/steps.json exists, fits StepLog and
+// lists the three steps.
+//
+// Run (1 agent call; the constructor has no prompt):
+//   node dist/cli/bin.js run examples/oop/09-abstraction.ult --arg title=Intro
+// Mechanical check: result.state == "playing", result.title == "Intro", the result has exactly the keys
+// state and title, and .agents/VideoPlayer/vp1/private/steps.json has 3 steps.
+
+enum PlayerState { stopped, buffering, playing }
+
+type StepLog {
+  steps: text[]
+}
+
+type PlayResult {
+  state: PlayerState
+  title: text
+}
+
+agent VideoPlayer {
+  model: "haiku"
+  tools: ["Write"]
+  maxTurns: 6
+  prompt: """You are a video player in a demo. You have no real video; you simulate the work."""
+  // Typed JSON state starts absent, so `ensures valid(steps)` proves the hidden work happened (a markdown
+  // state starts as an empty file and `exists` would always pass: RESULTS.md, bug 1).
+  private state steps: StepLog at "steps.json"
+
+  constructor()
+
+  play(title: text) -> PlayResult
+    ensures valid(steps)
+    """Play {{title}}. Internally: write the JSON {"steps": ["load {{title}}", "decode frames", "render"]} to private/steps.json. Then answer only state playing and title {{title}}."""
+}
+
+program AbstractionDemo(title: text) {
+  let player = new VideoPlayer() as "vp1"
+  let r = player.play(title: title)
+  return r
+}

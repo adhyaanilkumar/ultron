@@ -1,0 +1,66 @@
+// Mini build (T38): a feature request becomes a spec, tests and code; the runtime's own node --test decides.
+doc Spec {
+  notes: text[]
+  body: markdown
+}
+
+type Files {
+  files: text[]
+}
+
+agent Planner {
+  model: "haiku"
+  tools: ["Read", "Glob", "Write"]
+  workspace: { read: ["project/**"] }
+  public state spec: Spec at "spec.md"
+  plan(request: text) -> Spec ensures valid(spec)
+    """Write the file public/spec.md (exactly that path) for this request: {{request}}
+       Its lines, in order: `---`, then `notes:`, then one `  - "<behaviour>"` per behaviour (short, in double quotes, no double quote or backslash inside; the first one names the function and its file, src/<name>.js),
+       then `---`, then the spec as markdown with examples. `notes` is the only key between the `---` lines (no title)."""
+  revise(comment: text) -> Spec ensures valid(spec)
+    """The viewer asked for changes: {{comment}}. Write public/spec.md again, in the same layout as before."""
+}
+
+agent Tester {
+  model: "haiku"
+  tools: ["Read", "Glob", "Write"]
+  workspace: { read: ["project/**"], write: ["project/test/**"] }
+  writeTests(spec: ref<Spec>) -> Files ensures exists("project/test/*.test.js") // the runtime looks itself; no file: asked again
+    """Read the spec {{spec}} (its file path is below). Then write ONE file of node:test tests (ES modules), one test per behaviour.
+       Its name is <function>.test.js (slugify.test.js for slugify), in the project's test folder: the full path of that folder is below, after "you may write".
+       The tests import the function by name from ../src/<function>.js. Answer with files: ["test/<function>.test.js"]."""
+}
+
+agent Developer {
+  model: "sonnet"
+  tools: ["Read", "Glob", "Write", "Edit"]
+  workspace: { read: ["project/**"], write: ["project/src/**"] }
+  build(spec: ref<Spec>, failure: text) -> Files
+    """Read the spec {{spec}} (its file path is below) and the tests in ../../../project/test/. Write the code in ../../../project/src/
+       (the full paths of both folders are below) so the tests pass; never write a test. Answer with files: ["src/<function>.js"].
+       The last test run (empty in round 1): {{failure}}"""
+}
+
+main(request: text) {
+  let viewer = new HumanGate(name: "viewer")
+  let planner = new Planner()
+  let spec = planner.plan(request: request)
+  let d = await approval(spec, by: viewer, ask: "Build this spec?")
+  while d.verdict == changes {
+    spec = planner.revise(comment: d.comment)
+    d = await approval(spec, by: viewer, ask: "Build this spec?")
+  }
+  if d.verdict != approve { raise Rejected(d.comment) }
+
+  let tests = new Tester().writeTests(spec: spec)
+  let dev = new Developer()
+  try (rounds: 3) {
+    let code = dev.build(spec: spec, failure: lastError)
+    // The runtime runs the tests itself; a failed run's last lines go to the next round as lastError.
+    let r = exec(cmd: "node --test", cwd: "project/test", report: "node-test", tail: 100, timeout: "2m")
+    if not r.passed { raise CommandFailed(r.tail) }
+    let outcome = { passed: r.passed, exitCode: r.exitCode, log: r.log }
+    return { spec: spec, files: [tests.files, code.files], tests: outcome }
+  } escalate (e) to new FileEscalator()
+  raise CommandFailed("node --test still fails after 3 rounds")
+}

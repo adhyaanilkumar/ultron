@@ -1,0 +1,8 @@
+// Explicit package `team` in another directory: same package as c/team-owner.ult, so protected is readable.
+package team
+import "../c/team-owner.ult"
+
+program P() {
+  let o = new TeamOwner()
+  return o.notes
+}

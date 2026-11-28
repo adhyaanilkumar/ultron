@@ -1,0 +1,829 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > cards 1`] = `
+{
+  "CriticGate": {
+    "capabilities": {
+      "pushNotifications": false,
+      "streaming": false,
+    },
+    "defaultInputModes": [
+      "application/json",
+    ],
+    "defaultOutputModes": [
+      "application/json",
+    ],
+    "description": "ultron agent CriticGate.",
+    "name": "CriticGate",
+    "skills": [
+      {
+        "description": "{{ask}} Review {{subject}}.",
+        "id": "approve",
+        "inputModes": [
+          "application/json",
+        ],
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "ask": {
+              "type": "string",
+            },
+            "subject": {
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          "required": [
+            "subject",
+          ],
+          "type": "object",
+        },
+        "name": "approve",
+        "outputModes": [
+          "application/json",
+        ],
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "type": "string",
+            },
+            "verdict": {
+              "enum": [
+                "approve",
+                "changes",
+                "reject",
+                "sendBack",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "verdict",
+            "comment",
+          ],
+          "type": "object",
+        },
+        "tags": [
+          "CriticGate",
+          "prompt",
+        ],
+      },
+    ],
+    "version": "0.0.1",
+  },
+  "StyleCritic": {
+    "capabilities": {
+      "pushNotifications": false,
+      "streaming": false,
+    },
+    "defaultInputModes": [
+      "application/json",
+    ],
+    "defaultOutputModes": [
+      "application/json",
+    ],
+    "description": "You review documents strictly and briefly.",
+    "name": "StyleCritic",
+    "skills": [
+      {
+        "description": "Check {{subject}} against the rules. Write findings, then decide.",
+        "id": "review",
+        "inputModes": [
+          "application/json",
+        ],
+        "inputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "subject": {
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          "required": [
+            "subject",
+          ],
+          "type": "object",
+        },
+        "name": "review",
+        "outputModes": [
+          "application/json",
+        ],
+        "outputSchema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "type": "string",
+            },
+            "verdict": {
+              "enum": [
+                "approve",
+                "changes",
+                "reject",
+                "sendBack",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "verdict",
+            "comment",
+          ],
+          "type": "object",
+        },
+        "tags": [
+          "StyleCritic",
+          "prompt",
+        ],
+      },
+    ],
+    "version": "0.0.1",
+  },
+}
+`;
+
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > classes 1`] = `
+[
+  {
+    "abstract": true,
+    "chain": [
+      "Critic",
+    ],
+    "constructors": [
+      {
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object",
+        },
+        "params": [],
+      },
+    ],
+    "hooks": [],
+    "implements": [
+      "Reviewer",
+    ],
+    "instantiable": false,
+    "mcps": [],
+    "methods": {
+      "review": {
+        "abstract": true,
+        "definedIn": "Critic",
+        "ensures": [],
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "subject": {
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          "required": [
+            "subject",
+          ],
+          "type": "object",
+        },
+        "name": "review",
+        "native": false,
+        "output": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "type": "string",
+            },
+            "verdict": {
+              "enum": [
+                "approve",
+                "changes",
+                "reject",
+                "sendBack",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "verdict",
+            "comment",
+          ],
+          "type": "object",
+        },
+        "params": [
+          {
+            "name": "subject",
+            "optional": false,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+        ],
+      },
+    },
+    "model": "sonnet",
+    "name": "Critic",
+    "package": "",
+    "prompt": "You review documents strictly and briefly.",
+    "promptChain": [
+      {
+        "class": "Critic",
+        "text": "You review documents strictly and briefly.",
+      },
+    ],
+    "skills": [],
+    "state": [
+      {
+        "access": "protected",
+        "declaredIn": "Critic",
+        "name": "findings",
+        "path": "findings.md",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "contentMediaType": "text/markdown",
+          "type": "string",
+        },
+        "type": "markdown",
+      },
+    ],
+    "tools": [
+      "Read",
+      "Glob",
+      "Grep",
+      "Write",
+    ],
+  },
+  {
+    "abstract": false,
+    "chain": [
+      "Critic",
+      "StyleCritic",
+    ],
+    "constructors": [
+      {
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "rules": {
+              "type": "string",
+            },
+          },
+          "required": [
+            "rules",
+          ],
+          "type": "object",
+        },
+        "params": [
+          {
+            "name": "rules",
+            "optional": false,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "string",
+            },
+          },
+        ],
+        "prompt": "Load these style rules: {{rules}}",
+      },
+      {
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "rulesFile": {
+              "format": "uri",
+              "type": "string",
+            },
+          },
+          "required": [
+            "rulesFile",
+          ],
+          "type": "object",
+        },
+        "name": "fromFile",
+        "params": [
+          {
+            "name": "rulesFile",
+            "optional": false,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "format": "uri",
+              "type": "string",
+            },
+          },
+        ],
+        "prompt": "Read the style rules in {{rulesFile}}.",
+      },
+    ],
+    "extends": "Critic",
+    "hooks": [],
+    "implements": [
+      "Reviewer",
+    ],
+    "instantiable": true,
+    "mcps": [],
+    "methods": {
+      "review": {
+        "abstract": false,
+        "definedIn": "StyleCritic",
+        "ensures": [
+          {
+            "args": [],
+            "kind": "fn",
+            "name": "exists",
+            "positional": [
+              {
+                "kind": "var",
+                "name": "findings",
+              },
+            ],
+          },
+        ],
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "subject": {
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          "required": [
+            "subject",
+          ],
+          "type": "object",
+        },
+        "name": "review",
+        "native": false,
+        "output": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "type": "string",
+            },
+            "verdict": {
+              "enum": [
+                "approve",
+                "changes",
+                "reject",
+                "sendBack",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "verdict",
+            "comment",
+          ],
+          "type": "object",
+        },
+        "params": [
+          {
+            "name": "subject",
+            "optional": false,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+        ],
+        "prompt": "Check {{subject}} against the rules. Write findings, then decide.",
+      },
+    },
+    "model": "sonnet",
+    "name": "StyleCritic",
+    "package": "",
+    "prompt": "You review documents strictly and briefly.",
+    "promptChain": [
+      {
+        "class": "Critic",
+        "text": "You review documents strictly and briefly.",
+      },
+    ],
+    "skills": [],
+    "state": [
+      {
+        "access": "protected",
+        "declaredIn": "Critic",
+        "name": "findings",
+        "path": "findings.md",
+        "schema": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "contentMediaType": "text/markdown",
+          "type": "string",
+        },
+        "type": "markdown",
+      },
+    ],
+    "tools": [
+      "Read",
+      "Write",
+    ],
+  },
+  {
+    "abstract": false,
+    "chain": [
+      "CriticGate",
+    ],
+    "constructors": [
+      {
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {},
+          "required": [],
+          "type": "object",
+        },
+        "params": [],
+      },
+    ],
+    "hooks": [],
+    "implements": [
+      "Gate",
+    ],
+    "instantiable": true,
+    "mcps": [],
+    "methods": {
+      "approve": {
+        "abstract": false,
+        "definedIn": "CriticGate",
+        "ensures": [],
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "ask": {
+              "type": "string",
+            },
+            "subject": {
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          "required": [
+            "subject",
+          ],
+          "type": "object",
+        },
+        "name": "approve",
+        "native": false,
+        "output": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "type": "string",
+            },
+            "verdict": {
+              "enum": [
+                "approve",
+                "changes",
+                "reject",
+                "sendBack",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "verdict",
+            "comment",
+          ],
+          "type": "object",
+        },
+        "params": [
+          {
+            "name": "subject",
+            "optional": false,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          {
+            "name": "ask",
+            "optional": true,
+            "schema": {
+              "$schema": "https://json-schema.org/draft/2020-12/schema",
+              "type": "string",
+            },
+          },
+        ],
+        "prompt": "{{ask}} Review {{subject}}.",
+      },
+    },
+    "model": "haiku",
+    "name": "CriticGate",
+    "package": "",
+    "prompt": "",
+    "promptChain": [],
+    "skills": [],
+    "state": [],
+    "tools": [
+      "Read",
+    ],
+  },
+]
+`;
+
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > contracts 1`] = `
+{
+  "CriticGate": {
+    "class": "CriticGate",
+    "methods": {
+      "approve": {
+        "errors": [
+          "ContractViolation",
+          "MaxTurns",
+          "Budget",
+          "ApiError",
+          "UsageLimit",
+          "Stalled",
+          "GuardViolation",
+        ],
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "ask": {
+              "type": "string",
+            },
+            "subject": {
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          "required": [
+            "subject",
+          ],
+          "type": "object",
+        },
+        "output": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "type": "string",
+            },
+            "verdict": {
+              "enum": [
+                "approve",
+                "changes",
+                "reject",
+                "sendBack",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "verdict",
+            "comment",
+          ],
+          "type": "object",
+        },
+      },
+    },
+    "tools": [
+      "Read",
+    ],
+  },
+  "StyleCritic": {
+    "class": "StyleCritic",
+    "methods": {
+      "review": {
+        "errors": [
+          "ContractViolation",
+          "MaxTurns",
+          "Budget",
+          "ApiError",
+          "UsageLimit",
+          "Stalled",
+          "GuardViolation",
+        ],
+        "input": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "subject": {
+              "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+              "type": "string",
+              "x-ultron-ref": "Doc",
+            },
+          },
+          "required": [
+            "subject",
+          ],
+          "type": "object",
+        },
+        "output": {
+          "$schema": "https://json-schema.org/draft/2020-12/schema",
+          "additionalProperties": false,
+          "properties": {
+            "comment": {
+              "type": "string",
+            },
+            "verdict": {
+              "enum": [
+                "approve",
+                "changes",
+                "reject",
+                "sendBack",
+              ],
+              "type": "string",
+            },
+          },
+          "required": [
+            "verdict",
+            "comment",
+          ],
+          "type": "object",
+        },
+      },
+    },
+    "tools": [
+      "Read",
+      "Write",
+    ],
+  },
+}
+`;
+
+exports[`T05 reviewers.vis compiles > snapshot: ClassIR, ProgramIR, contracts and cards > program 1`] = `
+{
+  "binds": [
+    {
+      "class": "StyleCritic",
+      "interface": "Reviewer",
+    },
+  ],
+  "body": [
+    {
+      "kind": "let",
+      "name": "r",
+      "type": "Reviewer",
+      "value": {
+        "args": [
+          {
+            "name": "rulesFile",
+            "value": {
+              "kind": "lit",
+              "value": "file:///rules.md",
+            },
+          },
+        ],
+        "class": "Reviewer",
+        "kind": "new",
+      },
+    },
+    {
+      "kind": "let",
+      "name": "d",
+      "value": {
+        "args": [
+          {
+            "name": "subject",
+            "value": {
+              "kind": "var",
+              "name": "doc",
+            },
+          },
+        ],
+        "kind": "call",
+        "method": "review",
+        "receiver": {
+          "kind": "var",
+          "name": "r",
+        },
+      },
+    },
+    {
+      "kind": "let",
+      "name": "g",
+      "value": {
+        "args": [],
+        "class": "CriticGate",
+        "kind": "new",
+      },
+    },
+    {
+      "kind": "let",
+      "name": "d2",
+      "value": {
+        "args": [
+          {
+            "name": "subject",
+            "value": {
+              "kind": "var",
+              "name": "doc",
+            },
+          },
+          {
+            "name": "ask",
+            "value": {
+              "kind": "lit",
+              "value": "Is this ready?",
+            },
+          },
+        ],
+        "kind": "call",
+        "method": "approve",
+        "receiver": {
+          "kind": "var",
+          "name": "g",
+        },
+      },
+    },
+    {
+      "cases": [
+        {
+          "body": [
+            {
+              "kind": "return",
+              "value": {
+                "kind": "var",
+                "name": "d2",
+              },
+            },
+          ],
+          "default": false,
+          "value": "approve",
+        },
+        {
+          "body": [
+            {
+              "error": "Rejected",
+              "kind": "raise",
+              "message": {
+                "kind": "access",
+                "member": "comment",
+                "receiver": {
+                  "kind": "var",
+                  "name": "d2",
+                },
+              },
+            },
+          ],
+          "default": true,
+        },
+      ],
+      "kind": "match",
+      "subject": {
+        "kind": "access",
+        "member": "verdict",
+        "receiver": {
+          "kind": "var",
+          "name": "d2",
+        },
+      },
+    },
+  ],
+  "fns": [],
+  "input": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "additionalProperties": false,
+    "properties": {
+      "doc": {
+        "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+        "type": "string",
+        "x-ultron-ref": "Doc",
+      },
+    },
+    "required": [
+      "doc",
+    ],
+    "type": "object",
+  },
+  "name": "Review",
+  "params": [
+    {
+      "name": "doc",
+      "optional": false,
+      "schema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "pattern": "^ult://[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*/[A-Za-z0-9_-][A-Za-z0-9_.-]*/(public|protected|private)/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+)(/([^/\\\\%\\s.][^/\\\\%\\s]*|\\.[^/\\\\%\\s.][^/\\\\%\\s]*|\\.\\.[^/\\\\%\\s]+))*$",
+        "type": "string",
+        "x-ultron-ref": "Doc",
+      },
+    },
+  ],
+}
+`;

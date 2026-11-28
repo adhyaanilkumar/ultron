@@ -1,0 +1,9 @@
+// expect: state-retyped @notes#2
+agent Parent {
+  model: "sonnet"
+  protected state notes: markdown
+}
+
+agent Child extends Parent {
+  protected state notes: text
+}

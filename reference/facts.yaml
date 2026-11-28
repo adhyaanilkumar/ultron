@@ -1,0 +1,25 @@
+# Dated facts injected into agents and the runtime (design rule: agents guess otherwise).
+# Update `date:` whenever any value changes. Loaded by src/facts.ts (loadFacts).
+date: 2026-11-24
+
+# Model aliases used in ultron `model:` fields -> current Claude model ids.
+# Source: Anthropic model table (claude-api skill, cached 2026-11-03).
+models:
+  opus: claude-opus-5-5
+  sonnet: claude-sonnet-5-5
+  haiku: claude-haiku-5-5
+
+# USD -> INR for printing cost estimates. Estimate only; ultron runs on the
+# Max plan, so usage is not billed per call. Recheck before relying on it.
+inr:
+  usd_rate: 92.70
+  estimate: true
+  as_of: 2026-11-25
+  source: https://wise.com/in/currency-converter/usd-to-inr-rate (mid-market, fetched 2026-11-25; page shows no timestamp)
+
+# Escalation target. `site` is a placeholder: JiraEscalator refuses it, so set the environment variable
+# ULTRON_JIRA_SITE to your own site (ULTRON_JIRA_PROJECT and ULTRON_JIRA_EPIC override project and epic).
+jira:
+  site: example.atlassian.net
+  project: ESC
+  epic: ESC-1

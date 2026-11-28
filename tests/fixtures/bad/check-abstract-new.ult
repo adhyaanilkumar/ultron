@@ -1,0 +1,10 @@
+// expect: abstract-new @new
+abstract agent Base {
+  model: "sonnet"
+  abstract go() -> text
+}
+
+program P() {
+  let b = new Base()
+  return b
+}

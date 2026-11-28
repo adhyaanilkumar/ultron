@@ -1,0 +1,14 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/intent.md",
+        "content": "---\ntitle: \"Add a slugify() helper\"\nauthor: Planner\nstatus: draft\nopenQuestions: []\n---\n# Intent\n\n## Problem\nThe toy repo has no way to turn a title into a URL slug.\n\n## Proposed outcome\nA `slugify()` helper (and its inverse), tested with `node --test`.\n\n## Affected users and systems\nCallers of `toy-repo/src`.\n\n## Constraints\nPlain JavaScript, no dependencies.\n\n## Open questions\nNone.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/intent.md"
+    }
+  ]
+]

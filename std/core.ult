@@ -1,0 +1,107 @@
+// std/core.ult: the ultron standard library types and classes the runtime itself uses (spec 3.3, 4, 5.1).
+// Implicitly imported by every module. Native methods are implemented in src/std/natives.ts.
+
+/// A gate's answer.
+enum Verdict { approve, changes, reject, sendBack }
+
+/// Error kinds the runtime raises (spec 4 Errors row). Must equal ERROR_KINDS in src/escalation/types.ts.
+enum ErrorKind {
+  ContractViolation,
+  MaxTurns,
+  Budget,
+  ApiError,
+  UsageLimit,
+  Stalled,
+  GuardViolation,
+  Rejected,
+  CommandFailed,
+  Raised,
+  WriteConflict
+}
+
+/// Any document. `ref<Doc>` names a doc file of any doc type.
+doc Doc { }
+
+/// What a gate decided about a subject.
+type Decision {
+  verdict: Verdict
+  /// The stage to send the work back to; set only for sendBack.
+  to?: text
+  comment: text
+}
+
+/// The frontmatter of the decision files a gate writes (`<gate>/public/decisions/decision-<time>.md`,
+/// decision 35). `Decision` stays a plain type, so `d.verdict` works on the returned value.
+doc DecisionDoc {
+  verdict: Verdict
+  to?: text
+  comment: text
+}
+
+/// One `try` round: what the object did and the error it ended with.
+type EscalationRound {
+  round: number
+  did: text
+  error: text
+}
+
+/// The frontmatter of `.ultron/runs/<run>/escalations/E<n>.md` (spec 4 Escalation row).
+doc Escalation {
+  id: text
+  class: text
+  /// The object that failed; absent for a program `raise` with no object call in its round.
+  object?: text
+  method: text
+  kind: ErrorKind
+  /// The kind a user `raise` named when it was mapped to Raised (decision 39).
+  raisedAs?: text
+  rounds: EscalationRound[]
+  lastErrors: text[]
+  links: text[]
+  /// The Jira issue key, once filed.
+  issue?: text
+  /// Set by the escalator's `resolve` when a later try of the same work passed (decision 51). A run whose
+  /// escalations are all resolved exits 0, not 3.
+  resolved?: text
+}
+
+/// A gate approves (or not) a subject document. `await approval(s, by: g, ask: q)` calls g.approve.
+interface Gate {
+  approve(subject: ref<Doc>, ask?: text) -> Decision
+}
+
+/// Asks a person on the terminal: prints the subject and question, reads the verdict and comment on stdin,
+/// and writes a Decision doc. Quitting pauses the run (exit 75); `ultron resume` asks again. When the subject
+/// doc's frontmatter has `notes` (a text list, such as std/sdlc.ult `WaveReport`), each note is printed on its
+/// own line under the question (at most 50).
+agent HumanGate implements Gate {
+  constructor(name?: text)
+  native approve(subject: ref<Doc>, ask?: text) -> Decision
+}
+
+/// Approves when the subject validates as its declared type, else `changes` with the errors.
+/// With `verdict` set, always answers that verdict.
+agent AutoGate implements Gate {
+  constructor(name?: text, verdict?: Verdict)
+  native approve(subject: ref<Doc>, ask?: text) -> Decision
+}
+
+/// Files an escalation when a `try` runs out of rounds (`try ... escalate (e) to x`, spec 4). The runtime writes
+/// the Escalation doc and calls the native escalator registered for x's class (src/escalation, T15), so the
+/// interface has no ultron methods. `bind Escalator to ...` (or `--bind Escalator=...`) picks the class.
+interface Escalator { }
+
+/// Only writes the Escalation doc (`.ultron/runs/<run>/escalations/E<n>.md`). For offline runs and tests.
+agent FileEscalator implements Escalator {
+  constructor(project?: text, epic?: text)
+  /// Marks escalations `ids` (E1, E2, ...) of this run resolved: writes `resolved: <note>` into each doc (T27).
+  native resolve(ids: text[], note: text) -> bool
+}
+
+/// Writes the Escalation doc, then files a Jira issue under `epic` in `project` (defaults from
+/// reference/facts.yaml), logging in with JIRA_EMAIL and JIRA_API_TOKEN from the environment.
+agent JiraEscalator implements Escalator {
+  constructor(project?: text, epic?: text)
+  /// Marks escalations `ids` of this run resolved in their docs. V0 leaves the Jira issues open for the owner.
+  native resolve(ids: text[], note: text) -> bool
+}

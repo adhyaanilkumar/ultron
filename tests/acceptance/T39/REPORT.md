@@ -1,0 +1,9 @@
+# T39 tester report (rounds 1-3), Linux half
+
+Written by the orchestrator from the tester agent's hand-back text (subagents may not write report files). The macOS half is NOT done: it needs a person on a real Mac (checklist in INSTALL.md).
+
+**Linux proof:** the whole suite in a `node:22` container (Docker Desktop, `--memory 2g`, chunks, `npm ci`): build, lint, units in thirds, every acceptance folder, stress, `pack:check`, `npm pack` (337 files), `test:install` offline steps: all pass after 10 test-bug fixes (symlink vs junction `rmdir`, path separators in a TAP fixture, `;` in PATH, `git check-ignore` through a symlink, `powershell` load generator, group kill, the `root` user matching `<ROOT>`, `&` refusal by design).
+**Product bugs found:** (1) Node 20 cannot run ultron (langium 4.4.2 needs ^22.22.2): minimum is now Node 22.22.2 everywhere (owner decision 2026-11-28); (2) the login probe leaked a hung `claude`'s child on POSIX: fixed with a process-group kill on signal, exit and answer (rounds 1 to 3); (3) INSTALL.md said `brew install node@22`, which is keg-only: fixed in round 2.
+**Windows-only gates:** 82 Windows-only and 3 POSIX-only gates listed by file, count and reason in `tests/acceptance/T39/windows-only.test.ts`; a new unlisted gate fails it.
+**Pins edited (owner-approved Node 22 decision):** T35 cli-usability, T36 install-guide, unit cli-setup, T34 package, unit t34-pack-files, T01 scaffold (plus T26 reviewed lists and a T24 mapping); each carries "T39: Node 22 minimum, owner decision 2026-11-28".
+**Known limits:** Windows: a `claude` that exits and leaves a child that closed its stdout is not killed (needs a job object); SIGKILL of ultron leaves the probe alive until its 20 s timeout; the POSIX symlink versions of the junction attacks (T29 verify, T40 verify2) are untested; macOS: case-insensitive APFS guard behaviour and the Keychain login are unproven.

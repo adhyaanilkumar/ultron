@@ -1,0 +1,15 @@
+{
+  "projectName": "Ultron",
+  "languages": [
+    {
+      "id": "ultron",
+      "grammar": "src/language/ultron.langium",
+      "fileExtensions": [".ult"]
+    }
+  ],
+  "out": "src/language/generated",
+  "importExtension": ".js",
+  "chevrotainParserConfig": {
+    "maxLookahead": 3
+  }
+}

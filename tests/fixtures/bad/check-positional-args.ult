@@ -1,0 +1,7 @@
+// expect: positional-args @double#2
+program P(n: number) {
+  fn double(x: number) -> number {
+    return x
+  }
+  return double(n)
+}

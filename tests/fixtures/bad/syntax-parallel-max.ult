@@ -1,0 +1,9 @@
+// expect-line: 6
+// expect-message: max|3
+// `(max: n)` needs the colon.
+program Loop(xs: text[]) {
+  let n = 0
+  parallel for t in xs (max 3) {
+    return t
+  }
+}

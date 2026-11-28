@@ -1,0 +1,4 @@
+// expect: unresolved-import @import
+import "no/such/file.ult"
+
+enum E { a, b }

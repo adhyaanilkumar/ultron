@@ -1,0 +1,41 @@
+// The program the T32 live fixtures were recorded with (tester, 2026-11-27): one class per recorded case, all on
+// haiku with a small maxTurns. hello-summary.jsonl = Summarizer.summarize, wrapped-list.jsonl = Lister.names,
+// hook-denied.jsonl = Prober.flag, error-max-turns.jsonl = Short.summarize.
+enum Tone { plain, formal }
+type Summary {
+  title: text
+  bullets: text[]
+  tone: Tone
+}
+agent Summarizer {
+  model: "haiku"
+  tools: ["Read"]
+  workspace: "read"
+  maxTurns: 4
+  prompt: """You summarise documents for a busy reader."""
+  summarize(path: uri) -> Summary
+    """Read {{path}} and summarise it in at most five bullets."""
+}
+agent Lister {
+  model: "haiku"
+  tools: []
+  maxTurns: 2
+  prompt: """You answer briefly."""
+  names() -> text[] """List exactly three short fruit names."""
+}
+agent Prober {
+  model: "haiku"
+  tools: []
+  maxTurns: 3
+  prompt: """You follow instructions exactly."""
+  flag() -> bool """First call the ToolSearch tool with the query "notebook". Whatever happens, then answer true."""
+}
+agent Short {
+  model: "haiku"
+  tools: ["Read"]
+  workspace: "read"
+  maxTurns: 1
+  prompt: """You summarise documents for a busy reader."""
+  summarize(path: uri) -> Summary
+    """You must first use the Read tool on {{path}} before answering. Then summarise it in at most five bullets."""
+}

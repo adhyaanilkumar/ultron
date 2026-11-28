@@ -1,0 +1,9 @@
+// expect: tools-widened @tools#2
+agent Parent {
+  model: "sonnet"
+  tools: ["Read", "Glob"]
+}
+
+agent Child extends Parent {
+  tools: ["Read", "Write"]
+}

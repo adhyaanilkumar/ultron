@@ -1,0 +1,8 @@
+// Same directory, no package line: same package as owner.ult, so protected state is readable.
+import "owner.ult"
+
+program P() {
+  let o = new Owner()
+  let t = o.title
+  return o.notes
+}

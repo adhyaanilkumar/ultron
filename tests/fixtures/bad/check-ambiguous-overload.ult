@@ -1,0 +1,6 @@
+// expect: ambiguous-overload @fromName
+agent Greeter {
+  model: "sonnet"
+  constructor(name: text, title?: text) """Greet {{name}}."""
+  constructor fromName(name: text) """Greet {{name}}."""
+}

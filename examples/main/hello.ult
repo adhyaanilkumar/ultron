@@ -1,0 +1,28 @@
+// examples/hello.ult with the entry point written as main(...) (T41). Both forms run the same.
+enum Tone { plain, formal }
+
+type Summary {
+  /// One-line headline
+  title: text
+  bullets: text[]
+  tone: Tone
+}
+
+agent Summarizer {
+  model: "sonnet"
+  tools: ["Read"]
+  workspace: "read"
+  prompt: """You summarise documents for a busy reader."""
+  private state notes: markdown
+
+  constructor(tone: Tone) """Remember the tone {{tone}} for all summaries."""
+
+  summarize(path: uri) -> Summary
+    """Read {{path}} and summarise it in at most five bullets."""
+}
+
+main(file: uri) {
+  let s = new Summarizer(tone: plain)
+  let out = s.summarize(path: file)
+  return out
+}

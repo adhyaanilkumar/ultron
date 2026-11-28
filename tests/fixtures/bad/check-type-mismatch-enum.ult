@@ -1,0 +1,7 @@
+// expect: type-mismatch @d.verdict
+program P(d: Decision) {
+  if d.verdict == 3 {
+    return 1
+  }
+  return d
+}

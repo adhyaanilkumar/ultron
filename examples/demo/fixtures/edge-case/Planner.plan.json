@@ -1,0 +1,38 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/spec.md",
+        "content": "---\nnotes:\n  - titleCase(text) is exported from src/title-case.js\n  - it capitalises the first letter of every word\n  - it lowercases the other letters\n  - an empty string stays empty (the edge case)\n---\n# Spec: titleCase(text)\n\nExample: titleCase(\"hELLO wORLD\") returns \"Hello World\".\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/spec.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/spec.md",
+        "content": "---\nnotes:\n  - titleCase(text) is exported from src/title-case.js\n  - it capitalises the first letter of every word\n  - it lowercases the other letters\n  - an empty string stays empty (the edge case)\n---\n# Spec: titleCase(text)\n\nExample: titleCase(\"hELLO wORLD\") returns \"Hello World\".\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/spec.md"
+    }
+  ],
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/spec.md",
+        "content": "---\nnotes:\n  - titleCase(text) is exported from src/title-case.js\n  - it capitalises the first letter of every word\n  - it lowercases the other letters\n  - an empty string stays empty (the edge case)\n---\n# Spec: titleCase(text)\n\nExample: titleCase(\"hELLO wORLD\") returns \"Hello World\".\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/spec.md"
+    }
+  ]
+]

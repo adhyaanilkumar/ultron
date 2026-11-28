@@ -1,0 +1,8 @@
+// expect-line: 6
+// expect-message: Summary
+// A method needs `->` before its result type.
+agent Summarizer {
+  model: "sonnet"
+  summarize(path: uri) Summary
+    """Read {{path}}."""
+}

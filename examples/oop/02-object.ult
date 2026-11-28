@@ -1,0 +1,37 @@
+// 02 Object: an object is one instance of a class. Two objects of the same class have the same structure
+// but their own data.
+// Here two User objects are made from one class. Each gets its own folder `.agents/User/<id>/` and its own
+// Claude session, so each remembers only its own name and email.
+//
+// Expected: the second object (id "ravi") reports Ravi's data, not Asha's; `.agents/User/asha/` and
+// `.agents/User/ravi/` both exist with the same layout and different args and session ids.
+//
+// Run (3 agent calls: two constructors and one whoami):
+//   node dist/cli/bin.js run examples/oop/02-object.ult
+// Mechanical check: result.name == "Ravi", result.email == "ravi@example.com"; the two object.json files
+// have different args.name and different sessionId.
+
+type Profile {
+  name: text
+  email: text
+}
+
+agent User {
+  model: "haiku"
+  tools: []
+  maxTurns: 5
+  prompt: """You are one user account in a tiny demo. Answer in one short step."""
+
+  constructor(name: text, email: text)
+    """Remember this account: name {{name}}, email {{email}}. Reply with the single word OK."""
+
+  whoami() -> Profile
+    """Answer with the name and email you were created with, exactly as given."""
+}
+
+program ObjectDemo() {
+  let a = new User(name: "Asha", email: "asha@example.com") as "asha"
+  let b = new User(name: "Ravi", email: "ravi@example.com") as "ravi"
+  let p = b.whoami()
+  return p
+}

@@ -1,149 +1,85 @@
-# intent.md — AI-Native SDLC Pipeline
-Author: adhyaanilkumar. Cycle: V0. Status: approved.
+# intent.md — ultron: an Agentic Programming Language
+Author: adhyaanilkumar. Cycle: V0 (restart, 2026-11-24). Status: draft, awaiting owner review.
 
 ## How to use this file
+This says **what** to build and **why**, not how. Work in this order and stop for my review at each checkpoint:
+1. Read this file plus `docs/design-requirements.md` (lessons from the scrapped engine) and write `spec.md` with an MCP plan. **Stop for review.**
+2. Split `spec.md` into `tasks.md`, grouped into dependency waves (no task cap; owner, 2026-11-24). **Stop for review.**
+3. Build one wave at a time. Each task gets its own subagent, branch, worktree, `plan.md` and tests. **Stop after each wave.**
 
-This is the intent for the project. It says **what** to build and **why**, not how.
-Work through it in this order, and stop for my review at each checkpoint:
-
-1. Read this file and write `spec.md`. **Stop for review.**
-2. Split `spec.md` into tasks with dependencies (`tasks.md`). **Stop for review.**
-3. For each task, write a `plan.md` before coding it. Build one task at a time.
-
-Ask me questions whenever something here is unclear or contradicts itself. Don't guess.
+Ask whenever something is unclear or contradicts itself. Don't guess.
 
 ---
 
-## 1. What I want
+## 1. Problem
+- Old ultron hard-coded one SDLC pipeline (intent → spec → tasks → plan → code → test → gates) into about 8k lines of engine code. It never shipped: 51 tasks, 5 tasks escalated after 3 failed attempts, and most failures were Windows/git plumbing, not the actual idea.
+- A fixed pipeline can't be reshaped. Every new workflow (a job-application pipeline, a daily-plan assistant, a different SDLC) means new engine code.
+- Today's agent tools (Claude Code subagents, skills, hooks, MCP) are powerful but **flat**. They have no types, no contracts, no inheritance, no protected state and no structured error handling, so agent systems are hard to reuse, reason about, or trust.
 
-A system that takes a business request (`intent.md`) and turns it into tested code changes in a target git repository.
-Agents do the specifying, splitting, planning, coding and testing. People approve the spec, approve each plan, approve the tested result, merge and deploy.
-After deployment, a maintenance agent watches the release and turns any bug or regression it finds into a new `intent.md`, which goes back through the same pipeline.
-Work the agents can't finish after 3 attempts goes to human developers on a 5-day sprint board.
+## 2. Proposed outcome
+A **programming language for agents**, built the way OOP structured code in the past. Agents become classes, and a workflow becomes a program that composes them.
 
-This is a personal portfolio project. The goal is a working system with measured results, not a product.
+| OOP idea | In ultron |
+|---|---|
+| Class | **Agent**: state (md files, code files, agentic datatypes) + behavior (prompts, skills, MCPs, hooks) |
+| Object | A running instance of an agent |
+| Constructor | A prompt/skill that assigns the md files and the initial state |
+| Enums | Enums |
+| Access modifiers | public / protected / private on state |
+| Interface | **Agent Contract** |
+| Abstract class | **Abstract Agent** |
+| Encapsulation | An agent's state is protected from other agents |
+| Abstraction | Run agents without knowing how they work inside |
+| Polymorphism | An agent's initialisation changes with how it was called |
+| Inheritance | Agents inherit other agents' properties |
+| Error handling | Escalation to Jira (and later, other agile tools) |
+| Relationships | Association, aggregation, composition, dependency between agents |
+| Design patterns | Creational, structural and behavioral patterns for agents |
 
-## 2. Why
+**V0 is done when:**
+- A short language spec exists, plus a runtime that loads agent definitions, enforces contracts and access modifiers in code (not in prompt text), creates instances through constructors, and supports single inheritance, interfaces, polymorphic construction and `try … escalate` to Jira.
+- **The old SDLC is rewritten as a sample ultron program** and runs end to end on a toy repo. This proves the static pipeline can now be orchestrated any way.
+- ultron runs at least part of its own SDLC from wave 3–4 onward (self-hosting).
 
-Coding agents can now write and test most small changes. I want to build the pipeline around them myself, end to end, to:
+**Long-term vision (not V0):** every agent system Adhya builds becomes an ultron program. **friday** (the job-application pipeline) and **jarvis** (this personal assistant: daily plan, night log, sprint planning) would be rewritten as ultron programs and no longer need their own bespoke repos and logic. So would the SDLC used by social-grid and personal-website.
 
-- learn how to orchestrate multiple agents with clear handoffs and gates;
-- measure how often an autonomous flow produces a change a human would approve.
+## 3. Affected users and systems
+- **Owner (Adhya):** the only user in V0. Writes ultron programs and approves gates.
+- **Claude Code / Claude Agent SDK:** the execution layer. ultron is a thin layer on top, not a new model runtime.
+- **Jira (ESC project, epic ESC-1 "ultron V0"):** receives escalations.
+- **Later:** friday, jarvis, social-grid, personal-website as ultron programs.
 
+## 4. Constraints
+- **Time:** no fixed deadline or hour budget (owner, 2026-11-24: lifted the 2026-12-06 deadline and the 15–25 h budget). Work in evenings, after MUST DO.
+- **Budget:** ₹4,300 a month cap. Agent calls run on the Claude Max plan. State the INR cost before anything paid.
+- **Enforcement lives in runtime code**, never only in prompts. LLMs are probabilistic, so don't promise exact OOP semantics.
+- **Avoid Windows/git plumbing** (line endings, junctions, worktree internals) as a V0 dependency. That is what sank the old engine.
+- Borrow before inventing. Prior art to read in Design: NVIDIA NOOA (arXiv 2607.20709), DSPy signatures, A2A Agent Cards, Agent Behavioral Contracts (arXiv 2602.22302), and the Claude Code subagent/hook/skill docs.
+- Follow `docs/design-requirements.md` (lessons L1–L16) and the workflow in `CLAUDE.md`.
 
+## 5. Open questions (resolve in Design)
+1. **Syntax:** markdown + YAML frontmatter (`*.agent.md`) for V0, or a real custom syntax with a parser? (Research recommends md + YAML first.)
+2. **Runtime language:** Python (Pydantic, `jsonschema`) or TypeScript (richer Agent SDK options)?
+3. **Objects:** run each object as its own Agent SDK session (contracts are fully enforced) or as Claude Code subagents (simpler, but output isn't schema-checked)?
+4. **"Agentic datatypes":** which typed md documents ship in V0 (Spec, Plan, TaskList, Escalation, Review, Decision)?
+5. **Polymorphism:** is "init changes with how it was called" constructor overloading (picked by argument shape), dynamic dispatch through interfaces, or both?
+6. **Inheritance:** single `extends` + many `implements` (recommended), or multiple inheritance?
+7. **Design patterns:** which ~8 go in V0 or V0.1 (Factory, Builder, Strategy, Chain of Responsibility, Decorator, Proxy, Composite, Template Method)? Which are explicitly out (Singleton, Flyweight, Visitor, Memento)?
+8. **Gates:** how do human approvals appear in the language (a `HumanGate` vs `AutoGate` interface)?
+9. **Bash and private state:** shell commands can bypass file guards. Strip Bash from most agents, use a sandbox, or inspect commands in a hook?
+10. **Name and packaging:** is the language just "ultron"? File extension? Installed as a CLI, a Claude Code plugin, or both?
 
-## 3. Who's involved
-
-
-| Actor               | Type                | Role                                                                                |
-| ------------------- | ------------------- | ----------------------------------------------------------------------------------- |
-| Business requester  | Human               | Writes `intent.md`                                                                  |
-| Spec agent          | Agent               | Turns `intent.md` into `spec.md`                                                    |
-| Architect           | Human               | Approves `spec.md` or sends it back with changes                                    |
-| Decomposition agent | Agent               | Splits `spec.md` into tasks with a dependency graph                                 |
-| Developer agent     | Agent, one per task | Writes `plan.md` for its task, then implements the approved plan                    |
-| Testing agent       | Agent, one per task | Writes and runs its own tests on the change                                         |
-| Tester              | Human               | Approves or rejects each passing task                                               |
-| Developer           | Human               | Approves each task's `plan.md` or sends it back with changes                        |
-| Developers          | Human               | Fix tasks that failed 3 times                                                       |
-| Maintenance agent   | Agent               | Monitors deployed releases and files new `intent.md` files for bugs and regressions |
-
-
-
-
-## 4. The workflow
-
-1. A requester provides `intent.md` for a target repository.
-2. The spec agent reads the intent and the target codebase and writes `spec.md`.
-3. **Architect gate:** the architect approves `spec.md` or requests changes. Changes go back to the spec agent with the architect's comments, and the loop repeats until approved. Nothing downstream starts before approval.
-4. The decomposition agent splits the approved spec into tasks. Each task has:
-  - an id, title, description and acceptance criteria;
-  - the tasks it depends on;
-  - a flag saying whether it can ship independently.
-5. Tasks with no unmet dependencies run in parallel. Each runs in its own isolated branch/worktree.
-6. For each task, the developer agent writes `plan.md`.
-7. **Plan gate:** a developer approves `plan.md` or requests changes. Changes go back to the developer agent with comments. No code is written before approval.
-8. One attempt is:
-  - the developer agent changes the code following the approved plan;
-  - the testing agent writes and runs tests against the acceptance criteria and reports pass/fail with evidence.
-  - On failure, the test feedback goes back to the developer agent for the next attempt.
-  - If the agent needs a different plan to fix the failure, the revised `plan.md` goes back through the plan gate before coding continues.
-9. A task gets at most **3 attempts**. Time spent waiting at the plan gate doesn't count as an attempt.
-10. **Passed** tasks go to the tester for approval. The tester sees the diff, the plan and the test evidence, and approves or rejects.
-11. **Failed** tasks (3 attempts used, or rejected by the tester) go onto an **escalation board**: a new sprint running Monday to Friday. Each card includes the task, all attempt logs and the last test output.
-12. Approved tasks are merged in dependency order. A task whose dependency failed waits and is not merged alone.
-13. Merged work is deployed by a person. In v1, "deploy" can be a configurable script.
-14. **Maintain:** after each deployment, the maintenance agent:
-  - runs the full test suite plus smoke checks on the deployed version, on a schedule;
-  - reads the target app's error logs;
-  - when it finds a bug or regression, writes a new `intent.md` describing it, linked to the release and the tasks that likely caused it.
-  - New intents enter the pipeline at step 2 and pass through every gate. The maintenance agent never changes code or deploys by itself.
-
-
-
-## 5. Must-haves (v0)
-
-- Runs against any local git repository I point it at.
-- Every artifact is a file on disk I can read: `intent.md`, `spec.md`, `tasks.md`, per-task `plan.md`, test reports and attempt logs.
-- Parallel task execution with isolation between tasks.
-- The 3-attempt limit and escalation rules above, enforced by the system, not by the agents.
-- Simple human interfaces for the three approval gates (spec, plan, tested result) and for the escalation board. A CLI or a minimal web page is fine.
-- Every approval or change request is recorded with who made it, when, and their comments.
-- A full log of every agent call: inputs, outputs, duration, tokens/cost.
-- Agents never skip a gate, merge or deploy. Only a human action does.
-- A maintain phase that can detect at least a failing test or a new error in the logs after deployment and file a linked `intent.md`.
-
-
-
-## 6. Evaluation harness (important)
-
-I want measured results to show in my portfolio.
-
-- Replay closed issues from 1–2 well-tested open-source repos: check out the commit before the fix and give the pipeline only the issue text as `intent.md`.
-- Judge success with the tests that the real fix added (hidden from the agents).
-- Report, at the **ticket** level and the **task** level:
-  - pass rate after 1, 2 and 3 attempts;
-  - share of tickets fully completed vs partly completed vs escalated;
-  - how often specs and plans were sent back for changes, and whether that changed pass rates.
-  - cost and time per ticket.
-- For unattended runs, the gates can be set to auto-approve, and the report says which gates were automatic.
-- Results should be reproducible from a single command and saved as a report file.
-
-
-
-## 7. Out of scope (v1)
-
-- Measuring or reducing human wait time.
-- Jira/Linear/GitHub Issues integration (intake is a file).
-- Real production deployment, multi-tenant hosting, auth, billing.
-- Production-grade monitoring (metrics, alerting, paging). In v1, maintain works from the test suite and a log file.
-- Training or fine-tuning models.
-
-
-
-## 8. Constraints
-
-- Use a current Claude model through an agent SDK or Claude Code in headless mode.
-- Keep the agent layer swappable behind a small interface, so another coding agent could be plugged in later.
-- Set a configurable spending cap per ticket and per evaluation run.
-- Keep it simple enough for one person to build and explain in an interview.
-
-
-
-## 9. What done looks like
-
-- I can run the full pipeline on a sample repo from `intent.md` to merged change, with all three approval gates and escalation working, and see the maintain phase file a new intent for a regression I introduce on purpose.
-- The evaluation harness runs on at least 50 historical issues and produces a report.
-- A README explains the architecture, the workflow and the results, including where the pipeline fails.
-
-
-
-## 10. Open questions for the spec
-
-- Language and framework for the orchestrator (e.g. Python vs Java/Spring Boot), and why.
-- How task state is stored (files only, SQLite, or something else).
-- How the testing agent's tests are kept separate from the hidden evaluation tests.
-- How rejected-by-tester tasks are counted in the results.
-- What the escalation board looks like in v1.
-- How the maintenance agent decides a problem is new rather than one it already reported, and how often it runs.
-
+## 6. Owner answers (2026-11-24)
+1. **Syntax:** a custom syntax with a real parser. md + YAML can't capture an agent's state properly.
+2. **Runtime language:** TypeScript on Node 20 or later, after a research agent compared the options. Parse with Langium, validate with Zod 4 plus Ajv, test with Vitest. Why: the TypeScript Agent SDK has about 15 hooks that Python lacks (for example `StopFailure`, which maps to `try … escalate`, and `SessionStart`/`End`), and Langium generates a parser and editor support from the grammar. Risks: Langium's learning curve (skip the language server in wave 1), weaker embedding support (treat it as URI refs in V0), and the loss of the old Python tooling habits.
+3. **Objects:** each object runs in its own Agent SDK session, and the runtime schema-checks its contract output.
+4. **Agentic datatypes:** the type system is the OOP-to-AI mapping below, not a list of md documents.
+   - *Primitives:* string becomes text tokens (prose, markdown, logs, code); int/float become embeddings; byte[]/blob become multimodal tokens (images, audio, video, PDF); bool becomes a classification signal or logprobs (a binary decision with a confidence score).
+   - *Composites:* struct/DTO becomes a JSON Schema enforced by structured outputs; enum becomes a constrained literal or tool choice; pointer/ref becomes a URI, resource handle or artifact ID; array/list becomes message history or a trajectory; graph/tree becomes a knowledge graph or an execution DAG.
+   - *Key shift:* traditional code checks memory-layout contracts at compile time, while ultron enforces semantic contracts at runtime, through constrained decoding and validators.
+5. **Polymorphism:** both. Overloaded constructors are chosen by argument shape, and calls typed by an interface are dispatched dynamically.
+6. **Inheritance:** a single `extends` plus many `implements`.
+7. **Design patterns:** these go in the backlog, not V0. They are guidelines rather than language features, so we experiment first and then write the guidelines.
+8. **Gates:** both forms. A keyword such as `await approval(...)` is sugar that compiles to a call on the `Gate` interface, which has `HumanGate` and `AutoGate` classes.
+9. **Bash:** most agents get no Bash. Only a few trusted classes get it.
+10. **Name:** the language is **Vision** and the runtime is **ultron**, the same split as JavaScript and Node.js. In the Marvel story Ultron builds Vision's body, and here the ultron runtime is what runs Vision programs. The file extension is `.vis`, because LabVIEW already uses `.vi` and people associate it with the vi editor. **Packaging:** a CLI first (`ultron run app.vis`), with a Claude Code plugin later.
