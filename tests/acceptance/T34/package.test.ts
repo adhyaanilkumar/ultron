@@ -285,7 +285,8 @@ describe("T34 c1 [missing] [wrong type] package.json declares what dist/ needs",
   it("[wrong type] `private` is exactly the boolean true (it stays until T37) and the name is unchanged", () => {
     const pkg = readPkg();
     expect(pkg.private).toBe(true);
-    expect(pkg.name, "the owner has not chosen the published name yet (T37)").toBe("ultron");
+    // T37a: package name ultron-lang, owner decision 2026-11-28
+    expect(pkg.name, "the published name the owner chose (T37a)").toBe("ultron-lang");
     expect(pkg.type).toBe("module");
   });
 

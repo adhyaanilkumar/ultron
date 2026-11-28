@@ -383,7 +383,8 @@ describe("T34 v2 [wrong type] [consumer] tracked files with special names", () =
       }
       throw new Error(`npm install failed (exit ${inst.code}):\n${inst.stdout}${inst.stderr}`);
     }
-    const pkg = join(prefix, "node_modules", "ultron");
+    // T37a: package name ultron-lang, owner decision 2026-11-28
+    const pkg = join(prefix, "node_modules", "ultron-lang");
     expect(SPECIAL.filter((f) => !isFile(join(pkg, ...f.split("/"))))).toEqual([]);
   }, 600_000);
 
