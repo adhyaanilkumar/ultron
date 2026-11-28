@@ -117,6 +117,13 @@ const GATES: Entry[] = [
     posix: 1,
     reason: "POSIX-only: process groups and an sh `claude`; T35 covers the Windows tree kill",
   },
+  {
+    file: "tests/acceptance/T39/probe-dies-with-ultron.test.ts",
+    win: 0,
+    posix: 13,
+    reason:
+      "POSIX-only: process groups, signals sent to a node harness and an sh `claude`; the Windows exit branch (taskkill /T /F) is untested",
+  },
   { file: "tests/acceptance/T40/no-personal-context.test.ts", win: 1, posix: 0, reason: ENV_CASE },
   { file: "tests/acceptance/T40/verify.test.ts", win: 1, posix: 0, reason: ENV_CASE },
   { file: "tests/acceptance/T40/verify2.test.ts", win: 2, posix: 0, reason: `${CASE}; ${JUNCTION}` },
