@@ -82,7 +82,7 @@ export async function createUltronServer(opts: UltronServerOptions): Promise<Rec
     { name: z.string().describe("A declared command name") },
     async (args) => runDeclared(opts, args.name),
   );
-  return sdk.createSdkMcpServer({ name: "ultron", version: "0.0.1", tools: [run] }) as unknown as Record<
+  return sdk.createSdkMcpServer({ name: "ultron", version: "0.0.2", tools: [run] }) as unknown as Record<
     string,
     unknown
   >;

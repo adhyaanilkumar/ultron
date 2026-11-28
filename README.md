@@ -15,7 +15,7 @@ ultron --version
 
 ## What works today
 
-This is version 0.0.1, the first release. It is early: expect rough edges, and tell us what you hit.
+This is version 0.0.2, an early release. It is early: expect rough edges, and tell us what you hit.
 
 - **Works:** writing agents as classes, creating objects, typed method calls with checked answers, access folders and a path guard, interfaces, abstract agents, inheritance, `bind`, gates (a human approves in the terminal), `try ... escalate`, `parallel for`, `exec` for running tests, and pause and `ultron resume`.
 - **Tried against real Claude on a plan login:** `examples/hello.ult`, the eleven small programs in `examples/oop/` (one per object-oriented idea) and the Mini build demo in `examples/demo/`. The install from the packaged tarball is tested on Windows and Linux.
