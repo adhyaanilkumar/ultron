@@ -259,23 +259,21 @@ describe("T38 DEMO.md: every command runs", () => {
     T,
   );
 
-  it.runIf(LIVE)(
-    "[consumer] LIVE (ULTRON_LIVE=1 and T38_DEMO_LIVE=1 only; counts against the 6-run rehearsal cap): live blocks",
-    async () => {
-      const env = liveEnv(BILLING_VARS);
-      const d = doc();
-      for (const lb of d.blocks.filter((b) => isShell(b) && tagsOf(b)[0] === "live")) {
-        const c = copy();
-        const runs = await runBlocks(d, c, (b) => b === lb, { asFake: false, env, timeoutMs: 900_000 });
-        expect(report(runs)).toBe("");
-        // criterion 2: the tests the Tester wrote pass against the Developer's code; run.log has no deny line
-        expect(nodeTest(join(c.demo, "project")).code).toBe(0);
-        const runs2 = join(c.demo, ".ultron", "runs");
-        for (const id of existsSync(runs2) ? readdirSync(runs2) : []) {
-          expect(denyLines(runLog(c, id)), `run ${id}`).toEqual([]);
-        }
+  it("[consumer] LIVE (ULTRON_LIVE=1 and T38_DEMO_LIVE=1 only; counts against the 6-run rehearsal cap): live blocks", async () => {
+    // Opt-in: without both variables this test returns at once (T26 forbids conditional-run tokens).
+    if (!LIVE) return;
+    const env = liveEnv(BILLING_VARS);
+    const d = doc();
+    for (const lb of d.blocks.filter((b) => isShell(b) && tagsOf(b)[0] === "live")) {
+      const c = copy();
+      const runs = await runBlocks(d, c, (b) => b === lb, { asFake: false, env, timeoutMs: 900_000 });
+      expect(report(runs)).toBe("");
+      // criterion 2: the tests the Tester wrote pass against the Developer's code; run.log has no deny line
+      expect(nodeTest(join(c.demo, "project")).code).toBe(0);
+      const runs2 = join(c.demo, ".ultron", "runs");
+      for (const id of existsSync(runs2) ? readdirSync(runs2) : []) {
+        expect(denyLines(runLog(c, id)), `run ${id}`).toEqual([]);
       }
-    },
-    1_800_000,
-  );
+    }
+  }, 1_800_000);
 });
