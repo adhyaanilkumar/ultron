@@ -1,0 +1,7 @@
+[
+  [
+    { "tool": "Read", "input": { "file_path": "private/balance.json" } },
+    { "tool": "Write", "input": { "file_path": "private/balance.json", "content": "{\"balance\": 150}" } },
+    { "structured": { "ok": true, "balance": 150 } }
+  ]
+]

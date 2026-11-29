@@ -1,0 +1,80 @@
+// Every construct of ultron V0 in one file. `ultron check` accepts it.
+enum Mood { calm, alarmed }                 // a closed set of values
+
+type Reading {                              // a struct: closed, typed fields
+  /// What was measured. Doc comments reach the schema.
+  label: text
+  value: number
+  mood: Mood
+  tags?: text[]                             // optional field, list type
+}
+
+doc Report {                                // a markdown file with typed frontmatter
+  title: text
+  body: markdown
+}
+
+interface Checker {                         // a contract: signatures, no prompts
+  check(subject: ref<Report>) -> Reading
+}
+
+abstract agent Sensor implements Checker {  // cannot be created with new
+  model: "haiku"
+  tools: ["Read", "Write", "Glob"]
+  workspace: "read"
+  maxTurns: 6
+  prompt: """You measure things and answer briefly."""
+  public state report: Report at "report.md"
+  protected state log: markdown at "log.md"
+  private state memo: Reading
+  constructor(place: text) """You are the sensor at {{place}}."""
+  constructor fromId(id: number) """You are sensor number {{id}}."""
+  write() -> Report ensures valid(report)
+    """Write report.md: a title and a short body."""
+  abstract check(subject: ref<Report>) -> Reading
+}
+
+agent Thermometer extends Sensor {          // one parent; prompt is appended
+  tools: ["Read", "Write"]                  // may only narrow
+  prompt: """You report temperatures in Celsius."""
+  override check(subject: ref<Report>) -> Reading
+    """Read {{subject}} and answer with one reading."""
+}
+
+main(place: text) {                         // parameters come from --arg, as text
+  bind Checker to Thermometer               // binds first
+
+  fn worried(r: Reading, limit: number) -> bool {   // then helpers
+    if r.value > limit or r.mood == alarmed { return true }
+    else { return false }
+  }
+
+  let gate = new AutoGate(name: "auto")     // then statements
+  let filer = new FileEscalator()
+  let sensor = new Thermometer(place: place) as "t1"
+  let other: Checker = new Checker(id: 7)   // bind picks the class, the shape picks fromId
+  let paper = sensor.write()
+  let verdict = await approval(paper, by: gate, ask: "Use this report?")
+  while verdict.verdict == changes {
+    paper = sensor.write()
+    verdict = await approval(paper, by: gate)
+  }
+  let readings = [sensor.check(subject: paper), other.check(subject: paper)]
+  let status = "fine"
+  for r in readings {
+    match r.mood {
+      calm => { status = "fine" }
+      _ => { status = "look closer" }
+    }
+    if worried(r: r, limit: 30) { raise Rejected("a reading is out of range") }
+  }
+  parallel for r in readings (max: 2) {
+    try (rounds: 2) {
+      let run = exec(cmd: "node --version", timeout: "30s")
+      if not (run.exitCode == 0) { raise CommandFailed(lastError) }
+    } escalate (e) to filer {
+      status = e.kind
+    }
+  }
+  return { status: status, report: paper }
+}

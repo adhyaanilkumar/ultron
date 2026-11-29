@@ -1,0 +1,7 @@
+enum Tone { plain, formal }
+enum Dress { casual, formal }
+
+main(tone: Tone) {
+  if tone == Tone.formal { return "formal" }
+  return "other"
+}

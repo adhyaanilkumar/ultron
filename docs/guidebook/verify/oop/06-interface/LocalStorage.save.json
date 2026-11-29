@@ -1,0 +1,6 @@
+[
+  [
+    { "tool": "Write", "input": { "file_path": "private/backup.json", "content": "{\"content\": \"hello\"}" } },
+    { "structured": { "backend": "local", "saved": true } }
+  ]
+]

@@ -1,0 +1,16 @@
+agent Parent {
+  model: "haiku"
+  tools: []
+  public state notes: markdown
+  hello() -> text """Say hello."""
+}
+
+agent Child extends Parent {
+  private state notes: text
+  override wave() -> text """Wave."""
+}
+
+main() {
+  let c = new Child()
+  return c.hello()
+}

@@ -1,0 +1,4 @@
+main() {
+  let main = 1
+  return main
+}

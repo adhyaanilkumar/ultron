@@ -1,0 +1,4 @@
+main(flag: text) {
+  if flag { return "yes" }
+  return "no"
+}

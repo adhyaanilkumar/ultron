@@ -1,0 +1,34 @@
+enum Level { low, high }
+
+type Score {
+  points: number
+  level: Level
+}
+
+agent Grader {
+  model: "haiku"
+  tools: []
+  grade(answer: text) -> Score
+    """Grade this answer from 0 to 10, and say whether its level is low or high: {{answer}}"""
+}
+
+main(first: text, second: text) {
+  fn label(score: Score) -> text {
+    if score.points >= 8 { return "strong" }
+    else if score.points >= 5 { return "fair" }
+    else { return "weak" }
+  }
+
+  let grader = new Grader()
+  let answers = [first, second]
+  let verdict = "nothing graded"
+  for answer in answers {
+    let s = grader.grade(answer: answer)
+    verdict = label(score: s)
+    match s.level {
+      high => { return { verdict: verdict, stoppedAt: answer } }
+      _ => { verdict = "kept looking" }
+    }
+  }
+  return { verdict: verdict, stoppedAt: "" }
+}

@@ -1,0 +1,4 @@
+[
+  [{ "structured": { "from": "pending", "to": "teleported" } }],
+  [{ "structured": { "from": "pending", "to": "shipped" } }]
+]

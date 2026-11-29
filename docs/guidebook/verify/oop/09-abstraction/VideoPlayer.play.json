@@ -1,0 +1,12 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "private/steps.json",
+        "content": "{\"steps\": [\"load Intro\", \"decode frames\", \"render\"]}"
+      }
+    },
+    { "structured": { "state": "playing", "title": "Intro" } }
+  ]
+]

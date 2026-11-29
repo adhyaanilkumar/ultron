@@ -1,0 +1,17 @@
+type StepLog {
+  steps: text[]
+}
+
+agent Player {
+  model: "haiku"
+  tools: ["Write"]
+  private state steps: StepLog at "steps.json"
+  play() -> bool
+    ensures valid(steps)
+    """Write the steps file, then answer true."""
+}
+
+main() {
+  let p = new Player() as "p1"
+  return p.play()
+}

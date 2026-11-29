@@ -1,0 +1,3 @@
+main(limit: number) {
+  return limit
+}

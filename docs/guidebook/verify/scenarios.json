@@ -1,0 +1,938 @@
+{
+  "cli": {
+    "files": {
+      "hello.ult": "repo:examples/main/hello.ult",
+      "types-only.ult": "verify:cli/types-only.ult.txt"
+    },
+    "steps": [
+      {
+        "id": "version",
+        "cmd": "ultron --version"
+      },
+      {
+        "id": "help",
+        "cmd": "ultron --help"
+      },
+      {
+        "id": "run-help",
+        "cmd": "ultron run --help"
+      },
+      {
+        "id": "no-objects",
+        "cmd": "ultron objects"
+      },
+      {
+        "id": "build",
+        "cmd": "ultron build hello.ult"
+      },
+      {
+        "id": "build-tree",
+        "tree": [".ultron"]
+      },
+      {
+        "id": "no-file",
+        "cmd": "ultron check nope.ult",
+        "exit": 2
+      },
+      {
+        "id": "bad-flag",
+        "cmd": "ultron run hello.ult --bogus",
+        "exit": 2
+      },
+      {
+        "id": "no-program",
+        "cmd": "ultron run types-only.ult",
+        "exit": 2
+      },
+      {
+        "id": "no-run",
+        "cmd": "ultron resume r-20261129-000000-abcdef",
+        "exit": 1
+      }
+    ]
+  },
+  "hello": {
+    "files": {
+      "hello.ult": "repo:examples/main/hello.ult",
+      "notes.md": "verify:hello/notes.md",
+      "fixtures/hello": "verify:hello/fixtures",
+      "fixtures/loud": "verify:hello/fixtures-loud",
+      "fixtures/typo": "verify:hello/fixtures-typo"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check hello.ult"
+      },
+      {
+        "id": "run",
+        "cmd": "ultron run hello.ult --arg file=<project-uri>/notes.md --driver fake --fixtures fixtures/hello"
+      },
+      {
+        "id": "objects",
+        "cmd": "ultron objects"
+      },
+      {
+        "id": "tree",
+        "tree": [".agents", ".ultron"]
+      },
+      {
+        "id": "object-json",
+        "show": ".agents/Summarizer/*/object.json"
+      },
+      {
+        "id": "contract",
+        "show": ".ultron/build/Summarizer/contract.json"
+      },
+      {
+        "id": "journal",
+        "show": ".ultron/runs/*/journal.jsonl"
+      },
+      {
+        "id": "run-json",
+        "show": ".ultron/runs/*/run.json"
+      },
+      {
+        "id": "bad-uri",
+        "cmd": "ultron run hello.ult --arg file=notes.md --driver fake --fixtures fixtures/hello",
+        "exit": 1
+      },
+      {
+        "id": "missing-arg",
+        "cmd": "ultron run hello.ult --driver fake --fixtures fixtures/hello",
+        "exit": 1
+      },
+      {
+        "id": "api-key",
+        "cmd": "ultron run hello.ult --arg file=<project-uri>/notes.md --driver fake --fixtures fixtures/hello",
+        "env": {
+          "ANTHROPIC_API_KEY": "not-a-real-key"
+        },
+        "exit": 1
+      },
+      {
+        "id": "api-key-check",
+        "cmd": "ultron check hello.ult",
+        "env": {
+          "ANTHROPIC_API_KEY": "not-a-real-key"
+        }
+      },
+      {
+        "id": "loud",
+        "cmd": "ultron run hello.ult --arg file=<project-uri>/notes.md --driver fake --fixtures fixtures/loud",
+        "exit": 1
+      },
+      {
+        "id": "loud-log",
+        "show": ".ultron/runs/*/run.log",
+        "last": true
+      },
+      {
+        "id": "no-folder",
+        "cmd": "ultron run hello.ult --arg file=<project-uri>/notes.md --driver fake --fixtures fixtures/nope",
+        "exit": 2
+      },
+      {
+        "id": "typo",
+        "cmd": "ultron run hello.ult --arg file=<project-uri>/notes.md --driver fake --fixtures fixtures/typo",
+        "exit": 1
+      }
+    ]
+  },
+  "examples-check": {
+    "files": {
+      "examples": "repo:examples",
+      "std/sdlc.ult": "repo:std/sdlc.ult"
+    },
+    "steps": [
+      {
+        "id": "hello",
+        "cmd": "ultron check examples/hello.ult"
+      },
+      {
+        "id": "main-hello",
+        "cmd": "ultron check examples/main/hello.ult"
+      },
+      {
+        "id": "reviewers",
+        "cmd": "ultron check examples/reviewers.ult"
+      },
+      {
+        "id": "sdlc",
+        "cmd": "ultron check examples/sdlc/sdlc.ult"
+      },
+      {
+        "id": "demo",
+        "cmd": "ultron check examples/demo/mini-build.ult"
+      }
+    ]
+  },
+  "gate": {
+    "files": {
+      "gate.ult": "verify:gate/gate.ult.txt",
+      "fixtures/gate": "verify:gate/fixtures"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check gate.ult"
+      },
+      {
+        "id": "approve",
+        "cmd": "ultron run gate.ult --arg topic=release --driver fake --fixtures fixtures/gate",
+        "stdin": "approve\nLooks good.\n"
+      },
+      {
+        "id": "decision",
+        "show": ".agents/HumanGate/*/public/decisions/*.md"
+      },
+      {
+        "id": "note",
+        "show": ".agents/Drafter/*/public/note.md"
+      },
+      {
+        "id": "send-back",
+        "cmd": "ultron run gate.ult --arg topic=release --driver fake --fixtures fixtures/gate",
+        "stdin": "sendBack\nplan\nNeeds a rethink.\n"
+      },
+      {
+        "id": "quit",
+        "cmd": "ultron run gate.ult --arg topic=release --driver fake --fixtures fixtures/gate",
+        "stdin": "quit\n",
+        "exit": 75
+      },
+      {
+        "id": "resume",
+        "cmd": "ultron resume <run id> --driver fake --fixtures fixtures/gate",
+        "stdin": "approve\nAnswered after the pause.\n"
+      }
+    ]
+  },
+  "doc-write": {
+    "files": {
+      "gate.ult": "verify:gate/gate.ult.txt",
+      "fixtures/gate": "verify:gate/fixtures-bad-write"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run gate.ult --arg topic=release --driver fake --fixtures fixtures/gate",
+        "stdin": "approve\n\n"
+      },
+      {
+        "id": "log",
+        "show": ".ultron/runs/*/run.log"
+      },
+      {
+        "id": "note",
+        "show": ".agents/Drafter/*/public/note.md"
+      }
+    ]
+  },
+  "class": {
+    "files": {
+      "01-class.ult": "repo:examples/oop/01-class.ult",
+      "fx": "verify:oop/01-class"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 01-class.ult --arg name=Asha --arg email=asha@example.com --driver fake --fixtures fx"
+      }
+    ]
+  },
+  "object": {
+    "files": {
+      "02-object.ult": "repo:examples/oop/02-object.ult",
+      "fx": "verify:oop/02-object"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 02-object.ult --driver fake --fixtures fx"
+      },
+      {
+        "id": "objects",
+        "cmd": "ultron objects"
+      },
+      {
+        "id": "tree",
+        "tree": [".agents"]
+      },
+      {
+        "id": "again",
+        "cmd": "ultron run 02-object.ult --driver fake --fixtures fx",
+        "exit": 1
+      }
+    ]
+  },
+  "constructor": {
+    "files": {
+      "03-constructor.ult": "repo:examples/oop/03-constructor.ult",
+      "fx": "verify:oop/03-constructor"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 03-constructor.ult --arg owner=Meera --arg currency=INR --driver fake --fixtures fx"
+      },
+      {
+        "id": "ledger",
+        "show": ".agents/Account/*/public/ledger.md"
+      },
+      {
+        "id": "refused",
+        "cmd": "ultron run 03-constructor.ult --arg owner=Meera --arg currency=YEN --driver fake --fixtures fx",
+        "exit": 1
+      },
+      {
+        "id": "objects",
+        "cmd": "ultron objects"
+      }
+    ]
+  },
+  "enum": {
+    "files": {
+      "04-enum.ult": "repo:examples/oop/04-enum.ult",
+      "fx": "verify:oop/04-enum"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 04-enum.ult --arg status=pending --driver fake --fixtures fx"
+      },
+      {
+        "id": "bad-arg",
+        "cmd": "ultron run 04-enum.ult --arg status=shiped --driver fake --fixtures fx",
+        "exit": 1
+      }
+    ]
+  },
+  "repair": {
+    "files": {
+      "04-enum.ult": "repo:examples/oop/04-enum.ult",
+      "fx-repaired": "verify:repair/fixtures-repaired",
+      "fx-broken": "verify:repair/fixtures-broken"
+    },
+    "steps": [
+      {
+        "id": "repaired",
+        "cmd": "ultron run 04-enum.ult --arg status=pending --driver fake --fixtures fx-repaired"
+      },
+      {
+        "id": "repaired-log",
+        "show": ".ultron/runs/*/run.log"
+      },
+      {
+        "id": "broken",
+        "cmd": "ultron run 04-enum.ult --arg status=pending --driver fake --fixtures fx-broken",
+        "exit": 1
+      },
+      {
+        "id": "broken-log",
+        "show": ".ultron/runs/*/run.log",
+        "last": true
+      }
+    ]
+  },
+  "access": {
+    "files": {
+      "05-access-modifiers.ult": "repo:examples/oop/05-access-modifiers.ult",
+      "fx": "verify:oop/05-access"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 05-access-modifiers.ult --arg email=asha@example.com --arg publicPath=<project>/.agents/Profile/p1/public/email.md --arg privatePath=<project>/.agents/Profile/p1/private/secret.md --driver fake --fixtures fx"
+      },
+      {
+        "id": "log",
+        "show": ".ultron/runs/*/run.log"
+      },
+      {
+        "id": "tree",
+        "tree": [".agents"]
+      },
+      {
+        "id": "email",
+        "show": ".agents/Profile/p1/public/email.md"
+      }
+    ]
+  },
+  "interface": {
+    "files": {
+      "06-interface.ult": "repo:examples/oop/06-interface.ult",
+      "fx": "verify:oop/06-interface"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 06-interface.ult --arg content=hello --driver fake --fixtures fx"
+      },
+      {
+        "id": "backup",
+        "show": ".agents/LocalStorage/*/private/backup.json"
+      }
+    ]
+  },
+  "abstract": {
+    "files": {
+      "07-abstract-class.ult": "repo:examples/oop/07-abstract-class.ult",
+      "fx": "verify:oop/07-abstract"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 07-abstract-class.ult --arg topic=sales --driver fake --fixtures fx"
+      }
+    ]
+  },
+  "encapsulation": {
+    "files": {
+      "08-encapsulation.ult": "repo:examples/oop/08-encapsulation.ult",
+      "fx": "verify:oop/08-encapsulation"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 08-encapsulation.ult --driver fake --fixtures fx"
+      },
+      {
+        "id": "balance",
+        "show": ".agents/BankAccount/acct1/private/balance.json"
+      }
+    ]
+  },
+  "abstraction": {
+    "files": {
+      "09-abstraction.ult": "repo:examples/oop/09-abstraction.ult",
+      "fx": "verify:oop/09-abstraction"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 09-abstraction.ult --arg title=Intro --driver fake --fixtures fx"
+      },
+      {
+        "id": "steps",
+        "show": ".agents/VideoPlayer/vp1/private/steps.json"
+      }
+    ]
+  },
+  "inheritance": {
+    "files": {
+      "10-inheritance.ult": "repo:examples/oop/10-inheritance.ult",
+      "fx": "verify:oop/10-inheritance"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 10-inheritance.ult --arg to=asha --driver fake --fixtures fx"
+      },
+      {
+        "id": "class-json",
+        "show": ".ultron/build/EmailNotification.json"
+      }
+    ]
+  },
+  "polymorphism": {
+    "files": {
+      "11-polymorphism.ult": "repo:examples/oop/11-polymorphism.ult",
+      "fx": "verify:oop/11-polymorphism"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run 11-polymorphism.ult --arg to=asha --driver fake --fixtures fx"
+      },
+      {
+        "id": "rebind",
+        "cmd": "ultron run 11-polymorphism.ult --arg to=asha --driver fake --fixtures fx --bind Notifier=SmsNotification"
+      },
+      {
+        "id": "bad-bind",
+        "cmd": "ultron run 11-polymorphism.ult --arg to=asha --driver fake --fixtures fx --bind Notifier=Nope",
+        "exit": 1
+      }
+    ]
+  },
+  "refused": {
+    "files": {
+      "oop": "repo:examples/oop"
+    },
+    "steps": [
+      {
+        "id": "enum",
+        "cmd": "ultron check oop/04-enum-refused.ult",
+        "exit": 2
+      },
+      {
+        "id": "access",
+        "cmd": "ultron check oop/05-access-modifiers-refused.ult",
+        "exit": 2
+      },
+      {
+        "id": "interface",
+        "cmd": "ultron check oop/06-interface-refused.ult",
+        "exit": 2
+      },
+      {
+        "id": "abstract",
+        "cmd": "ultron check oop/07-abstract-class-refused.ult",
+        "exit": 2
+      },
+      {
+        "id": "encapsulation",
+        "cmd": "ultron check oop/08-encapsulation-refused.ult",
+        "exit": 2
+      },
+      {
+        "id": "inheritance",
+        "cmd": "ultron check oop/10-inheritance-refused.ult",
+        "exit": 2
+      },
+      {
+        "id": "polymorphism",
+        "cmd": "ultron check oop/11-polymorphism-refused.ult",
+        "exit": 2
+      }
+    ]
+  },
+  "retry": {
+    "files": {
+      "retry.ult": "verify:retry/retry.ult.txt",
+      "fx-recover": "verify:retry/fixtures-recover",
+      "fx-fail": "verify:retry/fixtures-fail"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check retry.ult"
+      },
+      {
+        "id": "recover",
+        "cmd": "ultron run retry.ult --arg \"question=What is six times seven?\" --driver fake --fixtures fx-recover"
+      },
+      {
+        "id": "recover-log",
+        "show": ".ultron/runs/*/run.log"
+      },
+      {
+        "id": "fail",
+        "cmd": "ultron run retry.ult --arg \"question=What is six times seven?\" --driver fake --fixtures fx-fail",
+        "exit": 3
+      },
+      {
+        "id": "fail-log",
+        "show": ".ultron/runs/*/run.log",
+        "last": true
+      },
+      {
+        "id": "escalation",
+        "show": ".ultron/runs/*/escalations/E1.md"
+      }
+    ]
+  },
+  "sdlc-pass": {
+    "files": {
+      "examples/sdlc": "repo:examples/sdlc",
+      "std/sdlc.ult": "repo:std/sdlc.ult"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check examples/sdlc/sdlc.ult"
+      },
+      {
+        "id": "run",
+        "cmd": "ultron run examples/sdlc/sdlc.ult --arg \"idea=Add a slugify() helper\" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/pass --bind Gate=AutoGate --bind Escalator=FileEscalator"
+      },
+      {
+        "id": "objects",
+        "cmd": "ultron objects"
+      },
+      {
+        "id": "toy-repo",
+        "tree": ["examples/sdlc/toy-repo"]
+      },
+      {
+        "id": "intent",
+        "show": ".agents/Planner/*/public/intent.md"
+      },
+      {
+        "id": "tasks",
+        "show": ".agents/Decomposer/*/public/tasks.md"
+      },
+      {
+        "id": "report",
+        "show": ".agents/WaveLog/*/public/report.md"
+      },
+      {
+        "id": "log",
+        "show": ".ultron/runs/*/run.log",
+        "blur": true,
+        "sort": true
+      }
+    ]
+  },
+  "sdlc-fail": {
+    "files": {
+      "examples/sdlc": "repo:examples/sdlc",
+      "std/sdlc.ult": "repo:std/sdlc.ult"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run examples/sdlc/sdlc.ult --arg \"idea=Add a slugify() helper\" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/fail --bind Gate=AutoGate --bind Escalator=FileEscalator",
+        "exit": 3
+      },
+      {
+        "id": "log",
+        "show": ".ultron/runs/*/run.log",
+        "blur": true,
+        "only": "unslugify|try round|escalated"
+      },
+      {
+        "id": "escalation",
+        "show": ".ultron/runs/*/escalations/E1.md",
+        "blur": true
+      },
+      {
+        "id": "report",
+        "show": ".agents/WaveLog/*/public/report.md"
+      }
+    ]
+  },
+  "sdlc-two-waves": {
+    "files": {
+      "examples/sdlc": "repo:examples/sdlc",
+      "std/sdlc.ult": "repo:std/sdlc.ult"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run examples/sdlc/sdlc.ult --arg \"idea=Add a slugify() helper\" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/two-waves --bind Gate=AutoGate --bind Escalator=FileEscalator"
+      },
+      {
+        "id": "tasks",
+        "show": ".agents/Decomposer/*/public/tasks.md"
+      }
+    ]
+  },
+  "demo-pass": {
+    "files": {
+      ".": "repo:examples/demo"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check mini-build.ult"
+      },
+      {
+        "id": "run",
+        "cmd": "ultron run mini-build.ult --arg \"request=a slugify(text) function: lowercase, trim, join words with dashes\" --driver fake --fixtures fixtures/pass",
+        "stdin": "approve\n\n"
+      },
+      {
+        "id": "project",
+        "tree": ["project"]
+      }
+    ]
+  },
+  "demo-retry": {
+    "files": {
+      ".": "repo:examples/demo"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run mini-build.ult --arg \"request=a slugify(text) function: lowercase, trim, join words with dashes\" --driver fake --fixtures fixtures/fail-then-fix",
+        "stdin": "approve\n\n"
+      },
+      {
+        "id": "log",
+        "show": ".ultron/runs/*/run.log"
+      }
+    ]
+  },
+  "gotchas": {
+    "files": {
+      "gotchas": "verify:gotchas"
+    },
+    "steps": [
+      {
+        "id": "arithmetic",
+        "cmd": "ultron check gotchas/arithmetic.ult",
+        "exit": 2
+      },
+      {
+        "id": "body-field",
+        "cmd": "ultron check gotchas/body-field.ult",
+        "exit": 2
+      },
+      {
+        "id": "redeclare-check",
+        "cmd": "ultron check gotchas/redeclare.ult"
+      },
+      {
+        "id": "redeclare",
+        "cmd": "ultron run gotchas/redeclare.ult --driver fake --fixtures gotchas",
+        "exit": 1
+      },
+      {
+        "id": "read-state-check",
+        "cmd": "ultron check gotchas/read-state.ult"
+      },
+      {
+        "id": "read-state",
+        "cmd": "ultron run gotchas/read-state.ult --driver fake --fixtures gotchas/fixtures-read-state",
+        "exit": 1
+      },
+      {
+        "id": "bash",
+        "cmd": "ultron check gotchas/bash.ult",
+        "exit": 2
+      },
+      {
+        "id": "main-name",
+        "cmd": "ultron check gotchas/main-name.ult",
+        "exit": 2
+      },
+      {
+        "id": "two-entry",
+        "cmd": "ultron check gotchas/two-entry.ult",
+        "exit": 2
+      },
+      {
+        "id": "positional",
+        "cmd": "ultron check gotchas/positional.ult",
+        "exit": 2
+      },
+      {
+        "id": "placeholder",
+        "cmd": "ultron check gotchas/placeholder.ult"
+      },
+      {
+        "id": "loop",
+        "cmd": "ultron run gotchas/loop.ult --max-steps 50",
+        "exit": 1
+      },
+      {
+        "id": "ensures-markdown",
+        "cmd": "ultron run gotchas/ensures-markdown.ult --driver fake --fixtures gotchas/fixtures-ensures"
+      },
+      {
+        "id": "ensures-typed",
+        "cmd": "ultron run gotchas/ensures-typed.ult --driver fake --fixtures gotchas/fixtures-ensures",
+        "exit": 1
+      },
+      {
+        "id": "enum-ambiguous-check",
+        "cmd": "ultron check gotchas/enum-ambiguous.ult"
+      },
+      {
+        "id": "enum-ambiguous",
+        "cmd": "ultron run gotchas/enum-ambiguous.ult",
+        "exit": 1
+      },
+      {
+        "id": "enum-qualified",
+        "cmd": "ultron check gotchas/enum-qualified.ult",
+        "exit": 2
+      },
+      {
+        "id": "enum-match",
+        "cmd": "ultron run gotchas/enum-match.ult --arg tone=formal"
+      },
+      {
+        "id": "index-check",
+        "cmd": "ultron check gotchas/index.ult"
+      },
+      {
+        "id": "index",
+        "cmd": "ultron run gotchas/index.ult"
+      },
+      {
+        "id": "concat",
+        "cmd": "ultron run gotchas/concat.ult --arg name=Asha"
+      },
+      {
+        "id": "fn-late",
+        "cmd": "ultron check gotchas/fn-late.ult",
+        "exit": 2
+      },
+      {
+        "id": "condition-check",
+        "cmd": "ultron check gotchas/condition.ult"
+      },
+      {
+        "id": "condition",
+        "cmd": "ultron run gotchas/condition.ult --arg flag=yes",
+        "exit": 1
+      },
+      {
+        "id": "number-arg-check",
+        "cmd": "ultron check gotchas/number-arg.ult"
+      },
+      {
+        "id": "number-arg",
+        "cmd": "ultron run gotchas/number-arg.ult --arg limit=30",
+        "exit": 1
+      }
+    ]
+  },
+  "factory": {
+    "files": {
+      "factory.ult": "verify:ctor/factory.ult.txt",
+      "ambiguous.ult": "verify:ctor/ambiguous.ult.txt",
+      "fx": "verify:ctor/fx"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run factory.ult --driver fake --fixtures fx"
+      },
+      {
+        "id": "objects",
+        "cmd": "ultron objects"
+      },
+      {
+        "id": "by-shape",
+        "show": ".agents/Account/by-shape/object.json"
+      },
+      {
+        "id": "ambiguous",
+        "cmd": "ultron check ambiguous.ult",
+        "exit": 2
+      }
+    ]
+  },
+  "method-args": {
+    "files": {
+      "method-args.ult": "verify:contract/method-args.ult.txt",
+      "fx": "verify:contract/fx"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check method-args.ult"
+      },
+      {
+        "id": "good",
+        "cmd": "ultron run method-args.ult --arg status=pending --driver fake --fixtures fx"
+      },
+      {
+        "id": "bad",
+        "cmd": "ultron run method-args.ult --arg status=shiped --driver fake --fixtures fx",
+        "exit": 1
+      }
+    ]
+  },
+  "inherit": {
+    "files": {
+      "inherit": "verify:inherit"
+    },
+    "steps": [
+      {
+        "id": "rules",
+        "cmd": "ultron check inherit/rules.ult",
+        "exit": 2
+      },
+      {
+        "id": "workspace-wider",
+        "cmd": "ultron check inherit/workspace-wider.ult"
+      },
+      {
+        "id": "no-override-word",
+        "cmd": "ultron check inherit/no-override-word.ult"
+      }
+    ]
+  },
+  "flow": {
+    "files": {
+      "flow.ult": "verify:flow/flow.ult.txt",
+      "fx": "verify:flow/fx"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check flow.ult"
+      },
+      {
+        "id": "run",
+        "cmd": "ultron run flow.ult --arg \"first=It depends.\" --arg \"second=Agents are classes.\" --driver fake --fixtures fx"
+      }
+    ]
+  },
+  "exec": {
+    "files": {
+      "exec.ult": "verify:flow/exec.ult.txt"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run exec.ult"
+      },
+      {
+        "id": "log",
+        "show": ".ultron/runs/*/exec/1.log"
+      },
+      {
+        "id": "run-log",
+        "show": ".ultron/runs/*/run.log"
+      }
+    ]
+  },
+  "usage-limit": {
+    "files": {
+      "retry.ult": "verify:retry/retry.ult.txt",
+      "fx-limit": "verify:retry/fixtures-limit",
+      "fx-after": "verify:retry/fixtures-after"
+    },
+    "steps": [
+      {
+        "id": "pause",
+        "cmd": "ultron run retry.ult --arg \"question=What is six times seven?\" --driver fake --fixtures fx-limit",
+        "exit": 75
+      },
+      {
+        "id": "resume",
+        "cmd": "ultron resume <run id> --driver fake --fixtures fx-after"
+      }
+    ]
+  },
+  "sdlc-fix": {
+    "files": {
+      "examples/sdlc": "repo:examples/sdlc",
+      "std/sdlc.ult": "repo:std/sdlc.ult"
+    },
+    "steps": [
+      {
+        "id": "run",
+        "cmd": "ultron run examples/sdlc/sdlc.ult --arg \"idea=Add a slugify() helper\" --arg repo=examples/sdlc/toy-repo --driver fake --fixtures examples/sdlc/fixtures/fail-then-fix --bind Escalator=FileEscalator",
+        "stdin": "approve\n\napprove\n\napprove\n\napprove\n\napprove\n\napprove\n\napprove\n\nchanges\nrun the failed task again\napprove\n\napprove\n\n"
+      },
+      {
+        "id": "escalation",
+        "show": ".ultron/runs/*/escalations/E1.md",
+        "blur": true
+      }
+    ]
+  },
+  "tour": {
+    "files": {
+      "tour.ult": "verify:cheat/tour.ult.txt",
+      "fx": "verify:cheat/fx"
+    },
+    "steps": [
+      {
+        "id": "check",
+        "cmd": "ultron check tour.ult"
+      },
+      {
+        "id": "run",
+        "cmd": "ultron run tour.ult --arg place=hall --driver fake --fixtures fx"
+      }
+    ]
+  }
+}

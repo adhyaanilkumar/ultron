@@ -1,0 +1,10 @@
+agent Echo {
+  model: "haiku"
+  tools: []
+  say(word: text) -> text """Say {{word}} back."""
+}
+
+main(word: text) {
+  let e = new Echo()
+  return e.say(word)
+}

@@ -1,0 +1,8 @@
+type Mail {
+  subject: text
+  body: text
+}
+
+main() {
+  return 1
+}

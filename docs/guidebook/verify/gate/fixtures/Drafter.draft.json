@@ -1,0 +1,12 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/note.md",
+        "content": "---\ntitle: Release notes\n---\nultron can now be installed from a package.\n"
+      }
+    },
+    { "structured": "{{self}}/public/note.md" }
+  ]
+]

@@ -1,0 +1,11 @@
+enum Tone { plain, formal }
+enum Dress { casual, formal }
+
+main(tone: Tone) {
+  let label = "none"
+  match tone {
+    Tone.plain => { label = "plain one" }
+    Tone.formal => { label = "formal one" }
+  }
+  return label
+}

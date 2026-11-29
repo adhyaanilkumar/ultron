@@ -1,0 +1,4 @@
+main() {
+  let r = exec(cmd: "node --version", timeout: "30s", tail: 5)
+  return r
+}

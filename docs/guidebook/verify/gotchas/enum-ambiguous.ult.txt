@@ -1,0 +1,7 @@
+enum Tone { plain, formal }
+enum Dress { casual, formal }
+
+main() {
+  let pick = formal
+  return pick
+}

@@ -1,0 +1,21 @@
+[
+  [
+    {
+      "structured": {
+        "label": "hall",
+        "value": 21,
+        "mood": "calm"
+      }
+    }
+  ],
+  [
+    {
+      "structured": {
+        "label": "roof",
+        "value": 24,
+        "mood": "calm",
+        "tags": ["outdoor"]
+      }
+    }
+  ]
+]

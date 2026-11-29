@@ -1,0 +1,19 @@
+enum OrderStatus { pending, shipped, delivered, cancelled }
+
+type StatusChange {
+  from: OrderStatus
+  to: OrderStatus
+}
+
+agent OrderDesk {
+  model: "haiku"
+  tools: []
+  constructor()
+  advance(status: OrderStatus) -> StatusChange
+    """An order is {{status}}. Answer from = {{status}} and to = the next status in the normal flow."""
+}
+
+main(status: text) {
+  let desk = new OrderDesk()
+  return desk.advance(status: status)
+}

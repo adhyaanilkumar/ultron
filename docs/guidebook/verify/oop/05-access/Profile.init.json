@@ -1,0 +1,7 @@
+[
+  [
+    { "tool": "Write", "input": { "file_path": "public/email.md", "content": "asha@example.com" } },
+    { "tool": "Write", "input": { "file_path": "protected/changes.md", "content": "created" } },
+    { "tool": "Write", "input": { "file_path": "private/secret.md", "content": "pin 4321" } }
+  ]
+]

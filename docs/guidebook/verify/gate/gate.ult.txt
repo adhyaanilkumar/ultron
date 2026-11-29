@@ -1,0 +1,22 @@
+doc Note {
+  title: text
+  body: markdown
+}
+
+agent Drafter {
+  model: "haiku"
+  tools: ["Write"]
+  prompt: """You write short notes."""
+  public state note: Note at "note.md"
+  constructor(topic: text) """The topic is {{topic}}."""
+  draft() -> Note ensures valid(note)
+    """Write note.md about the topic: a title and a few lines."""
+}
+
+program Review(topic: text) {
+  let d = new Drafter(topic: topic)
+  let note = d.draft()
+  let owner = new HumanGate(name: "owner")
+  let verdict = await approval(note, by: owner, ask: "Is the note ready?")
+  return verdict
+}

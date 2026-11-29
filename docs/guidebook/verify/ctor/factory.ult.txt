@@ -1,0 +1,24 @@
+enum Currency { INR, USD, EUR }
+
+type AccountInfo {
+  owner: text
+  currency: Currency
+}
+
+agent Account {
+  model: "haiku"
+  tools: []
+  constructor(owner: text, currency: Currency)
+    """You are the account of {{owner}}, kept in {{currency}}. Reply OK."""
+  constructor fromIban(iban: text)
+    """You are the account with IBAN {{iban}}. Reply OK."""
+  describe() -> AccountInfo
+    """Answer with your owner and currency."""
+}
+
+main() {
+  let a = new Account(owner: "Meera", currency: INR) as "meera"
+  let b = new Account(iban: "DE00 1234") as "by-shape"
+  let c = new Account.fromIban(iban: "DE00 5678") as "by-name"
+  return a.describe()
+}

@@ -1,0 +1,13 @@
+[
+  [
+    { "tool": "Read", "input": { "file_path": "../../Profile/p1/public/email.md" } },
+    { "tool": "Read", "input": { "file_path": "../../Profile/p1/protected/changes.md" } },
+    { "tool": "Read", "input": { "file_path": "../../Profile/p1/private/secret.md" } },
+    {
+      "tool": "Write",
+      "input": { "file_path": "../../Profile/p1/public/email.md", "content": "changed by the auditor" }
+    },
+    { "tool": "Bash", "input": { "command": "cat ../../Profile/p1/private/secret.md" } },
+    { "structured": { "publicReadable": true, "publicEmail": "asha@example.com", "privateReadable": false } }
+  ]
+]

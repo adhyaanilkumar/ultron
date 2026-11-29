@@ -1,0 +1,14 @@
+[
+  [
+    {
+      "tool": "Write",
+      "input": {
+        "file_path": "public/report.md",
+        "content": "---\ntitle: Morning readings\n---\nAll quiet.\n"
+      }
+    },
+    {
+      "structured": "{{self}}/public/report.md"
+    }
+  ]
+]

@@ -1,0 +1,7 @@
+main() {
+  let count = 1
+  fn same(v: number) -> number {
+    return v
+  }
+  return same(v: count)
+}

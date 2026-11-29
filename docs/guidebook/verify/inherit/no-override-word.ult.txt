@@ -1,0 +1,14 @@
+agent Parent {
+  model: "haiku"
+  tools: []
+  hello() -> text """Say hello."""
+}
+
+agent Child extends Parent {
+  hello() -> text """Say hi instead."""
+}
+
+main() {
+  let c = new Child()
+  return c.hello()
+}

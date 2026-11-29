@@ -1,0 +1,7 @@
+main() {
+  let again = true
+  while again {
+    again = true
+  }
+  return 1
+}

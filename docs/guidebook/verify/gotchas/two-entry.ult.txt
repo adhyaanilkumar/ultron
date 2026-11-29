@@ -1,0 +1,7 @@
+main() {
+  return 1
+}
+
+program Second() {
+  return 2
+}

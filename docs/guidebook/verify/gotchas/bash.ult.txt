@@ -1,0 +1,10 @@
+agent Shell {
+  model: "haiku"
+  tools: ["Read", "Bash"]
+  run() -> bool """Run the tests."""
+}
+
+main() {
+  let s = new Shell()
+  return s.run()
+}

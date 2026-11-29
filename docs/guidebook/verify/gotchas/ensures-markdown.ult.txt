@@ -1,0 +1,13 @@
+agent Scribe {
+  model: "haiku"
+  tools: []
+  private state log: markdown at "log.md"
+  note() -> bool
+    ensures exists(log)
+    """You have no tools and cannot write files. Answer false."""
+}
+
+main() {
+  let s = new Scribe() as "s1"
+  return s.note()
+}

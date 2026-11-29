@@ -1,0 +1,11 @@
+agent Profile {
+  model: "haiku"
+  tools: ["Read", "Write"]
+  public state email: markdown at "email.md"
+  constructor(email: text) """Write {{email}} to public/email.md."""
+}
+
+main() {
+  let p = new Profile(email: "asha@example.com")
+  return p.email
+}

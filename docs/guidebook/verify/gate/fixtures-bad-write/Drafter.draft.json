@@ -1,0 +1,7 @@
+[
+  [
+    { "tool": "Write", "input": { "file_path": "public/note.md", "content": "---\nheadline: Release notes\n---\n" } },
+    { "tool": "Write", "input": { "file_path": "public/note.md", "content": "---\ntitle: Release notes\n---\n" } },
+    { "structured": "{{self}}/public/note.md" }
+  ]
+]

@@ -1,0 +1,26 @@
+type Answer {
+  text: text
+  attempt: number
+}
+
+agent Solver {
+  model: "haiku"
+  tools: []
+  maxTurns: 3
+  prompt: """You answer in one short step."""
+  solve(question: text, attempt: number, hint: text) -> Answer
+    """Answer {{question}}. This is attempt {{attempt}}. The last attempt failed with: {{hint}}"""
+}
+
+main(question: text) {
+  let filer = new FileEscalator()
+  let solver = new Solver()
+  let outcome = "escalated"
+  try (rounds: 3) {
+    let a = solver.solve(question: question, attempt: round, hint: lastError)
+    return a
+  } escalate (e) to filer {
+    outcome = e.kind
+  }
+  return { outcome: outcome }
+}

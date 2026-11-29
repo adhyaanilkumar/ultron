@@ -1,0 +1,11 @@
+agent Account {
+  model: "haiku"
+  tools: []
+  constructor(owner: text) """You are the account of {{owner}}."""
+  constructor byOwner(owner: text) """You are the account of {{owner}}."""
+}
+
+main() {
+  let a = new Account(owner: "Meera")
+  return 1
+}

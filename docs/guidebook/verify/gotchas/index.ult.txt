@@ -1,0 +1,4 @@
+main() {
+  let letters = ["a", "b"]
+  return letters[0]
+}

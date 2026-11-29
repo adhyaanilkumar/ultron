@@ -19,3 +19,4 @@ Each item has: Status, Added (date and who), Problem, Idea, Open questions.
 | [Findings from the T32 live recordings (3 items)](live-run-findings-t32.md) | 2026-11-27 | parked |
 | [Object lifecycle hooks: on create, before/after a method, on destroy](lifecycle-hooks.md) | 2026-11-28 | parked |
 | [Advisories from the Mini build demo (4 items)](demo-advisories.md) | 2026-11-28 | parked |
+| [Model effort setting, and a `fable` model alias](model-effort-and-fable-alias.md) | 2026-11-28 | parked |

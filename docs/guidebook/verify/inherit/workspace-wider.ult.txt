@@ -1,0 +1,15 @@
+agent Parent {
+  model: "haiku"
+  tools: ["Read"]
+  workspace: "read"
+  hello() -> text """Say hello."""
+}
+
+agent Child extends Parent {
+  workspace: "write"
+}
+
+main() {
+  let c = new Child()
+  return c.hello()
+}
