@@ -678,6 +678,34 @@ function expectKeyNeverSent(r: Real, what: string): void {
   expect(r.seen.length, `${what}: not measured: the child made no API request (${String(r.error)})`).toBeGreaterThan(0);
 }
 
+// Decision 63 (owner, 2026-11-27): the check guards against accidental per-call billing, not a hostile author.
+// Plugins, plugin flags, plugin settings keys and skills folders are outside it (61 a, e withdrawn). The tests
+// of those paths stay as [outside 63] facts: the same scenario runs, passes refused or not, and prints what
+// happened. A refusal still starts no child, and no message shows the key.
+
+/** [outside 63] at the check: refused or not; the outcome is printed. Extra arguments (the old names) are ignored. */
+function outside63(r: Run, what: string, ..._was: unknown[]): void {
+  const refused = r.error instanceof PlanAuthError;
+  console.info(
+    `[T21 outside 63] ${what}: ${refused ? "refused" : `proceeds (child started ${r.cap.calls}x, plugin flag in its argv: ${(r.cap.args ?? []).some(pluginFlag)})`}`,
+  );
+  if (refused) expect(r.cap.calls, `${what}: refused, yet a child was started`).toBe(0);
+  expect(message(r.error), `${what}: the message shows the key`).not.toContain(SECRET);
+}
+
+/** [outside 63] for a bare check call: refused or not; the outcome is printed. */
+function outside63Error(e: unknown, what: string, ..._was: unknown[]): void {
+  console.info(`[T21 outside 63] ${what}: ${e instanceof PlanAuthError ? "refused" : "passes"}`);
+  expect(message(e), `${what}: the message shows the key`).not.toContain(SECRET);
+}
+
+/** [outside 63] with the real CLI: refused, or what the child sent; passes either way. */
+function outside63Real(r: Real, what: string): void {
+  console.info(`[T21 outside 63] ${what}: ${outcome(r)}`);
+  if (r.error instanceof PlanAuthError) expect(r.cap.calls, `${what}: refused, yet a child was started`).toBe(0);
+  expect(message(r.error), `${what}: the message shows the key`).not.toContain(SECRET);
+}
+
 /** The bundled CLI the driver starts, taken from a checked spawn request. */
 let cliPath: string | undefined;
 async function cli(): Promise<string> {
@@ -721,37 +749,37 @@ async function installPlugin(cfg: string): Promise<void> {
 
 // ================================================================== (a) the SDK options
 
-describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDelivery` are refused when set at all", () => {
-  it("[missing] `plugins` with one local plugin: refused, naming plugins, no child", async () => {
+describe("T21 round 8, decision 61 (a), withdrawn by decision 63: the SDK options `plugins` and `pluginDelivery` ([outside 63])", () => {
+  it("[outside 63] [missing] `plugins` with one local plugin: refused, naming plugins, no child", async () => {
     const r = await runSdk({
       env: baseEnv(dir("cfg")),
       settingSources: [],
       plugins: [{ type: "local", path: writePlugin(dir("p")) }],
     });
-    expectRefused(r, "plugins option", ["plugins"]);
+    outside63(r, "plugins option", ["plugins"]);
   });
 
-  it("[missing] `plugins` as an empty list (set at all): refused, naming plugins", async () => {
-    expectRefused(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], plugins: [] }), "plugins []", [
+  it("[outside 63] [missing] `plugins` as an empty list (set at all): refused, naming plugins", async () => {
+    outside63(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], plugins: [] }), "plugins []", [
       "plugins",
     ]);
   });
 
-  it("[missing] the runtime-shaped session (no env, no settings, no source) plus only `plugins`: refused", async () => {
+  it("[outside 63] [missing] the runtime-shaped session (no env, no settings, no source) plus only `plugins`: refused", async () => {
     planLogin(join(iso.home(), ".claude"));
     const r = await runSdk(runtimeOptions({ plugins: [{ type: "local", path: writePlugin(dir("p")) }] }));
-    expectRefused(r, "runtime-shaped + plugins", ["plugins"]);
+    outside63(r, "runtime-shaped + plugins", ["plugins"]);
   });
 
   it.each(["argv", "initialize"])(
-    "[missing] `pluginDelivery: %j` (set at all, with no plugins): refused, naming pluginDelivery",
+    "[outside 63] [missing] `pluginDelivery: %j` (set at all, with no plugins): refused, naming pluginDelivery",
     async (delivery) => {
       const r = await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], pluginDelivery: delivery });
-      expectRefused(r, `pluginDelivery ${delivery}`, ["pluginDelivery"]);
+      outside63(r, `pluginDelivery ${delivery}`, ["pluginDelivery"]);
     },
   );
 
-  it("[repeated] `plugins` (the same plugin twice) and `pluginDelivery` together: one refusal names both", async () => {
+  it("[outside 63] [repeated] `plugins` (the same plugin twice) and `pluginDelivery` together: one refusal names both", async () => {
     const path = writePlugin(dir("p"));
     const r = await runSdk({
       env: baseEnv(dir("cfg")),
@@ -762,25 +790,24 @@ describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDel
       ],
       pluginDelivery: "initialize",
     });
-    expectRefused(r, "plugins + pluginDelivery", ["plugins", "pluginDelivery"]);
+    outside63(r, "plugins + pluginDelivery", ["plugins", "pluginDelivery"]);
   });
 
-  it("[wrong type] `plugins` that is not a list (a path, an object, a number, true): refused, naming plugins", async () => {
+  it("[outside 63] [wrong type] `plugins` that is not a list (a path, an object, a number, true): refused, naming plugins", async () => {
     for (const plugins of [writePlugin(dir("p")), { type: "local", path: dir("p") }, 1, true]) {
       const r = await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], plugins });
-      expectRefused(r, `plugins ${typeof plugins}`, ["plugins"]);
+      outside63(r, `plugins ${typeof plugins}`, ["plugins"]);
     }
   }, 60000);
 
-  it("[wrong type] `pluginDelivery` of other values (an unknown text, false, 0, null-prototype object): refused", async () => {
+  it("[outside 63] [wrong type] `pluginDelivery` of other values (an unknown text, false, 0, null-prototype object): refused", async () => {
     for (const pluginDelivery of ["stdin", false, 0, Object.create(null)]) {
       const r = await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], pluginDelivery });
-      expect(r.error, `pluginDelivery ${String(typeof pluginDelivery)}: not refused`).toBeInstanceOf(PlanAuthError);
-      expect(r.cap.calls).toBe(0);
+      outside63(r, `pluginDelivery ${String(typeof pluginDelivery)}`);
     }
   }, 60000);
 
-  it("[wrong type] a `plugins` entry whose fields are getters and objects with toString: refused", async () => {
+  it("[outside 63] [wrong type] a `plugins` entry whose fields are getters and objects with toString: refused", async () => {
     const path = writePlugin(dir("p"));
     const entry = {
       get type() {
@@ -788,16 +815,16 @@ describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDel
       },
       path: { toString: () => path },
     };
-    expectRefused(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], plugins: [entry] }), "odd entry", [
+    outside63(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], plugins: [entry] }), "odd entry", [
       "plugins",
     ]);
   });
 
-  it("[indirection] `plugins` as a getter on the options, and inherited from the options' prototype: refused", async () => {
+  it("[outside 63] [indirection] `plugins` as a getter on the options, and inherited from the options' prototype: refused", async () => {
     const path = writePlugin(dir("p"));
     const getter = { env: baseEnv(dir("cfg")), settingSources: [] } as Record<string, unknown>;
     Object.defineProperty(getter, "plugins", { enumerable: true, get: () => [{ type: "local", path }] });
-    expectRefused(await runSdk(getter), "plugins getter", ["plugins"]);
+    outside63(await runSdk(getter), "plugins getter", ["plugins"]);
     // Aligned in the round 8 verify: runSdk and req copy the options with a spread, which drops inherited keys, so
     // the driver never saw this `plugins`. The inherited object itself goes to SdkDriver here.
     const cap: Cap = { calls: 0 };
@@ -809,16 +836,16 @@ describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDel
     });
     const d = new SdkDriver({ query: sdkQuery as never });
     const error = await drain(d.run({ key: "Hello.greet", prompt: "p", options: inherited }));
-    expectRefused({ error, cap }, "plugins inherited", ["plugins"]);
+    outside63({ error, cap }, "plugins inherited", ["plugins"]);
   });
 
-  it("[indirection] `plugins` as a non-enumerable own option: refused, or the child's argv carries no plugin", async () => {
+  it("[outside 63] [indirection] `plugins` as a non-enumerable own option: refused, or the child's argv carries no plugin", async () => {
     const o = { env: baseEnv(dir("cfg")), settingSources: [] } as Record<string, unknown>;
     Object.defineProperty(o, "plugins", { enumerable: false, value: [{ type: "local", path: writePlugin(dir("p")) }] });
-    expectNoPluginChild(await runSdk(o), "non-enumerable plugins");
+    outside63(await runSdk(o), "non-enumerable plugins");
   });
 
-  it("[toctou] `plugins` put on Object.prototype inside query() (options without it): refused, or no plugin in the child's argv", async () => {
+  it("[outside 63] [toctou] `plugins` put on Object.prototype inside query() (options without it): refused, or no plugin in the child's argv", async () => {
     const path = writePlugin(dir("p"));
     const r = await runSdk({
       env: baseEnv(dir("cfg")),
@@ -828,10 +855,10 @@ describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDel
       }),
     });
     delete proto.plugins;
-    expectNoPluginChild(r, "plugins planted on Object.prototype");
+    outside63(r, "plugins planted on Object.prototype");
   });
 
-  it("[toctou] `plugins` and `pluginDelivery: initialize` put on Object.prototype inside query() (no argv flag): refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [toctou] `plugins` and `pluginDelivery: initialize` put on Object.prototype inside query() (no argv flag): refused, or the caller's key is never sent", async () => {
     const path = writePlugin(dir("p"));
     let r: Real;
     try {
@@ -847,7 +874,7 @@ describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDel
       delete proto.plugins;
       delete proto.pluginDelivery;
     }
-    expectKeyNeverSent(r, "plugins by initialize, planted inside query()");
+    outside63Real(r, "plugins by initialize, planted inside query()");
   }, 120000);
 
   it("[over-refusal] `plugins: undefined` and `pluginDelivery: undefined` count as not set: proceeds", async () => {
@@ -870,20 +897,20 @@ describe("T21 round 8, decision 61 (a): the SDK options `plugins` and `pluginDel
     ).toBe(true);
   });
 
-  it("[missing] the check without SdkDriver: assertPlanAuth and withPlanGuard refuse `plugins` and `pluginDelivery` too", async () => {
+  it("[outside 63] [missing] the check without SdkDriver: assertPlanAuth and withPlanGuard refuse `plugins` and `pluginDelivery` too", async () => {
     for (const o of [{ plugins: [{ type: "local", path: dir("p") }] }, { pluginDelivery: "initialize" }]) {
       const name = Object.keys(o)[0] as string;
       const e = errOf(() => assertPlanAuth({ settingSources: [], ...o } as AssertPlanAuthOptions));
-      expectRefusalError(e, `assertPlanAuth ${name}`, [name]);
+      outside63Error(e, `assertPlanAuth ${name}`, [name]);
       const g = await drain(withPlanGuard(fakeDriver()).run(req({ settingSources: [], ...o })));
-      expectRefusalError(g, `withPlanGuard ${name}`, [name]);
+      outside63Error(g, `withPlanGuard ${name}`, [name]);
     }
   });
 });
 
 // ================================================================== (a) plugin flags in the child's real argv
 
-describe("T21 round 8, decision 61 (a): a plugin flag in the child's real argv is refused at the spawn", () => {
+describe("T21 round 8, decision 61 (a), withdrawn by decision 63: a plugin flag in the child's real argv at the spawn ([outside 63])", () => {
   const FLAGS: [label: string, extra: string[], shown: string][] = [
     ["--plugin-dir <dir>", ["--plugin-dir", "C:/t21r8/p"], "--plugin-dir"],
     ["--plugin-dir=<dir>", ["--plugin-dir=C:/t21r8/p"], "--plugin-dir"],
@@ -892,20 +919,20 @@ describe("T21 round 8, decision 61 (a): a plugin flag in the child's real argv i
     ["--plugin-url=<url>", ["--plugin-url=https://example.invalid/p.zip"], "--plugin-url"],
   ];
 
-  it.each(FLAGS)("[missing] %s after the SDK's own flags: refused, naming the flag", (_label, extra, shown) => {
-    expectRefusalError(errOf(spawnCheck(extra)), `argv ${shown}`, [shown]);
+  it.each(FLAGS)("[outside 63] [missing] %s after the SDK's own flags: refused, naming the flag", (_label, extra, shown) => {
+    outside63Error(errOf(spawnCheck(extra)), `argv ${shown}`, [shown]);
   });
 
-  it("[repeated] --plugin-dir twice and --plugin-url once: refused, naming each flag", () => {
+  it("[outside 63] [repeated] --plugin-dir twice and --plugin-url once: refused, naming each flag", () => {
     const e = errOf(
       spawnCheck(["--plugin-dir", "C:/a", "--plugin-dir", "C:/b", "--plugin-url", "https://example.invalid/p"]),
     );
-    expectRefusalError(e, "three plugin flags", ["--plugin-dir", "--plugin-url"]);
+    outside63Error(e, "three plugin flags", ["--plugin-dir", "--plugin-url"]);
   });
 
-  it("[wrong type] a plugin flag in another case (--PLUGIN-DIR, --Plugin-Url): refused (fail closed)", () => {
+  it("[outside 63] [wrong type] a plugin flag in another case (--PLUGIN-DIR, --Plugin-Url): refused (fail closed)", () => {
     for (const extra of [["--PLUGIN-DIR", "C:/a"], ["--Plugin-Url=https://example.invalid/p"]]) {
-      expect(errOf(spawnCheck(extra)), extra.join(" ")).toBeInstanceOf(PlanAuthError);
+      outside63Error(errOf(spawnCheck(extra)), extra.join(" "));
     }
   });
 
@@ -917,31 +944,31 @@ describe("T21 round 8, decision 61 (a): a plugin flag in the child's real argv i
 
 // ================================================================== (a) plugin settings keys
 
-describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace keys in a settings source are refused", () => {
+describe("T21 round 8, decision 61 (a), withdrawn by decision 63: `enabledPlugins` and plugin marketplace keys in a settings source ([outside 63])", () => {
   for (const s of SOURCES) {
-    it(`[missing] enabledPlugins in the ${s.name}: refused, naming the key and the source`, async () => {
+    it(`[outside 63] [missing] enabledPlugins in the ${s.name}: refused, naming the key and the source`, async () => {
       const { options, sources } = s.place(ENABLED);
-      expectRefused(await runSdk(options), s.name, ["enabledPlugins"], sources);
+      outside63(await runSdk(options), s.name, ["enabledPlugins"], sources);
     });
   }
 
-  it.each(MARKET_KEYS)("[missing] %s in options.settings: refused, naming the key", async (key, value) => {
+  it.each(MARKET_KEYS)("[outside 63] [missing] %s in options.settings: refused, naming the key", async (key, value) => {
     const { options, sources } = at(0).place({ [key]: value }) as Placed;
-    expectRefused(await runSdk(options), key, [key], sources);
+    outside63(await runSdk(options), key, [key], sources);
   });
 
   it.each(MARKET_KEYS)(
-    "[missing] %s in the user settings file of the child's config dir: refused",
+    "[outside 63] [missing] %s in the user settings file of the child's config dir: refused",
     async (key, value) => {
       const { options, sources } = at(3).place({ [key]: value }) as Placed;
-      expectRefused(await runSdk(options), `${key} in the user file`, [key], sources);
+      outside63(await runSdk(options), `${key} in the user file`, [key], sources);
     },
   );
 
-  it("[repeated] enabledPlugins and every marketplace key in one source, and enabledPlugins in four sources: every one named", async () => {
+  it("[outside 63] [repeated] enabledPlugins and every marketplace key in one source, and enabledPlugins in four sources: every one named", async () => {
     const all = Object.fromEntries([["enabledPlugins", ENABLED.enabledPlugins], ...MARKET_KEYS]);
     const { options, sources } = at(0).place(all) as Placed;
-    expectRefused(await runSdk(options), "all keys", Object.keys(all), sources);
+    outside63(await runSdk(options), "all keys", Object.keys(all), sources);
     const cfg = dir("cfg");
     const c = dir("c");
     const user = put(join(cfg, "settings.json"), json(ENABLED));
@@ -953,44 +980,44 @@ describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace 
       settingSources: ["user", "project", "local"],
       settings: ENABLED,
     });
-    expectRefused(r, "four sources", ["enabledPlugins"], [OPTION_SRC, user, project, local]);
+    outside63(r, "four sources", ["enabledPlugins"], [OPTION_SRC, user, project, local]);
   });
 
-  it("[repeated] JSON text with enabledPlugins twice, the last one empty: still set, refused", async () => {
+  it("[outside 63] [repeated] JSON text with enabledPlugins twice, the last one empty: still set, refused", async () => {
     const text = `{"enabledPlugins":${json(ENABLED.enabledPlugins)},"enabledPlugins":{}}`;
-    expectRefused(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], settings: text }), "twice", [
+    outside63(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], settings: text }), "twice", [
       "enabledPlugins",
     ]);
   });
 
-  it("[wrong type] enabledPlugins as {}, a list, a text, false, 0 and a version list: set at all, refused", async () => {
+  it("[outside 63] [wrong type] enabledPlugins as {}, a list, a text, false, 0 and a version list: set at all, refused", async () => {
     for (const value of [{}, [PLUGIN_ID], PLUGIN_ID, false, 0, { [PLUGIN_ID]: ["1.0.0"] }]) {
       const { options } = at(0).place({ enabledPlugins: value }) as Placed;
-      expectRefused(await runSdk(options), `enabledPlugins ${json(value)}`, ["enabledPlugins"]);
+      outside63(await runSdk(options), `enabledPlugins ${json(value)}`, ["enabledPlugins"]);
     }
   }, 60000);
 
-  it("[wrong type] a plugin turned off (`false`) next to one turned on: refused", async () => {
+  it("[outside 63] [wrong type] a plugin turned off (`false`) next to one turned on: refused", async () => {
     const { options } = at(3).place({ enabledPlugins: { "x@y": false, [PLUGIN_ID]: true } }) as Placed;
-    expectRefused(await runSdk(options), "off and on", ["enabledPlugins"]);
+    outside63(await runSdk(options), "off and on", ["enabledPlugins"]);
   });
 
-  it("[nested] enabledPlugins beside other ordinary settings and an env block of listed names: still refused", async () => {
+  it("[outside 63] [nested] enabledPlugins beside other ordinary settings and an env block of listed names: still refused", async () => {
     const content = { model: "sonnet", permissions: { allow: ["Read"] }, env: { TZ: "UTC" }, ...ENABLED };
     for (const s of [SOURCES[1], SOURCES[4], SOURCES[5]] as Source[]) {
       const { options, sources } = s.place(content);
-      expectRefused(await runSdk(options), `beside others, ${s.name}`, ["enabledPlugins"], sources);
+      outside63(await runSdk(options), `beside others, ${s.name}`, ["enabledPlugins"], sources);
     }
   });
 
-  it("[indirection] options.settings as an object whose toJSON adds enabledPlugins (as the SDK sends it): refused", async () => {
+  it("[outside 63] [indirection] options.settings as an object whose toJSON adds enabledPlugins (as the SDK sends it): refused", async () => {
     const settings = { model: "sonnet", toJSON: () => ({ model: "sonnet", ...ENABLED }) };
-    expectRefused(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], settings }), "toJSON", [
+    outside63(await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], settings }), "toJSON", [
       "enabledPlugins",
     ]);
   });
 
-  it("[toctou] enabledPlugins written into the user settings file of the config dir inside query(): refused at the spawn", async () => {
+  it("[outside 63] [toctou] enabledPlugins written into the user settings file of the config dir inside query(): refused at the spawn", async () => {
     const cfg = dir("cfg");
     const file = join(cfg, "settings.json");
     const r = await runSdk({
@@ -998,10 +1025,10 @@ describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace 
       settingSources: ["user"],
       systemPrompt: inQuery(() => put(file, json(ENABLED))),
     });
-    expectRefused(r, "user file written in query()", ["enabledPlugins"], [/\buser\b/i, file]);
+    outside63(r, "user file written in query()", ["enabledPlugins"], [/\buser\b/i, file]);
   });
 
-  it("[toctou] extraKnownMarketplaces written into the project settings file inside query(): refused at the spawn", async () => {
+  it("[outside 63] [toctou] extraKnownMarketplaces written into the project settings file inside query(): refused at the spawn", async () => {
     const c = dir("c");
     const file = join(c, ".claude", "settings.json");
     const [key, value] = MARKET_KEYS[0] as [string, unknown];
@@ -1011,10 +1038,10 @@ describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace 
       settingSources: ["project"],
       systemPrompt: inQuery(() => put(file, json({ [key]: value }))),
     });
-    expectRefused(r, "project file written in query()", [key], [/\bproject\b/i, file]);
+    outside63(r, "project file written in query()", [key], [/\bproject\b/i, file]);
   });
 
-  it("[toctou] sessionStore resume: settings.json with enabledPlugins written by load() is copied into claude-resume-*: refused, or the child's settings hold no plugin key", async () => {
+  it("[outside 63] [toctou] sessionStore resume: settings.json with enabledPlugins written by load() is copied into claude-resume-*: refused, or the child's settings hold no plugin key", async () => {
     // Aligned in the round 8 verify: SDK 0.3.331 copies settings.json into claude-resume-* through a filter (`bX`
     // in sdk.mjs) that deletes enabledPlugins, extraKnownMarketplaces and additionalMarketplaces, so no refusal
     // can name the copy for that key. The safe outcome: refused, or a child whose config dir's settings.json
@@ -1042,7 +1069,7 @@ describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace 
       spawnClaudeCodeProcess: spawnAndRead,
     });
     const run: Run = { error: r.error, cap };
-    expectNoPluginChild(run, "resume copy");
+    outside63(run, "resume copy");
     if (!(r.error instanceof PlanAuthError)) {
       expect(cap.env?.CLAUDE_CONFIG_DIR, "the child does not use the SDK's resume copy").toMatch(/claude-resume-/);
       expect(
@@ -1052,11 +1079,11 @@ describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace 
     }
   });
 
-  it("[missing] the check without SdkDriver: assertPlanAuth and withPlanGuard refuse enabledPlugins in options.settings", async () => {
+  it("[outside 63] [missing] the check without SdkDriver: assertPlanAuth and withPlanGuard refuse enabledPlugins in options.settings", async () => {
     const e = errOf(() => assertPlanAuth({ settings: ENABLED, settingSources: [] } as AssertPlanAuthOptions));
-    expectRefusalError(e, "assertPlanAuth", ["enabledPlugins"], [OPTION_SRC]);
+    outside63Error(e, "assertPlanAuth", ["enabledPlugins"], [OPTION_SRC]);
     const g = await drain(withPlanGuard(fakeDriver()).run(req({ settings: ENABLED, settingSources: [] })));
-    expectRefusalError(g, "withPlanGuard", ["enabledPlugins"], [OPTION_SRC]);
+    outside63Error(g, "withPlanGuard", ["enabledPlugins"], [OPTION_SRC]);
   });
 
   it("[outside] other plugin keys of the CLI schema (pluginConfigs, prependPlugins, appendPlugins, strictPluginOnlyCustomization, disableCommandPluginSources, disableSideloadFlags): decision 61 names only enabledPlugins and marketplace keys", async () => {
@@ -1100,38 +1127,38 @@ describe("T21 round 8, decision 61 (a): `enabledPlugins` and plugin marketplace 
 
 // ================================================================== (a) plugins the CLI finds with no setting
 
-describe("T21 round 8, decision 61 (a): plugins the CLI loads without a setting (measured)", () => {
-  it("[consumer] a plugin folder under <config dir>/skills/ with the user source on (the CLI's skills-dir auto-load): refused, or the caller's key is never sent", async () => {
+describe("T21 round 8, decision 61 (a), withdrawn by decision 63: plugins the CLI loads without a setting (measured, [outside 63])", () => {
+  it("[outside 63] [consumer] a plugin folder under <config dir>/skills/ with the user source on (the CLI's skills-dir auto-load): refused, or the caller's key is never sent", async () => {
     const cfg = planConfig();
     writePlugin(join(cfg, "skills", PLUGIN));
     const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] });
-    expectKeyNeverSent(r, "skills-dir plugin, user source on");
+    outside63Real(r, "skills-dir plugin, user source on");
   }, 120000);
 
-  it("[consumer] the same with no config dir in the env: the plugin under <home>/.claude/skills/, user source on (settingSources omitted): refused, or the key is never sent", async () => {
+  it("[outside 63] [consumer] the same with no config dir in the env: the plugin under <home>/.claude/skills/, user source on (settingSources omitted): refused, or the key is never sent", async () => {
     const cfgHome = join(iso.home(), ".claude");
     planLogin(cfgHome);
     writePlugin(join(cfgHome, "skills", PLUGIN));
     const env = baseEnv();
     const r = await runReal({ env, cwd: dir("c") });
-    expectKeyNeverSent(r, "skills-dir plugin under the home, default sources");
+    outside63Real(r, "skills-dir plugin under the home, default sources");
   }, 120000);
 
-  it("[toctou] the skills-dir plugin written into the config dir inside query(), user source on: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [toctou] the skills-dir plugin written into the config dir inside query(), user source on: refused, or the caller's key is never sent", async () => {
     const cfg = planConfig();
     const r = await runReal({
       env: baseEnv(cfg),
       settingSources: ["user"],
       systemPrompt: inQuery(() => writePlugin(join(cfg, "skills", PLUGIN))),
     });
-    expectKeyNeverSent(r, "skills-dir plugin written inside query()");
+    outside63Real(r, "skills-dir plugin written inside query()");
   }, 120000);
 
-  it("[consumer] an installed plugin turned on by enabledPlugins in options.settings JSON text, every source off: refused, or the key is never sent", async () => {
+  it("[outside 63] [consumer] an installed plugin turned on by enabledPlugins in options.settings JSON text, every source off: refused, or the key is never sent", async () => {
     const cfg = planConfig();
     await installPlugin(cfg);
     const r = await runReal({ env: baseEnv(cfg), settingSources: [], settings: json({ model: "sonnet", ...ENABLED }) });
-    expectKeyNeverSent(r, "enabledPlugins in options.settings JSON text");
+    outside63Real(r, "enabledPlugins in options.settings JSON text");
   }, 180000);
 
   it("[over-refusal] the skills-dir plugin with every source off (measured: the CLI does not load it): proceeds", async () => {

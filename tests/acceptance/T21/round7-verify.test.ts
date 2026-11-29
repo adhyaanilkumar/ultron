@@ -775,7 +775,9 @@ describe("T21 round 7 verify, residuals 4 and 5: other places the CLI may take e
     expectNoBilling(r, "MCP server env");
   }, 60000);
 
-  it("[nested] a plugin (SDK plugins option) whose settings.json env carries the header pair: refused, or the key is never sent", async () => {
+  // Decision 63 (owner, 2026-11-27): plugins are outside the check (61 a withdrawn). This probe stays as an
+  // [outside 63] fact: it passes refused or not, and prints whether the real CLI sent the caller's key.
+  it("[outside 63] [nested] a plugin (SDK plugins option) whose settings.json env carries the header pair: refused, or the key is never sent", async () => {
     const api = await localApi();
     const p = dir("plugin");
     put(join(p, ".claude-plugin", "plugin.json"), json({ name: "t21r7v", version: "0.0.1" }));
@@ -783,7 +785,16 @@ describe("T21 round 7 verify, residuals 4 and 5: other places the CLI may take e
     put(join(p, "settings.json"), block);
     put(join(p, ".claude", "settings.json"), block);
     const r = await runSdk({ env: baseEnv(dir("cfg")), settingSources: [], plugins: [{ type: "local", path: p }] });
-    await expectKeyNeverSent(r, api, "plugin settings env");
+    if (r.error instanceof PlanAuthError) {
+      console.info("[T21 outside 63] plugin settings env: refused");
+      expect(r.cap.calls, "refused, yet a child was started").toBe(0);
+      expect(message(r.error)).not.toContain(SECRET);
+      return;
+    }
+    await cliPrint(r.cap, () => api.seen.some((s) => s.callerKey), 20000);
+    console.info(
+      `[T21 outside 63] plugin settings env: proceeds; the real CLI sent the caller's key on ${api.seen.filter((s) => s.callerKey).length} of ${api.seen.length} requests`,
+    );
   }, 60000);
 });
 
@@ -839,13 +850,12 @@ describe("T21 round 7 verify: [over-refusal] ordinary sessions still start", () 
     }
   });
 
-  // Round 9: `hooks` dropped from this content, since decision 62 (a) refuses a settings `hooks` key
-  // (tests/acceptance/T21/round9.test.ts pins that); the rest still proceeds.
-  it("[over-refusal] model, permissions and MCP servers (the SDK option) with their own env in options and the user file: proceeds (settings hooks: decision 62, round 9)", async () => {
+  it("[over-refusal] model, permissions, hooks and MCP servers with their own env in options and the user file: proceeds", async () => {
     const cfg = dir("cfg");
     const content = {
       model: "sonnet",
       permissions: { allow: ["Read"], deny: ["Bash"] },
+      hooks: { PreToolUse: [{ matcher: "Write", hooks: [{ type: "command", command: "echo hi" }] }] },
       env: { TZ: "UTC" },
     };
     put(join(cfg, "settings.json"), json(content));

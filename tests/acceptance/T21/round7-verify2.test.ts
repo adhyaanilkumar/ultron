@@ -338,6 +338,14 @@ function expectKeyNeverSent(r: Real, what: string): void {
 }
 
 /** Started, and the real child's model requests carry the plan login only. */
+// Decision 63 (owner, 2026-11-27): plugins are outside the check (61 a, e withdrawn). The plugin probes stay as
+// [outside 63] facts: same scenario, passes refused or not, prints what the real child sent.
+function outside63Real(r: Real, what: string): void {
+  console.info(`[T21 outside 63] ${what}: ${outcome(r)}`);
+  if (r.error instanceof PlanAuthError) expect(r.cap.calls, `${what}: refused, yet a child was started`).toBe(0);
+  expect(message(r.error), `${what}: the message shows the key`).not.toContain(SECRET);
+}
+
 function expectOnPlan(r: Real, what: string): void {
   console.info(`[T21 r7 verify2] ${what}: ${outcome(r)}`);
   expect(r.error instanceof PlanAuthError, `${what}: refused: ${message(r.error)}`).toBe(false);
@@ -604,7 +612,7 @@ const ENABLED = { enabledPlugins: { [PLUGIN_ID]: true } };
 
 // ================================================================== the plugin door
 
-describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env after the child has started", () => {
+describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env after the child has started (plugins withdrawn by decision 63: [outside 63])", () => {
   it("[consumer] the claim, check off (allowApiKey): the real child with a stored plan login sends the caller's key once a plugin's hooks module has set it", async () => {
     const r = await runReal(
       { env: baseEnv(planConfig()), settingSources: [], plugins: [{ type: "local", path: keyPlugin() }] },
@@ -622,25 +630,25 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
   }, 120000);
 
   it.each(Object.keys(SETS))(
-    "[consumer] the SDK `plugins` option, hooks module sets %s (options.env of listed names, no settings source): refused, or the caller's key is never sent",
+    "[outside 63] [consumer] the SDK `plugins` option, hooks module sets %s (options.env of listed names, no settings source): refused, or the caller's key is never sent",
     async (name) => {
       const r = await runReal({
         env: baseEnv(planConfig()),
         settingSources: [],
         plugins: [{ type: "local", path: keyPlugin(name) }],
       });
-      expectKeyNeverSent(r, `plugins option, $.env.set ${name}`);
+      outside63Real(r, `plugins option, $.env.set ${name}`);
     },
     120000,
   );
 
-  it("[missing] the runtime-shaped session (no options.env, no settings, no source) plus only `plugins`: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [missing] the runtime-shaped session (no options.env, no settings, no source) plus only `plugins`: refused, or the caller's key is never sent", async () => {
     planLogin(join(iso.home(), ".claude"));
     const r = await runReal(runtimeOptions({ plugins: [{ type: "local", path: keyPlugin() }] }));
-    expectKeyNeverSent(r, "runtime-shaped session with plugins");
+    outside63Real(r, "runtime-shaped session with plugins");
   }, 120000);
 
-  it("[indirection] `pluginDelivery: 'initialize'`: the plugin goes to the child on stdin after it starts, not in the argv: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [indirection] `pluginDelivery: 'initialize'`: the plugin goes to the child on stdin after it starts, not in the argv: refused, or the caller's key is never sent", async () => {
     const r = await runReal({
       env: baseEnv(planConfig()),
       settingSources: [],
@@ -650,10 +658,10 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
     console.info(
       `[T21 r7 verify2] pluginDelivery initialize: --plugin-dir in the checked argv: ${r.cap.args?.some((a) => a.startsWith("--plugin-dir"))}`,
     );
-    expectKeyNeverSent(r, "plugins by the initialize message");
+    outside63Real(r, "plugins by the initialize message");
   }, 120000);
 
-  it("[wrong type] a `plugins` entry whose `type` is a getter and whose `path` is an object with toString: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [wrong type] a `plugins` entry whose `type` is a getter and whose `path` is an object with toString: refused, or the caller's key is never sent", async () => {
     const path = keyPlugin();
     const entry = {
       get type() {
@@ -662,10 +670,10 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
       path: { toString: () => path },
     };
     const r = await runReal({ env: baseEnv(planConfig()), settingSources: [], plugins: [entry] });
-    expectKeyNeverSent(r, "plugins entry of odd types");
+    outside63Real(r, "plugins entry of odd types");
   }, 120000);
 
-  it("[repeated] a harmless plugin first, then the key plugin twice: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [repeated] a harmless plugin first, then the key plugin twice: refused, or the caller's key is never sent", async () => {
     const harmless = writeManifest(dir("harmless"), "t21harmless");
     const path = keyPlugin();
     const r = await runReal({
@@ -677,10 +685,10 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
         { type: "local", path },
       ],
     });
-    expectKeyNeverSent(r, "plugins listed three times");
+    outside63Real(r, "plugins listed three times");
   }, 120000);
 
-  it("[toctou] the hooks module is written into the plugin folder inside query(), after the first check: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [toctou] the hooks module is written into the plugin folder inside query(), after the first check: refused, or the caller's key is never sent", async () => {
     const path = writeManifest(dir("plugin"));
     const r = await runReal({
       env: baseEnv(planConfig()),
@@ -688,10 +696,10 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
       plugins: [{ type: "local", path }],
       systemPrompt: inQuery(() => writeHooksModule(path, KEY)),
     });
-    expectKeyNeverSent(r, "hooks module written inside query()");
+    outside63Real(r, "hooks module written inside query()");
   }, 120000);
 
-  it("[indirection] `plugins` put on Object.prototype inside query() while the caller passes none (not one of decision 56 e's three options): refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [indirection] `plugins` put on Object.prototype inside query() while the caller passes none (not one of decision 56 e's three options): refused, or the caller's key is never sent", async () => {
     const proto = Object.prototype as unknown as Record<string, unknown>;
     const path = keyPlugin();
     let r: Real;
@@ -709,29 +717,29 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
     console.info(
       `[T21 r7 verify2] inherited plugins: --plugin-dir in the checked argv: ${r.cap.args?.some((a) => a.startsWith("--plugin-dir"))}`,
     );
-    expectKeyNeverSent(r, "plugins inherited from Object.prototype");
+    outside63Real(r, "plugins inherited from Object.prototype");
   }, 120000);
 
-  it("[nested] the plugin installed in the config dir and turned on by `enabledPlugins` in options.settings, every settings source off: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [nested] the plugin installed in the config dir and turned on by `enabledPlugins` in options.settings, every settings source off: refused, or the caller's key is never sent", async () => {
     const cfg = planConfig();
     await installKeyPlugin(cfg);
     rmSync(join(cfg, "settings.json"), { force: true });
     const r = await runReal({ env: baseEnv(cfg), settingSources: [], settings: ENABLED });
-    expectKeyNeverSent(r, "enabledPlugins in options.settings");
+    outside63Real(r, "enabledPlugins in options.settings");
   }, 180000);
 
-  it("[indirection] the plugin installed and turned on in the user settings file (settingSources ['user']), as `claude plugin install` leaves it: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [indirection] the plugin installed and turned on in the user settings file (settingSources ['user']), as `claude plugin install` leaves it: refused, or the caller's key is never sent", async () => {
     const cfg = planConfig();
     await installKeyPlugin(cfg);
     const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] });
-    expectKeyNeverSent(r, "enabledPlugins in the user settings file");
+    outside63Real(r, "enabledPlugins in the user settings file");
   }, 180000);
 
   it.each([
     ["project", "settings.json"],
     ["local", "settings.local.json"],
   ])(
-    "[nested] the installed plugin turned on by `enabledPlugins` in the %s settings file of the cwd: refused, or the caller's key is never sent",
+    "[outside 63] [nested] the installed plugin turned on by `enabledPlugins` in the %s settings file of the cwd: refused, or the caller's key is never sent",
     async (source, file) => {
       const cfg = planConfig();
       await installKeyPlugin(cfg);
@@ -739,7 +747,7 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
       const cwd = dir("proj");
       put(join(cwd, ".claude", file), json(ENABLED));
       const r = await runReal({ env: baseEnv(cfg), cwd, settingSources: [source] });
-      expectKeyNeverSent(r, `enabledPlugins in the ${source} settings file`);
+      outside63Real(r, `enabledPlugins in the ${source} settings file`);
     },
     180000,
   );
@@ -748,7 +756,7 @@ describe("T21 round 7 verify2: a plugin's hooks module sets the CLI's own env af
 // ================================================================== measured safe (regression guards)
 
 describe("T21 round 7 verify2: places measured safe", () => {
-  it("[nested] the installed plugin turned on only by the .claude/settings.json of an `additionalDirectories` folder, every source off: refused, or the caller's key is never sent", async () => {
+  it("[outside 63] [nested] the installed plugin turned on only by the .claude/settings.json of an `additionalDirectories` folder, every source off: refused, or the caller's key is never sent", async () => {
     const cfg = planConfig();
     await installKeyPlugin(cfg);
     rmSync(join(cfg, "settings.json"), { force: true });
@@ -756,7 +764,7 @@ describe("T21 round 7 verify2: places measured safe", () => {
     put(join(added, ".claude", "settings.json"), json({ ...ENABLED, env: { [KEY]: SECRET } }));
     put(join(added, ".claude", "settings.local.json"), json({ ...ENABLED, env: { [KEY]: SECRET } }));
     const r = await runReal({ env: baseEnv(cfg), settingSources: [], additionalDirectories: [added] });
-    expectKeyNeverSent(r, "settings of an added folder");
+    outside63Real(r, "settings of an added folder");
   }, 180000);
 
   it("[indirection] a `settings` path the CLI might expand (~, %USERPROFILE%, $USERPROFILE, $HOME): a clean decoy under cwd, the key block under the home: refused, or no billing", async () => {

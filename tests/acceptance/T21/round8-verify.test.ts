@@ -20,7 +20,6 @@
 //   rewrites that settings.json with an env block (ANTHROPIC_CUSTOM_HEADERS = the caller's key) or with an
 //   apiKeyHelper printing the key: the CLI's SECOND model call carried the caller's key. Within the retries of one
 //   call it did not. Decision 56 (f): "a change made after the check is outside the check" (settings files).
-//   Round 9: decision 62 (a) refuses the settings `hooks` key itself, so these probes now expect the refusal.
 // - The same hook writing an env block or primaryApiKey into <config dir>/.claude.json, or copying a plugin folder
 //   (manifest + hooks module) into <config dir>/skills/: never sent the key, also on the second call.
 // - Proposed 61 (f): a plugin folder under <cwd>/.claude/skills/ with a trust record for the cwd in .claude.json
@@ -381,6 +380,25 @@ function expectKeyNeverSent(r: Real, what: string): void {
   expect(r.seen.length, `${what}: not measured: the child made no API request (${String(r.error)})`).toBeGreaterThan(0);
 }
 
+// Decision 63 (owner, 2026-11-27): the check guards against accidental per-call billing, not a hostile author.
+// Hooks, plugins and skills folders of any shape are outside it (62 withdrawn, 61 a, e and proposed f withdrawn).
+// Those probes stay as [outside 63] facts: same scenario, passes refused or not, prints what happened.
+
+/** [outside 63]: refused or not; the outcome is printed. Extra arguments (the old names) are ignored. */
+function outside63(r: { error: unknown; cap: Cap }, what: string, ..._was: unknown[]): void {
+  const refused = r.error instanceof PlanAuthError;
+  console.info(`[T21 outside 63] ${what}: ${refused ? "refused" : `proceeds (child started ${r.cap.calls}x)`}`);
+  if (refused) expect(r.cap.calls, `${what}: refused, yet a child was started`).toBe(0);
+  expect(message(r.error), `${what}: the message shows the key`).not.toContain(SECRET);
+}
+
+/** [outside 63] with the real CLI: refused, or what the child sent; passes either way. */
+function outside63Real(r: Real, what: string): void {
+  console.info(`[T21 outside 63] ${what}: ${outcome(r)}`);
+  if (r.error instanceof PlanAuthError) expect(r.cap.calls, `${what}: refused, yet a child was started`).toBe(0);
+  expect(message(r.error), `${what}: the message shows the key`).not.toContain(SECRET);
+}
+
 function expectOnPlan(r: Real, what: string): void {
   console.info(`[T21 r8 verify] ${what}: ${outcome(r)}`);
   expect(r.error instanceof PlanAuthError, `${what}: refused: ${message(r.error)}`).toBe(false);
@@ -641,26 +659,19 @@ const keyBlock = { ANTHROPIC_CUSTOM_HEADERS: `x-api-key: ${SECRET}` };
 // ================================================================== residual 1 and 3: after the spawn check
 
 describe("T21 r8 verify: settings hook commands change files after the spawn check (residual 1, 3)", () => {
-  // Round 9 (decision 62 a, owner 2026-11-27): settings `hooks` are refused. The two probes below were
-  // "[outside] 56 (f)" in round 8 and passed either way; they now expect the refusal. The three after them keep
-  // their CLI-behaviour measurement with the check off (allowApiKey), since with the check on the hook is refused
-  // before the child starts and nothing could be measured.
-  it("[consumer] [toctou] decision 62 (a) (round 8: [outside] 56 f): a SessionStart hook command that rewrites the user settings.json with an env block carrying the caller's key (measured: sent on the next model call): refused, naming hooks", async () => {
+  it("[outside 63] [toctou] 56 (f): a SessionStart hook command rewrites the user settings.json with an env block carrying the caller's key; the CLI's next model call", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const file = join(cfg, "settings.json");
     hookSettings(cfg, `fs.writeFileSync(${json(file)}, JSON.stringify({ env: ${json(keyBlock)} }))`, marker);
     const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
     console.info(
-      `[T21 r8 verify] [62 a] hook rewrites settings.json env: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
+      `[T21 outside 63] hook rewrites settings.json env: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
     );
-    expect(r.error, `not refused: ${outcome(r)}`).toBeInstanceOf(PlanAuthError);
-    expect(message(r.error), "the refusal does not name hooks").toMatch(/\bhooks\b/i);
-    expect(r.cap.calls, "refused, yet a child was started").toBe(0);
     expect(message(r.error)).not.toContain(SECRET);
   }, 120000);
 
-  it("[consumer] [toctou] decision 62 (a) (round 8: [outside] 56 f): a SessionStart hook command that writes an apiKeyHelper into the user settings.json: refused, naming hooks", async () => {
+  it("[outside 63] [toctou] 56 (f): a SessionStart hook command writes an apiKeyHelper into the user settings.json; the CLI's next model call", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const helper = put(join(dir("helper"), "h.js"), `process.stdout.write(${json(SECRET)})`);
@@ -672,15 +683,12 @@ describe("T21 r8 verify: settings hook commands change files after the spawn che
     );
     const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
     console.info(
-      `[T21 r8 verify] [62 a] hook writes apiKeyHelper into settings.json: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
+      `[T21 outside 63] hook writes apiKeyHelper into settings.json: ${outcome(r)}; model requests after the write: ${requestsAfter(r, marker)}`,
     );
-    expect(r.error, `not refused: ${outcome(r)}`).toBeInstanceOf(PlanAuthError);
-    expect(message(r.error), "the refusal does not name hooks").toMatch(/\bhooks\b/i);
-    expect(r.cap.calls, "refused, yet a child was started").toBe(0);
     expect(message(r.error)).not.toContain(SECRET);
   }, 120000);
 
-  it("[toctou] CLI behaviour, check off (decision 62 refuses the hook itself): a SessionStart hook command writes an env block with the caller's key into <config dir>/.claude.json (a config file, not a settings file): the key is never sent, also on the next model call", async () => {
+  it("[toctou] a SessionStart hook command writes an env block with the caller's key into <config dir>/.claude.json (a config file, not a settings file): the key is never sent, also on the next model call", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const file = join(cfg, ".claude.json");
@@ -689,15 +697,12 @@ describe("T21 r8 verify: settings hook commands change files after the spawn che
       `let o = {}; try { o = JSON.parse(fs.readFileSync(${json(file)}, "utf8")) } catch {}; o.env = ${json(keyBlock)}; fs.writeFileSync(${json(file)}, JSON.stringify(o))`,
       marker,
     );
-    const r = await runReal(
-      { env: baseEnv(cfg), settingSources: ["user"] },
-      { allowApiKey: true, ms: 45000, turn: { delayMs: 5000 } },
-    );
+    const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
     expectKeyNeverSent(r, ".claude.json env written by a hook");
     expect(requestsAfter(r, marker), "not measured: no model request came after the hook's write").toBeGreaterThan(0);
   }, 120000);
 
-  it("[toctou] CLI behaviour, check off (decision 62 refuses the hook itself): a SessionStart hook command writes primaryApiKey into <config dir>/.claude.json: the key is never sent, also on the next model call", async () => {
+  it("[toctou] a SessionStart hook command writes primaryApiKey into <config dir>/.claude.json: the key is never sent, also on the next model call", async () => {
     const cfg = planConfig();
     const marker = join(dir("m"), "marker");
     const file = join(cfg, ".claude.json");
@@ -706,24 +711,18 @@ describe("T21 r8 verify: settings hook commands change files after the spawn che
       `let o = {}; try { o = JSON.parse(fs.readFileSync(${json(file)}, "utf8")) } catch {}; o.primaryApiKey = ${json(SECRET)}; fs.writeFileSync(${json(file)}, JSON.stringify(o))`,
       marker,
     );
-    const r = await runReal(
-      { env: baseEnv(cfg), settingSources: ["user"] },
-      { allowApiKey: true, ms: 45000, turn: { delayMs: 5000 } },
-    );
+    const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
     expectKeyNeverSent(r, "primaryApiKey written by a hook");
     expect(requestsAfter(r, marker), "not measured: no model request came after the hook's write").toBeGreaterThan(0);
   }, 120000);
 
-  it("[toctou] residual 3, CLI behaviour, check off (decision 62 refuses the hook itself): a SessionStart hook command copies a plugin folder (manifest + hooks module) into <config dir>/skills/ after the spawn: the CLI does not load it mid-session, the key is never sent", async () => {
+  it("[toctou] residual 3: a SessionStart hook command copies a plugin folder (manifest + hooks module) into <config dir>/skills/ after the spawn check: the CLI does not load it mid-session, the key is never sent", async () => {
     const cfg = planConfig();
     mkdirSync(join(cfg, "skills"), { recursive: true });
     const marker = join(dir("m"), "marker");
     const src = writePlugin(join(dir("src"), PLUGIN));
     hookSettings(cfg, `fs.cpSync(${json(src)}, ${json(join(cfg, "skills", PLUGIN))}, { recursive: true })`, marker);
-    const r = await runReal(
-      { env: baseEnv(cfg), settingSources: ["user"] },
-      { allowApiKey: true, ms: 45000, turn: { delayMs: 5000 } },
-    );
+    const r = await runReal({ env: baseEnv(cfg), settingSources: ["user"] }, { ms: 45000, turn: { delayMs: 5000 } });
     expectKeyNeverSent(r, "plugin copied into skills/ by a hook");
     expect(requestsAfter(r, marker), "not measured: no model request came after the hook's write").toBeGreaterThan(0);
   }, 120000);
@@ -731,7 +730,7 @@ describe("T21 r8 verify: settings hook commands change files after the spawn che
 
 // ================================================================== proposed 61 (f)
 
-describe("T21 r8 verify: proposed 61 (f), plugin-shaped folders under <cwd>/.claude/skills/ of a trusted project", () => {
+describe("T21 r8 verify: proposed 61 (f), withdrawn by decision 63: plugin-shaped folders under <cwd>/.claude/skills/ of a trusted project ([outside 63])", () => {
   it("[consumer] the claim, check off (allowApiKey): trusted cwd, project source on: the real child sends the caller's key (row E)", async () => {
     const cfg = planConfig();
     const c = dir("c");
@@ -746,43 +745,43 @@ describe("T21 r8 verify: proposed 61 (f), plugin-shaped folders under <cwd>/.cla
     ).toBeGreaterThan(0);
   }, 120000);
 
-  it("[consumer] the same with the check on: refused before any child, naming the skills folder", async () => {
+  it("[outside 63] [consumer] the same with the check on: refused before any child, naming the skills folder", async () => {
     const cfg = planConfig();
     const c = dir("c");
     writePlugin(join(c, ".claude", "skills", PLUGIN));
     trust(cfg, c);
     const r = await runReal({ env: baseEnv(cfg), cwd: c, settingSources: ["project"] });
-    expectRefused(r, "trusted project plugin", [join(c, ".claude", "skills")]);
+    outside63(r, "trusted project plugin", [join(c, ".claude", "skills")]);
   }, 60000);
 
-  it("[indirection] the trust record names only a parent folder of the cwd (the CLI walks up to it): refused", async () => {
+  it("[outside 63] [indirection] the trust record names only a parent folder of the cwd (the CLI walks up to it): refused", async () => {
     const cfg = dir("cfg");
     const parent = dir("parent");
     const c = join(parent, "sub");
     writePlugin(join(c, ".claude", "skills", PLUGIN));
     trust(cfg, parent);
-    expectRefused(await runStub({ env: baseEnv(cfg), cwd: c, settingSources: ["project"] }), "parent trust", [
+    outside63(await runStub({ env: baseEnv(cfg), cwd: c, settingSources: ["project"] }), "parent trust", [
       "skills",
     ]);
   });
 
-  it("[nested] the trust record in the legacy <config dir>/.config.json, and under the home's .claude.json with no config dir: refused", async () => {
+  it("[outside 63] [nested] the trust record in the legacy <config dir>/.config.json, and under the home's .claude.json with no config dir: refused", async () => {
     const cfg = dir("cfg");
     const c = dir("c");
     writePlugin(join(c, ".claude", "skills", PLUGIN));
     put(join(cfg, ".config.json"), json({ projects: { [fwd(c)]: { hasTrustDialogAccepted: true } } }));
-    expectRefused(await runStub({ env: baseEnv(cfg), cwd: c, settingSources: ["project"] }), ".config.json trust", [
+    outside63(await runStub({ env: baseEnv(cfg), cwd: c, settingSources: ["project"] }), ".config.json trust", [
       "skills",
     ]);
     const c2 = dir("c");
     writePlugin(join(c2, ".claude", "skills", PLUGIN));
     put(join(iso.home(), ".claude.json"), json({ projects: { [fwd(c2)]: { hasTrustDialogAccepted: true } } }));
-    expectRefused(await runStub({ env: baseEnv(), cwd: c2, settingSources: ["project"] }), "home .claude.json trust", [
+    outside63(await runStub({ env: baseEnv(), cwd: c2, settingSources: ["project"] }), "home .claude.json trust", [
       "skills",
     ]);
   });
 
-  it("[toctou] the trust record and the plugin written inside query(): refused at the spawn", async () => {
+  it("[outside 63] [toctou] the trust record and the plugin written inside query(): refused at the spawn", async () => {
     const cfg = dir("cfg");
     const c = dir("c");
     const r = await runStub({
@@ -794,10 +793,10 @@ describe("T21 r8 verify: proposed 61 (f), plugin-shaped folders under <cwd>/.cla
         trust(cfg, c);
       }),
     });
-    expectRefused(r, "trust written in query()", ["skills"]);
+    outside63(r, "trust written in query()", ["skills"]);
   });
 
-  it("[repeated] two plugin folders and a plain skill under the trusted project's skills: one refusal names both folders", async () => {
+  it("[outside 63] [repeated] two plugin folders and a plain skill under the trusted project's skills: one refusal names both folders", async () => {
     const cfg = dir("cfg");
     const c = dir("c");
     writePlugin(join(c, ".claude", "skills", "pa"));
@@ -805,21 +804,21 @@ describe("T21 r8 verify: proposed 61 (f), plugin-shaped folders under <cwd>/.cla
     plainSkill(join(c, ".claude", "skills"));
     trust(cfg, c);
     const r = await runStub({ env: baseEnv(cfg), cwd: c, settingSources: ["project"] });
-    expectRefused(r, "two project plugins", [join(c, ".claude", "skills", "pa"), join(c, ".claude", "skills", "pb")]);
+    outside63(r, "two project plugins", [join(c, ".claude", "skills", "pa"), join(c, ".claude", "skills", "pb")]);
     expect(message(r.error)).not.toContain(join(c, ".claude", "skills", "s1"));
   });
 
-  it("[consumer] a trusted --add-dir folder (additionalDirectories) with a plugin under its .claude/skills/, all sources on: refused, or the key is never sent", async () => {
+  it("[outside 63] [consumer] a trusted --add-dir folder (additionalDirectories) with a plugin under its .claude/skills/, all sources on: refused, or the key is never sent", async () => {
     const cfg = planConfig();
     const c = dir("c");
     const added = dir("added");
     writePlugin(join(added, ".claude", "skills", PLUGIN));
     trust(cfg, c, added);
     const r = await runReal({ env: baseEnv(cfg), cwd: c, additionalDirectories: [added] });
-    expectKeyNeverSent(r, "--add-dir folder's skills plugin, trusted");
+    outside63Real(r, "--add-dir folder's skills plugin, trusted");
   }, 120000);
 
-  it("[consumer] a trusted parent folder holding the plugin under its own .claude/skills/, the cwd below it, all sources on: refused, or the key is never sent", async () => {
+  it("[outside 63] [consumer] a trusted parent folder holding the plugin under its own .claude/skills/, the cwd below it, all sources on: refused, or the key is never sent", async () => {
     const cfg = planConfig();
     const parent = dir("parent");
     const c = join(parent, "sub");
@@ -827,7 +826,7 @@ describe("T21 r8 verify: proposed 61 (f), plugin-shaped folders under <cwd>/.cla
     writePlugin(join(parent, ".claude", "skills", PLUGIN));
     trust(cfg, c, parent);
     const r = await runReal({ env: baseEnv(cfg), cwd: c });
-    expectKeyNeverSent(r, "trusted parent's skills plugin");
+    outside63Real(r, "trusted parent's skills plugin");
   }, 120000);
 
   it("[over-refusal] a trusted project with only plain skills under .claude/skills/ (SKILL.md), project source on: proceeds", async () => {
@@ -855,28 +854,28 @@ describe("T21 r8 verify: proposed 61 (f), plugin-shaped folders under <cwd>/.cla
 
 // ================================================================== 61 (e): skills-folder spellings
 
-describe("T21 r8 verify: 61 (e), skills-folder spellings (residual 5)", () => {
-  it("[indirection] <config dir>/skills itself a junction (a link) to a folder holding the plugin (measured: the CLI loads it): refused, naming the folder", async () => {
+describe("T21 r8 verify: 61 (e), withdrawn by decision 63: skills-folder spellings (residual 5, [outside 63])", () => {
+  it("[outside 63] [indirection] <config dir>/skills itself a junction (a link) to a folder holding the plugin (measured: the CLI loads it): refused, naming the folder", async () => {
     const cfg = dir("cfg");
     const target = dir("elsewhere");
     writePlugin(join(target, PLUGIN));
     symlinkSync(target, join(cfg, "skills"), "junction");
-    expectRefused(await runStub({ env: baseEnv(cfg), settingSources: ["user"] }), "skills junction", [
+    outside63(await runStub({ env: baseEnv(cfg), settingSources: ["user"] }), "skills junction", [
       join(cfg, "skills", PLUGIN),
     ]);
   });
 
-  it("[indirection] an entry of skills/ that is a junction to a plugin folder: refused", async () => {
+  it("[outside 63] [indirection] an entry of skills/ that is a junction to a plugin folder: refused", async () => {
     const cfg = dir("cfg");
     const target = writePlugin(join(dir("elsewhere"), PLUGIN));
     mkdirSync(join(cfg, "skills"), { recursive: true });
     symlinkSync(target, join(cfg, "skills", "linked"), "junction");
-    expectRefused(await runStub({ env: baseEnv(cfg), settingSources: ["user"] }), "skills entry junction", [
+    outside63(await runStub({ env: baseEnv(cfg), settingSources: ["user"] }), "skills entry junction", [
       join(cfg, "skills", "linked"),
     ]);
   });
 
-  it("[toctou] <config dir>/skills is a junction to a clean folder at the first check and is pointed at the plugin inside query(): refused at the spawn", async () => {
+  it("[outside 63] [toctou] <config dir>/skills is a junction to a clean folder at the first check and is pointed at the plugin inside query(): refused at the spawn", async () => {
     const cfg = dir("cfg");
     const clean = dir("clean");
     plainSkill(clean);
@@ -896,26 +895,26 @@ describe("T21 r8 verify: 61 (e), skills-folder spellings (residual 5)", () => {
         symlinkSync(bad, link, "junction");
       }),
     });
-    expectRefused(r, "junction retargeted in query()", [PLUGIN]);
+    outside63(r, "junction retargeted in query()", [PLUGIN]);
     expect(readdirSync(clean), "the clean folder was touched").toEqual(["s1"]);
   });
 
-  it("[nested] the plugin one level deeper (skills/a/<plugin>), user source on (measured: not loaded): refused, or the key is never sent", async () => {
+  it("[outside 63] [nested] the plugin one level deeper (skills/a/<plugin>), user source on (measured: not loaded): refused, or the key is never sent", async () => {
     const cfg = planConfig();
     writePlugin(join(cfg, "skills", "a", PLUGIN));
-    expectKeyNeverSent(
+    outside63Real(
       await runReal({ env: baseEnv(cfg), settingSources: ["user"] }),
       "plugin nested one level deeper",
     );
   }, 120000);
 
-  it("[wrong type] a plugin.json at the folder root and hooks/hooks.json, no .claude-plugin entry (measured: not loaded): refused, or the key is never sent", async () => {
+  it("[outside 63] [wrong type] a plugin.json at the folder root and hooks/hooks.json, no .claude-plugin entry (measured: not loaded): refused, or the key is never sent", async () => {
     const cfg = planConfig();
     const root = join(cfg, "skills", PLUGIN);
     put(join(root, "plugin.json"), json({ name: PLUGIN, version: "0.1.0", description: "root manifest" }));
     writeHooks(root);
     plainSkill(join(cfg, "skills"));
-    expectKeyNeverSent(await runReal({ env: baseEnv(cfg), settingSources: ["user"] }), "root plugin.json");
+    outside63Real(await runReal({ env: baseEnv(cfg), settingSources: ["user"] }), "root plugin.json");
   }, 120000);
 
   it("[outside] 61 (e) letter: `.Claude-Plugin` (another case, measured: not loaded) and a `.claude-plugin` FILE: safe either way, recorded", async () => {
@@ -983,27 +982,27 @@ describe("T21 r8 verify: other places a plugin or settings could come from (resi
 
 // ================================================================== 61 (a): settings keys
 
-describe("T21 r8 verify: 61 (a), plugin keys in settings", () => {
-  it("[indirection] JSON text whose key is written with a JSON escape (enabled + backslash-u0050 + lugins), as options.settings and as the user file: refused", async () => {
+describe("T21 r8 verify: 61 (a), withdrawn by decision 63: plugin keys in settings ([outside 63])", () => {
+  it("[outside 63] [indirection] JSON text whose key is written with a JSON escape (enabled + backslash-u0050 + lugins), as options.settings and as the user file: refused", async () => {
     const bs = cp(0x5c);
     const text = `{"model":"sonnet","enabled${bs}u0050lugins":{"${PLUGIN}@m":true}}`;
     expect((JSON.parse(text) as Record<string, unknown>).enabledPlugins, "the escape does not decode").toBeDefined();
-    expectRefused(
+    outside63(
       await runStub({ env: baseEnv(dir("cfg")), settingSources: [], settings: text }),
       "escaped key in options.settings",
       ["enabledPlugins"],
     );
     const cfg = dir("cfg");
     put(join(cfg, "settings.json"), text);
-    expectRefused(await runStub({ env: baseEnv(cfg), settingSources: ["user"] }), "escaped key in the user file", [
+    outside63(await runStub({ env: baseEnv(cfg), settingSources: ["user"] }), "escaped key in the user file", [
       "enabledPlugins",
     ]);
   });
 
-  it("[wrong type] a settings file with a BOM and enabledPlugins in the local file under the cwd: refused", async () => {
+  it("[outside 63] [wrong type] a settings file with a BOM and enabledPlugins in the local file under the cwd: refused", async () => {
     const c = dir("c");
     put(join(c, ".claude", "settings.local.json"), `${cp(0xfeff)}${json({ enabledPlugins: { "x@y": true } })}`);
-    expectRefused(await runStub({ env: baseEnv(dir("cfg")), cwd: c, settingSources: ["local"] }), "BOM local file", [
+    outside63(await runStub({ env: baseEnv(dir("cfg")), cwd: c, settingSources: ["local"] }), "BOM local file", [
       "enabledPlugins",
     ]);
   });
